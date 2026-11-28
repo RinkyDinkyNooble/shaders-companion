@@ -12,7 +12,6 @@ It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocaly
 
 <table>
 <tr><th align="left">What</th><th align="left">Version</th></tr>
-<tr><td><strong>Forge</strong></td><td>47</td></tr>
 <tr><td><strong>Side</strong></td><td><span style="color:#3598db"><strong>Client</strong></span>; on a server <span style="color:#3598db"><strong>optional</strong></span>, for sharing far terrain</td></tr>
 <tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a></strong></td><td>1.8.0</td></tr>
 <tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a></strong></td><td>0.3.31, exactly this version</td></tr>
