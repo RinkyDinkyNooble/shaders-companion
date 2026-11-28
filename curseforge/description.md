@@ -168,6 +168,10 @@ Any shader pack can use the mod's views, its far terrain, its copy of the blocks
 
 ***
 
+[![Wabbanode](https://raw.githubusercontent.com/RinkyDinkyNooble/abza4-public/main/assets/RinkyNooble-mod-banner-850.png)](https://wabbanode.com/affiliate/rinkynooble)
+
+***
+
 ## Credit
 
 Shaders Companion comes with **ABZA Shader** as a separate file under its own licence (GPL-3.0). ABZA Shader is a fork of [Sundial Lite](https://www.curseforge.com/minecraft/shaders/sundial-lite) by GeForceLegend; its source is on [GitHub](https://github.com/RinkyDinkyNooble/abza-shader-pack). [Oculus](https://www.curseforge.com/minecraft/mc-mods/oculus) is made by NanoLive, dima_dencep and the Iris team, and [Embeddium](https://www.curseforge.com/minecraft/mc-mods/embeddium) by embeddedt. Neither is affiliated with this mod. The mod's own code is 0BSD and on [GitHub](https://github.com/RinkyDinkyNooble/shaders-companion).
