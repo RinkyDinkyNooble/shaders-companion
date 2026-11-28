@@ -77,6 +77,8 @@ final class FarMesher {
     static final int UNKNOWN_REACH = 14;
     /** Dev checks: dark air beside unknown terrain filled as before 3.0.1 (FarChecks.skyRepairOff). */
     static volatile boolean unfillOff;
+    /** Dev checks: dark air beside lit air filled as in 3.0.1 (FarChecks.brokenLightOff). */
+    static volatile boolean brokenLightOff;
     /** The mesher's cache of neighbours' face layers, by node and change stamp. */
     static final long LAYER_CACHE_BYTES = 16L << 20;
 
@@ -125,7 +127,7 @@ final class FarMesher {
     volatile long decodes;
     volatile long layerHits;
     volatile long layerMisses;
-    /** Filled voxels left as air beside unknown terrain (Mesher#unfillNearUnknown). */
+    /** Filled voxels left as air beside unknown terrain or broken light (Mesher#unfillNearUnknown). */
     volatile long unfilled;
 
     FarMesher() {
@@ -324,7 +326,7 @@ final class FarMesher {
         private int maxZ;
         private int dark;
         // Statistics
-        /** Filled voxels left as air beside unknown terrain ({@link #unfillNearUnknown}). */
+        /** Filled voxels left as air beside unknown terrain or broken light ({@link #unfillNearUnknown}). */
         long unfilled;
         long decodes;
         long layerHits;
@@ -495,16 +497,22 @@ final class FarMesher {
         }
 
         /**
-         * Filled dark air within reach of unknown terrain beside it goes back to air (3.0.1): at the edge of generated
-         * land the game keeps a chunk complete beside one it hasn't lit yet, and that chunk's light from that side never
-         * came in (a Lost Cities highway's deck along such a chunk row was dark under its open side, and the far terrain
-         * closed it with a stone wall). The store can't repair that light from a neighbour it doesn't have
-         * ({@link SkyRepair}); once the neighbour is stored, this node is meshed again with it. The reach is sky light's
-         * ({@link #UNKNOWN_REACH} blocks, in this level's voxels, at least one), through filled voxels, from those with an
-         * unknown voxel beside them horizontally (unknown below is the world's bottom, not unlit terrain).
+         * Filled dark air whose light the world left broken goes back to air, within sky light's reach of where it is
+         * broken (3.0.1, 3.0.2): at the edge of generated land the game keeps a chunk complete beside one it hasn't lit
+         * yet, and that chunk's light from that side never came in (a Lost Cities highway's deck along such a chunk row
+         * was dark under its open side, and the far terrain closed it with a stone wall). The store repairs that light
+         * only from a neighbour section in memory at the time ({@link SkyRepair}), so it can be left broken beside a
+         * neighbour that is stored, and it can't be repaired from one that isn't. The seeds are filled voxels with,
+         * beside them horizontally, an unknown voxel (unknown below is the world's bottom, not unlit terrain; once the
+         * neighbour is stored, this node is meshed again with it) or air lit more than the dark voxel could sit beside
+         * ({@link #brokenBeside}). The reach is sky light's ({@link #UNKNOWN_REACH} blocks, in this level's voxels, at
+         * least one), through filled voxels.
          */
         private void unfillNearUnknown() {
             int reach = Math.max(1, (UNKNOWN_REACH + (1 << level) - 1) >> level);
+            // Sky light drops by at most 1 a block through air: dark air can't sit beside air lit 2 or more at level 0;
+            // a coarser voxel holds the brightest of its children, up to its size further on (none from level 3)
+            int lit = 2 << level;
             byte[] c = cls;
             int tail = 0;
             for (int i = 0; i < Node.VOXELS; i++) {
@@ -513,8 +521,8 @@ final class FarMesher {
                 }
                 int x = i & 31;
                 int z = i >> 5 & 31;
-                if ((x > 0 ? c[i - 1] : borderClass(4, i)) == UNKNOWN || (x < 31 ? c[i + 1] : borderClass(5, i)) == UNKNOWN
-                        || (z > 0 ? c[i - 32] : borderClass(2, i)) == UNKNOWN || (z < 31 ? c[i + 32] : borderClass(3, i)) == UNKNOWN) {
+                if (brokenBeside(i, x > 0 ? i - 1 : -1, 4, lit) || brokenBeside(i, x < 31 ? i + 1 : -1, 5, lit)
+                        || brokenBeside(i, z > 0 ? i - 32 : -1, 2, lit) || brokenBeside(i, z < 31 ? i + 32 : -1, 3, lit)) {
                     // Marked as a seed, unfilled once all seeds are found (an unfilled seed isn't unknown to its neighbours anyway)
                     queue[tail++] = i;
                 }
@@ -566,15 +574,25 @@ final class FarMesher {
             unfilled += tail;
         }
 
-        /** The class of the neighbour's voxel across a side face (2 to 5) from a voxel on that side. */
-        private int borderClass(int d, int i) {
+        /**
+         * Whether a filled voxel's horizontal neighbour (j inside the node, -1 across side d) is unknown, or air with sky
+         * light lit or more, which dark air can't sit beside where the world's light is right.
+         */
+        private boolean brokenBeside(int i, int j, int d, int lit) {
+            int value = j >= 0 ? cls[j] << 8 | light[j] & 0xFF : borderValue(d, i);
+            int k = value >> 8 & 7;
+            return k == UNKNOWN || (k == AIR && (value & 0xF0) >> 4 >= lit && !brokenLightOff);
+        }
+
+        /** The neighbour's face layer value (class << 8 | light) across a side face (2 to 5) from a voxel on that side. */
+        private int borderValue(int d, int i) {
             short[] layer = layers[d];
             if (layer.length == 1) {
-                return layer[0] >> 8 & 7;
+                return layer[0];
             }
             // Side faces: u is x (z sides) or z (x sides), v is y
             int u = d < 4 ? i & 31 : i >> 5 & 31;
-            return layer[(i >> 10) * 32 + u] >> 8 & 7;
+            return layer[(i >> 10) * 32 + u];
         }
 
         /** A filled voxel back to air: no longer drawn, no longer hiding the faces behind it. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.2 (2026-11-28)
+
+- Fixed: the grey wall under bridges and highways could still show in the far terrain. Where the world saved its light unfinished, the far terrain now leaves the air under the deck open in every case.
+- Fixed: a line across far water where the far terrain's detail changes, and a step where your chunks' water meets the far water. Far water now lies at the same height as the water near you at every distance.
+- Comes with ABZA Shader 3.0.1: with "Reflections from the mod only" on and the mirror view off, water past your render distance reflects buildings and hills again instead of only the sky.
+
 ## 3.0.1 (2026-11-28)
 
 - Fixed: a grey wall under bridges and highways in the far terrain (Lost Cities highways over water showed it). Where the world saved its light unfinished, at the edge of the land generated so far, the far terrain took the air under the deck for a cave and closed it with stone.

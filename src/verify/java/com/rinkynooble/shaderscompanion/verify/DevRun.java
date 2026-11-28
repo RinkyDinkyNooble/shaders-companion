@@ -383,6 +383,8 @@ public final class DevRun {
                 FarChecks.skyRepairOff(Boolean.getBoolean("shaderscompanion.devSkyRepairOff"));
                 // 3.0.1: -PdevFogMatchOff leaves vanilla's fog as it is with the debug view, as before 3.0.1
                 FarChecks.fogMatchOff(Boolean.getBoolean("shaderscompanion.devFogMatchOff"));
+                // 3.0.2: -PdevBrokenLightOff fills dark air beside lit air, as 3.0.1 did
+                FarChecks.brokenLightOff(Boolean.getBoolean("shaderscompanion.devBrokenLightOff"));
             }
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: far store on for the run, heap {} MB", Runtime.getRuntime().maxMemory() >> 20);
         }
@@ -2891,6 +2893,11 @@ public final class DevRun {
                 }
             }
             ShadersCompanion.LOGGER.error("Shaders Companion dev run: no setting {}", name);
+            return;
+        }
+        if (TOGGLE.equals("waterSurface")) {
+            // 3.0.2: -PdevToggle=waterSurface, far water at its voxels' top (off rounds, as 3.0.1) or at its surface (on)
+            com.rinkynooble.shaderscompanion.client.far.FarChecks.waterSurfaceOff(!on);
             return;
         }
         if (TOGGLE.equals("time")) {

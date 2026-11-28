@@ -80,6 +80,16 @@ public final class FarChecks {
         FarMesher.unfillOff = off;
     }
 
+    /** Dev checks: far water at its voxels' top, as before 3.0.2 (FarRenderer.waterSurfaceOff); from the next frame. */
+    public static void waterSurfaceOff(boolean off) {
+        FarRenderer.waterSurfaceOff = off;
+    }
+
+    /** Dev checks: the mesher fills dark air beside lit air as in 3.0.1 (FarMesher.brokenLightOff); nodes meshed from now on. */
+    public static void brokenLightOff(boolean off) {
+        FarMesher.brokenLightOff = off;
+    }
+
     /** Dev checks: vanilla's fog left as it is with the debug view, as before 3.0.1 (FarTerrain.fogMatchOff). */
     public static void fogMatchOff(boolean off) {
         FarTerrain.fogMatchOff = off;

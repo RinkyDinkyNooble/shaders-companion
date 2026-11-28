@@ -53,7 +53,7 @@ public final class FarViews {
     private static int program;
     private static int[] uniforms;
     private static final String[] UNIFORMS = {"u_ViewProjection", "u_CameraBlock", "u_CameraFrac", "u_StateCount", "u_BiomeCount", "u_Translucent",
-            "u_PlantShade", "u_PlantFade", "u_ClipPlane", "u_WaterState", "u_WaterCut", "u_ChunkRadius", "u_Origin", "u_LogDepth", "u_Near"};
+            "u_PlantShade", "u_PlantFade", "u_ClipPlane", "u_WaterState", "u_WaterCut", "u_ChunkRadius", "u_Origin", "u_LogDepth", "u_Near", "u_SeaLevel", "u_WaterLower"};
 
     /** The shader pack reads the cube or the mirror view (CubeView, each frame): the far store keeps the far terrain for them. */
     private static boolean viewsRead;
@@ -284,6 +284,8 @@ public final class FarViews {
             GL20C.glUniform3f(t[12], eyes[s][0], eyes[s][1], eyes[s][2]);
             GL20C.glUniform1f(t[13], logDepth);
             GL20C.glUniform1f(t[14], near);
+            GL20C.glUniform1i(t[15], FarRenderer.seaLevel());
+            GL20C.glUniform1f(t[16], FarRenderer.waterSurfaceOff ? 0.0F : 1.0F);
             if (cutOn[s]) {
                 GL11C.glEnable(GL30C.GL_CLIP_DISTANCE0);
             }

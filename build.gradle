@@ -344,7 +344,7 @@ minecraft {
             // world (shaderscompanion-hwy: the user's Lost Cities highway, research/lod/FIX-3.0.1.md); -PdevLateTp=x,y,z (with -PdevLatePitch)
             // holds the camera there for the shaders-off shots.
             ['devFarMesh', 'devFarCornerShading', 'devFarMeshShort', 'devFarDraw', 'devFarDhShot', 'devFarOverlay', 'devFarShort', 'devFarDims', 'devFarEncodedAverage',
-             'devFarGlass', 'devFarViewDump', 'devFarNearBlocks', 'devHeap', 'devFarAuto', 'devLateShots', 'devLateAloneToggle', 'devLateQuit', 'devLateCmdBlocks', 'devSkyRepairOff', 'devFogMatchOff'].each { name ->
+             'devFarGlass', 'devFarViewDump', 'devFarNearBlocks', 'devHeap', 'devFarAuto', 'devLateShots', 'devLateAloneToggle', 'devLateQuit', 'devLateCmdBlocks', 'devSkyRepairOff', 'devFogMatchOff', 'devBrokenLightOff'].each { name ->
                 if (project.hasProperty(name)) {
                     property "shaderscompanion.${name}", 'true'
                 }

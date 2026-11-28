@@ -104,7 +104,7 @@ public final class FarRenderer {
             "u_Region", "u_OneQuad", "u_FadeStart", "u_ShadowDirs", "u_Eye", "u_ViewRegions"};
     static final String[] TERRAIN_UNIFORMS = {"u_ViewProjection", "u_CameraBlock", "u_CameraFrac", "u_StateCount", "u_BiomeCount", "u_Translucent",
             "u_ChunkRadius", "u_LogDepth", "u_Near", "u_Jitter", "u_ViewZ", "u_DepthMapping", "u_FarNear", "u_FadeStart", "u_FarRange", "u_FrameIndex", "u_PlantShade",
-            "u_PlantFade"};
+            "u_PlantFade", "u_WaterState", "u_SeaLevel", "u_WaterLower"};
     /**
      * A planted face's colour factor (on its encoded colour): a level-0 up face with a plant on it, which the far terrain
      * leaves out (FarMesher.PLANTED). Measured at the seam (research/lod/M3.md, "Round B"): the chunk terrain shows a
@@ -112,6 +112,15 @@ public final class FarRenderer {
      * and 0.594 ^ (1 / 2.2) = 0.79.
      */
     static final float PLANT_SHADE = 0.79F;
+
+    /** Dev checks: far water at its voxels' top, as before 3.0.2 (FarChecks.waterSurfaceOff). */
+    static volatile boolean waterSurfaceOff;
+
+    /** The level's sea level for the far water's surface (far_terrain.vsh), vanilla's overworld one without a level. */
+    static int seaLevel() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.level != null ? mc.level.getSeaLevel() : 63;
+    }
     /** Dev checks: another factor for the planted faces (-PdevFarPlantShade), or NaN. */
     static float plantShadeForChecks = Float.NaN;
     private static final String[] OVERLAY_UNIFORMS = {"u_InverseProjection", "u_ScreenSize", "u_Alone", "u_UseScene", "u_SunDir", "u_Daylight", "u_FarRange", "u_FogColor", "u_FogStart"};
@@ -601,6 +610,9 @@ public final class FarRenderer {
             GL20C.glUniform1f(t[16], Float.isNaN(plantShadeForChecks) ? PLANT_SHADE : plantShadeForChecks);
             // Level 0 is drawn out to about 2K (its parent splits nearer than that): faded out from 1.25K to 2K less a node
             GL20C.glUniform2f(t[17], (float) (k * 1.25), (float) Math.max(k * 1.25 + 1.0, k * 2.0 - Node.SIZE));
+            GL20C.glUniform1i(t[18], StateColors.waterState());
+            GL20C.glUniform1i(t[19], seaLevel());
+            GL20C.glUniform1f(t[20], waterSurfaceOff ? 0.0F : 1.0F);
         }
         int max = commandRecords * NodeMesh.RANGES;
         boolean discard = probe == 1 && !GL11C.glIsEnabled(GL30C.GL_RASTERIZER_DISCARD);

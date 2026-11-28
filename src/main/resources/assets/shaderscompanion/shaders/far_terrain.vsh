@@ -26,9 +26,11 @@ uniform vec2 u_Jitter;         // added to clip-space x and y (times w): the pac
 uniform vec4 u_ViewZ;          // the view matrix's z row (gbufferModelView's): view-space z of a camera-relative position
 uniform float u_PlantShade;    // a planted face's colour factor (word 1's top bit: a level-0 up face with a plant on it)
 uniform vec2 u_PlantFade;      // the factor fades out from x to y blocks, before level 0 ends (coarser levels know no plants)
+uniform int u_WaterState;      // the far water's state id (-1 while unknown)
+uniform int u_SeaLevel;        // the level's sea level: the sea's top block is the one below it
+uniform float u_WaterLower;    // 1: water at its surface; 0: at its voxel's top, as before 3.0.2 (dev checks)
 #ifdef VIEW
 uniform vec4 u_ClipPlane;      // a mirror view's cut plane for camera-relative positions, drawn where it is 0 or more; (0, 0, 0, 1) for none
-uniform int u_WaterState;      // the far water's state id (-1 while unknown)
 uniform float u_WaterCut;      // 1 for a level mirror plane: far water less than a voxel above it is the mirror's own water
 #endif
 
@@ -61,6 +63,17 @@ float pack88(float hi, float lo) {
     return (round(clamp(hi, 0.0, 1.0) * 255.0) * 256.0 + round(clamp(lo, 0.0, 1.0) * 255.0)) / 65535.0;
 }
 
+// The height of a water surface whose voxel's top is at top (blocks), as the chunk terrain draws still water: 1/9 below
+// the top of its block. A coarser voxel rounds the water up to its top; one that holds the sea's top block puts its
+// surface at the sea's, so every level's sea lies where the chunk terrain's does (other water keeps its voxel's top)
+float waterSurface(int top, int level) {
+    int size = 1 << level;
+    if (level > 0 && u_SeaLevel - 1 >= top - size && u_SeaLevel - 1 < top) {
+        return float(u_SeaLevel) - 1.0 / 9.0;
+    }
+    return float(top) - 1.0 / 9.0;
+}
+
 void main() {
     int quad = gl_VertexID >> 2;
     int corner = gl_VertexID & 3;
@@ -80,6 +93,14 @@ void main() {
     p[U_AXIS[dir]] += corner == 1 || corner == 2 ? int((w0 >> 15) & 31u) + 1 : 0;
     p[V_AXIS[dir]] += corner >= 2 ? int((w0 >> 20) & 31u) + 1 : 0;
     vec3 position = vec3(origin - u_CameraBlock + p * (1 << level)) - u_CameraFrac;
+
+    uint entry = geometry[paletteBase + int(w1 & 0x3FFFu)];
+    uint state = entry & 0xFFFFFu;
+    // Water's up faces, and the top edge of its side faces (the steps between levels), at the water's surface
+    if (int(state) == u_WaterState && (dir == 1 || (dir >= 2 && corner >= 2))) {
+        int top = origin.y + p.y * (1 << level);
+        position.y += (waterSurface(top, level) - float(top)) * u_WaterLower;
+    }
     v_Position = position;
     v_ViewZ = dot(u_ViewZ, vec4(position, 1.0));
     gl_Position = u_ViewProjection * vec4(position, 1.0);
@@ -87,8 +108,6 @@ void main() {
     gl_Position.xy += u_Jitter * gl_Position.w;
 #endif
 
-    uint entry = geometry[paletteBase + int(w1 & 0x3FFFu)];
-    uint state = entry & 0xFFFFFu;
     uint biome = entry >> 20;
     vec4 albedo = vec4(0.5, 0.5, 0.5, 1.0);
     uint stateInfo = 0u;
@@ -116,8 +135,8 @@ void main() {
     v_Data = vec4(pack88(oct.x, oct.y), pack88(float(light & 15u) / 15.0, float(light >> 4) / 15.0), float(stateInfo >> 16) / 65535.0,
             float((stateInfo >> 12) & 15u) / 15.0);
 #ifdef VIEW
-    // Far water stands a voxel high (level 0's a block, 1/9 above the water's surface; coarser levels round the sea up to
-    // their voxel's top): within a voxel above a level mirror plane it is the mirror's own water, cut with what lies behind
+    // Far water other than the sea can stand up to a voxel above its surface (a coarser level rounds it up to its voxel's
+    // top): within a voxel above a level mirror plane it is the mirror's own water, cut with what lies behind
     float lift = int(state) == u_WaterState ? u_WaterCut * float(1 << level) : 0.0;
     gl_ClipDistance[0] = dot(u_ClipPlane.xyz, position) + u_ClipPlane.w - lift;
 #endif
