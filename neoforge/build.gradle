@@ -10,8 +10,8 @@ sourceSets {
     }
     // Dev-only checks (scenes, probes; see the README): loaded in the dev runs, never packed into the jar.
     verify {
-        java.srcDirs 'src/verify/java', '../common/src/verify/java'
-        resources.srcDirs 'src/verify/resources', '../common/src/verify/resources'
+        java.srcDir '../common/src/verify/java'
+        resources.srcDir '../common/src/verify/resources'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }

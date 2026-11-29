@@ -25,7 +25,8 @@
     "ModelManagerMixin",
     "RenderBuffersMixin",
     "SpriteContentsAccessor",
-    "ShadowCullingMixin"
+    "ShadowCullingMixin",
+    "SodiumChunkUpdateMixin"
   ],
   "injectors": {
     "defaultRequire": 0

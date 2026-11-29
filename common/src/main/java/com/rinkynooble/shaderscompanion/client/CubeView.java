@@ -240,7 +240,10 @@ public final class CubeView {
             float maxDistance = Config.MAX_DISTANCE.get() > 0 ? Config.MAX_DISTANCE.get() : mc.options.getEffectiveRenderDistance() * 16.0F;
             RenderRegionManager regions = SodiumAccess.regions(sections);
             ViewRenderer.setIndexedTranslucent(SodiumAccess.indexedTranslucent(sections));
-            requestBuilds(sections, regions, cameraPos, maxDistance);
+            // Queued as Sodium's chunk update starts (SodiumChunkUpdateMixin): its visibility pass, which runs before that
+            // in the same frame, replaces its build queues whenever the view changed
+            buildCamera = cameraPos;
+            buildDistance = maxDistance;
             int faces = wantCube ? Config.FACES_PER_FRAME.get() : 0;
 
             // The far terrain in the views reaches the far range (FarViews); the far plane is far enough for the range's
@@ -456,8 +459,32 @@ public final class CubeView {
      * Sodium builds only the sections its main view or Iris's shadow pass has seen, so terrain behind the player may
      * have no mesh. Queues the unbuilt sections within the cube's range for building, the way Sodium's own visibility
      * pass does (the same queues by the same rule, within their size limits); this frame's chunk update then submits
-     * them.
+     * them. The 1.20.1 build queued them in its frame hook, before Embeddium's visibility pass, which cleared them
+     * whenever the view had changed (Embeddium logged a mixin into it as tainting it); Sodium takes them just before it
+     * submits.
      */
+    /** This frame's build request (CubeView drew), taken by {@link #beforeChunkUpdate}: the camera and the cube's range. */
+    private static Vec3 buildCamera;
+    private static float buildDistance;
+
+    /**
+     * Sodium's chunk update for the main view is starting (SodiumChunkUpdateMixin, after its visibility pass): queues
+     * the unbuilt sections the cube needs, when the cube was drawn this frame.
+     */
+    public static void beforeChunkUpdate(RenderSectionManager sections) {
+        Vec3 camera = buildCamera;
+        buildCamera = null;
+        if (camera == null || failed) {
+            return;
+        }
+        try {
+            requestBuilds(sections, SodiumAccess.regions(sections), camera, buildDistance);
+        } catch (IllegalAccessException | RuntimeException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: couldn't queue chunk sections for building ({})", e.toString());
+            buildCamera = null;
+        }
+    }
+
     private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
             throws IllegalAccessException {
         Map<TaskQueueType, ArrayDeque<RenderSection>> queues = SodiumAccess.taskLists(sections);

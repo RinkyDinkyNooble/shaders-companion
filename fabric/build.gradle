@@ -4,6 +4,14 @@ plugins {
 
 // The common sources are compiled here again, with Fabric's entry points and platform pieces (see settings.gradle);
 // Loom's mixin processor writes the intermediary refmap for all of them.
+configurations {
+    // The mods besides this one in the dev client (runProdClient), as they ship: Iris, Sodium, Fabric API
+    prodMods {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+
 sourceSets {
     main {
         java.srcDir '../common/src/main/java'
@@ -12,8 +20,8 @@ sourceSets {
     // Dev-only checks (scenes, probes; see the README): a mod of their own (shaderscompanionverify) in the dev runs, never
     // packed into the jar.
     verify {
-        java.srcDirs 'src/verify/java', '../common/src/verify/java'
-        resources.srcDirs 'src/verify/resources', '../common/src/verify/resources'
+        java.srcDir '../common/src/verify/java'
+        resources.srcDir '../common/src/verify/resources'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
     }
@@ -38,24 +46,11 @@ loom {
             sourceSet sourceSets.verify
         }
     }
+    // No Loom dev runs: Iris 1.8.14-beta.1 fails one of its own mixins under Fabric Loader's development remapper (a
+    // selector without a descriptor), so the dev client is a production run instead (runProdClient below), which also
+    // runs the very jar that ships, with its intermediary names and refmap.
     runs {
-        client {
-            client()
-            runDir 'run'
-            source sourceSets.verify
-            // Every -PdevX=value (or -PdevX alone, as "true") reaches the dev client as shaderscompanion.devX (src/verify reads them)
-            project.properties.findAll { k, v -> k.startsWith('dev') && k.length() > 3 && Character.isUpperCase(k.charAt(3)) }.each { k, v ->
-                vmArg "-Dshaderscompanion.${k}=${v.toString().isEmpty() ? 'true' : v.toString()}"
-            }
-            if (project.hasProperty('devSize')) {
-                var size = project.property('devSize').toString().split('x')
-                programArgs '--width', size[0], '--height', size[1]
-            }
-            if (project.hasProperty('devJfr')) {
-                vmArg "-XX:StartFlightRecording=filename=${project.file(project.property('devJfr'))},settings=profile"
-            }
-            vmArg '-Xmx4G'
-        }
+        remove client
         remove server
     }
 }
@@ -71,16 +66,48 @@ dependencies {
     modCompileOnly "maven.modrinth:sodium:${sodium_version}-fabric"
     compileOnly 'org.anarres:jcpp:1.4.14'
     compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
-    modLocalRuntime "maven.modrinth:iris:${iris_version}-fabric"
-    modLocalRuntime "maven.modrinth:sodium:${sodium_version}-fabric"
-    // Iris's own libraries (nested in its jar, which the dev run doesn't unpack)
-    localRuntime 'org.anarres:jcpp:1.4.14'
-    localRuntime 'io.github.douira:glsl-transformer:3.0.0-pre3'
-    localRuntime 'org.antlr:antlr4-runtime:4.13.1'
+    prodMods "maven.modrinth:iris:${iris_version}-fabric"
+    prodMods "maven.modrinth:sodium:${sodium_version}-fabric"
+    prodMods "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 
     modVerifyCompileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
     if (project.hasProperty('devDh')) {
-        modLocalRuntime "maven.modrinth:distanthorizons:${distanthorizons_version}"
+        prodMods "maven.modrinth:distanthorizons:${distanthorizons_version}"
+    }
+}
+
+// The dev checks as a mod of their own (shaderscompanionverify), remapped to intermediary names like the mod's jar
+tasks.register('verifyJar', Jar) {
+    from sourceSets.verify.output
+    archiveClassifier = 'verify-dev'
+    destinationDirectory = layout.buildDirectory.dir('devlibs')
+}
+tasks.register('remapVerifyJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = tasks.named('verifyJar').flatMap { it.archiveFile }
+    classpath.from(sourceSets.verify.compileClasspath)
+    archiveClassifier = 'verify'
+    destinationDirectory = layout.buildDirectory.dir('verify-libs')
+    addNestedDependencies = false
+}
+
+// The dev client (gradlew :fabric:runProdClient -PdevDump=600 ...): Fabric Loader as players run it, with this mod's
+// remapped jar, the dev checks' jar, Iris, Sodium and Fabric API in fabric/run. Every -PdevX=value (or -PdevX alone, as
+// "true") reaches it as the system property shaderscompanion.devX (src/verify reads them); -PdevSize=1920x1009 the window.
+tasks.register('runProdClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from(configurations.prodMods)
+    mods.from(tasks.named('remapJar'))
+    mods.from(tasks.named('remapVerifyJar'))
+    runDir = file('run')
+    jvmArgs.add('-Xmx4G')
+    project.properties.findAll { k, v -> k.startsWith('dev') && k.length() > 3 && Character.isUpperCase(k.charAt(3)) }.each { k, v ->
+        jvmArgs.add("-Dshaderscompanion.${k}=${v.toString().isEmpty() ? 'true' : v.toString()}".toString())
+    }
+    if (project.hasProperty('devJfr')) {
+        jvmArgs.add("-XX:StartFlightRecording=filename=${project.file(project.property('devJfr'))},settings=profile".toString())
+    }
+    if (project.hasProperty('devSize')) {
+        var size = project.property('devSize').toString().split('x')
+        programArgs.addAll('--width', size[0], '--height', size[1])
     }
 }
 
@@ -163,4 +190,5 @@ tasks.register('checkJar') {
 tasks.named('build').configure {
     dependsOn 'checkJar'
 }
+
 
