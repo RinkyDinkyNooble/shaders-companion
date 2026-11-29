@@ -933,12 +933,33 @@ public final class DevRun {
                 server.execute(() -> {
                     var found = server.overworld().findClosestBiome3d(biome -> biome.is(BiomeTags.IS_DEEP_OCEAN), from, 6400, 32, 64);
                     BlockPos at = found == null ? from : found.getFirst();
+                    // -PdevRainFloor=a;b;c: no roof, the floor in bands of those blocks from left to right
+                    String[] floors = System.getProperty("shaderscompanion.devRainFloor", "").split(";");
+                    var blockLookup = server.overworld().holderLookup(net.minecraft.core.registries.Registries.BLOCK);
+                    boolean bands = !floors[0].isEmpty();
                     for (int dx = -8; dx <= 8; dx++) {
+                        var floor = Blocks.SMOOTH_STONE.defaultBlockState();
+                        if (bands) {
+                            try {
+                                floor = net.minecraft.commands.arguments.blocks.BlockStateParser.parseForBlock(blockLookup,
+                                        floors[Math.min((8 - dx) * floors.length / 17, floors.length - 1)], false).blockState();
+                            } catch (Exception e) {
+                                ShadersCompanion.LOGGER.warn("Shaders Companion dev run: can't place {}", (Object) floors);
+                            }
+                        }
                         for (int dz = 0; dz <= 16; dz++) {
-                            server.overworld().setBlock(new BlockPos(at.getX() + dx, 64, at.getZ() + dz), Blocks.SMOOTH_STONE.defaultBlockState(), 3);
-                            if (dx >= 1) {
+                            server.overworld().setBlock(new BlockPos(at.getX() + dx, 64, at.getZ() + dz), floor, 3);
+                            if (dx >= 1 && !bands) {
                                 server.overworld().setBlock(new BlockPos(at.getX() + dx, 69, at.getZ() + dz),
                                         (dz < 8 ? Blocks.GLASS : Blocks.LIGHT_GRAY_STAINED_GLASS).defaultBlockState(), 3);
+                            }
+                        }
+                    }
+                    if (bands) {
+                        // Glowstone pillars beyond the floor's far end, for the puddles to reflect at night
+                        for (int dx = -6; dx <= 6; dx += 4) {
+                            for (int y = 65; y <= 68; y++) {
+                                server.overworld().setBlock(new BlockPos(at.getX() + dx, y, at.getZ() + 16), Blocks.GLOWSTONE.defaultBlockState(), 3);
                             }
                         }
                     }
