@@ -20,8 +20,14 @@ sourceSets {
 }
 
 loom {
+    // modVerifyCompileOnly and friends for the dev checks' own mod dependencies (Distant Horizons)
+    createRemapConfigurations(sourceSets.verify)
+    // Mixin's annotation processor writes the intermediary refmap (Loom 1.17 would otherwise remap the annotations in the
+    // jar itself, with no refmap); checkJar below checks it
     mixin {
+        useLegacyMixinAp = true
         defaultRefmapName = "${mod_id}.refmap.json"
+        add sourceSets.main, "${mod_id}.refmap.json"
         add sourceSets.verify, "${mod_id}-verify.refmap.json"
     }
     mods {
@@ -157,3 +163,4 @@ tasks.register('checkJar') {
 tasks.named('build').configure {
     dependsOn 'checkJar'
 }
+

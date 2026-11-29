@@ -60,6 +60,6 @@ subprojects {
 
 subprojects {
     tasks.withType(JavaCompile).configureEach {
-        options.compilerArgs += ['-Xmaxerrs', '3000']
+        options.compilerArgs.addAll(['-Xmaxerrs', '3000'])
     }
 }
