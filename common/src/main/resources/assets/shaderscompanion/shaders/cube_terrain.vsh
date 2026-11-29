@@ -27,8 +27,8 @@ vec2 signNotZero(vec2 v) {
     return vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
 }
 
-vec3 decodeOct24(uint packed) {
-    int sx = int(packed);
+vec3 decodeOct24(uint bits) {
+    int sx = int(bits);
     vec2 e = vec2((sx << 8) >> 20, (sx << 20) >> 20) * (1.0 / 2047.0);
     vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
     v.xy = (v.z >= 0.0) ? v.xy : (1.0 - abs(v.yx)) * signNotZero(v.xy);

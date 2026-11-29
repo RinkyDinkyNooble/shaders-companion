@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.nio.ByteBuffer;
@@ -162,7 +161,7 @@ final class ViewRenderer {
         uHasNormal = program.uniform("u_HasNormal");
         vertexArray = GL30C.glGenVertexArrays();
         indexBuffer = GL15C.glGenBuffers();
-        GlStateManager._glBindVertexArray(vertexArray);
+        Gl.bindVertexArray(vertexArray);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
 
         entityProgram = new ViewProgram("cube_entity", ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
@@ -171,7 +170,7 @@ final class ViewRenderer {
         entityVertexArray = createEntityVertexArray(entityBuffer);
         playerBuffer = GL15C.glGenBuffers();
         playerVertexArray = createEntityVertexArray(playerBuffer);
-        GlStateManager._glBindVertexArray(0);
+        Gl.bindVertexArray(0);
         Gl.useProgram(program.id);
         GL20C.glUniform1i(program.uniform("u_BlockAtlas"), 0);
         Gl.useProgram(entityProgram.id);
@@ -186,8 +185,8 @@ final class ViewRenderer {
     /** A vertex array over an entity buffer, in {@link EntityCapture}'s vertex layout, with the shared quad indices. */
     private static int createEntityVertexArray(int buffer) {
         int array = GL30C.glGenVertexArrays();
-        GlStateManager._glBindVertexArray(array);
-        GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
+        Gl.bindVertexArray(array);
+        Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
         int stride = EntityCapture.STRIDE;
         GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, stride, 0L);
         GL20C.glVertexAttribPointer(1, 4, GL11C.GL_UNSIGNED_BYTE, true, stride, 12L);
@@ -211,14 +210,14 @@ final class ViewRenderer {
         drawCalls = 0;
         quadsDrawn = 0;
         logDepth = (float) (1.0 / (Math.log(far / near) / Math.log(2.0)));
-        GlStateManager._disableBlend();
-        GlStateManager._disableCull();
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(GL11C.GL_LESS);
-        GlStateManager._depthMask(true);
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._stencilMask(0xFF);
-        GlStateManager._enableScissorTest();
+        Gl.disableBlend();
+        Gl.disableCull();
+        Gl.enableDepthTest();
+        Gl.depthFunc(GL11C.GL_LESS);
+        Gl.depthMask(true);
+        Gl.colorMask(true, true, true, true);
+        Gl.stencilMask(0xFF);
+        Gl.enableScissorTest();
         Gl.activeTexture(GL13C.GL_TEXTURE0);
     }
 
@@ -262,14 +261,14 @@ final class ViewRenderer {
         }
         List<EntityCapture.Batch> batches = capture.write(entityStaging);
         entityStaging.position(0).limit(bytes);
-        GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
+        Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
         GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, entityStaging, GL15C.GL_STREAM_DRAW);
         entityStaging.clear();
         int maxQuads = 0;
         for (EntityCapture.Batch batch : batches) {
             maxQuads = Math.max(maxQuads, batch.vertexCount() / 4);
         }
-        GlStateManager._glBindVertexArray(array);
+        Gl.bindVertexArray(array);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
         ensureIndexCapacity(maxQuads);
         return batches;
@@ -339,11 +338,11 @@ final class ViewRenderer {
      */
     private static void markTexels(boolean mark) {
         if (mark) {
-            GlStateManager._stencilFunc(GL11C.GL_ALWAYS, 1, 0xFF);
-            GlStateManager._stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_REPLACE);
+            Gl.stencilFunc(GL11C.GL_ALWAYS, 1, 0xFF);
+            Gl.stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_REPLACE);
         } else {
-            GlStateManager._stencilFunc(GL11C.GL_EQUAL, 0, 0xFF);
-            GlStateManager._stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
+            Gl.stencilFunc(GL11C.GL_EQUAL, 0, 0xFF);
+            Gl.stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
         }
     }
 
@@ -363,17 +362,17 @@ final class ViewRenderer {
         use(entityProgram);
         GL20C.glUniform1i(uEntityTranslucent, translucent ? 1 : 0);
         // Overlay layers (eyes, armour, clothing) sit exactly on the model's surface
-        GlStateManager._depthFunc(GL11C.GL_LEQUAL);
+        Gl.depthFunc(GL11C.GL_LEQUAL);
         if (mirror && !playerBatches.isEmpty()) {
-            GlStateManager._glBindVertexArray(playerVertexArray);
+            Gl.bindVertexArray(playerVertexArray);
             drawEntityBatches(playerBatches, translucent);
         }
         if (!entityBatches.isEmpty()) {
             entityProgram.setCamera(viewCamera[0] + entityOffset[0], viewCamera[1] + entityOffset[1], viewCamera[2] + entityOffset[2]);
-            GlStateManager._glBindVertexArray(entityVertexArray);
+            Gl.bindVertexArray(entityVertexArray);
             drawEntityBatches(entityBatches, translucent);
         }
-        GlStateManager._depthFunc(GL11C.GL_LESS);
+        Gl.depthFunc(GL11C.GL_LESS);
     }
 
     private static void drawEntityBatches(List<EntityCapture.Batch> batches, boolean translucent) {
@@ -434,10 +433,10 @@ final class ViewRenderer {
      */
     private static void drawTerrain(BoxTest seen, Vec3 camera, Vec3 origin, RenderRegionManager regions, boolean translucent) {
         use(program);
-        GlStateManager._depthFunc(GL11C.GL_LESS);
+        Gl.depthFunc(GL11C.GL_LESS);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
         Gl.bindTexture(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId());
-        GlStateManager._glBindVertexArray(vertexArray);
+        Gl.bindVertexArray(vertexArray);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
         applyAttributes();
         GL20C.glUniform1i(uHasNormal, vertexAttributes[NORMAL_ATTRIBUTE] != null ? 1 : 0);
@@ -601,7 +600,7 @@ final class ViewRenderer {
     }
 
     private static void bindVertexBuffer(int handle) {
-        GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, handle);
+        Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, handle);
         for (int i = 0; i < ATTRIBUTE_LOCATIONS.length; i++) {
             GlVertexAttribute attribute = vertexAttributes[i];
             if (attribute == null) {

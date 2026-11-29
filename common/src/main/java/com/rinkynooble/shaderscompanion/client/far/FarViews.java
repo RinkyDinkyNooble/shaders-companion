@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.Gl;
@@ -290,7 +289,7 @@ public final class FarViews {
                 GL11C.glEnable(GL30C.GL_CLIP_DISTANCE0);
             }
             FarRenderer.ensureVao();
-            GlStateManager._glBindVertexArray(FarRenderer.vao);
+            Gl.bindVertexArray(FarRenderer.vao);
             GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, b.geometry);
             GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, b.records);
             GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, b.colours);

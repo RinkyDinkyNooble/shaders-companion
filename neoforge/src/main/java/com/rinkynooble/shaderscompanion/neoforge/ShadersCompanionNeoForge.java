@@ -53,6 +53,16 @@ public final class ShadersCompanionNeoForge {
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FarShare.registerCommands(event.getDispatcher()));
         if (dist.isClient()) {
             NeoForgeClient.init(modBus);
+            devChecks();
+        }
+    }
+
+    /** The dev checks' events (src/verify, in dev runs only: the shipped jar has no such class). */
+    private static void devChecks() {
+        try {
+            NeoForge.EVENT_BUS.register(Class.forName("com.rinkynooble.shaderscompanion.neoforge.verify.NeoForgeDevEvents"));
+        } catch (ClassNotFoundException e) {
+            // Not a dev run
         }
     }
 

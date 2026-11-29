@@ -1,17 +1,16 @@
 package com.rinkynooble.shaderscompanion.neoforge.verify;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.verify.DevRun;
 import com.rinkynooble.shaderscompanion.verify.MultiplayerRun;
-import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
-/** Dev runs only (src/verify, never shipped): NeoForge's events for the shared dev checks (DevRun, MultiplayerRun). */
-@EventBusSubscriber(modid = ShadersCompanion.MOD_ID, value = Dist.CLIENT)
+/**
+ * Dev runs only (src/verify, never shipped): NeoForge's events for the shared dev checks (DevRun, MultiplayerRun),
+ * registered by the mod's entry point when this class is there ({@code ShadersCompanionNeoForge}).
+ */
 public final class NeoForgeDevEvents {
     private NeoForgeDevEvents() {
     }

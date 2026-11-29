@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
@@ -437,8 +436,8 @@ public final class CubeView {
     private static void drawFace(int face, int size, Vec3 camera, float maxDistance, float far, RenderRegionManager regions, boolean farViews) {
         int x = (face % 3) * size;
         int y = (face / 3) * size;
-        GlStateManager._viewport(x, y, size, size);
-        GlStateManager._scissorBox(x, y, size, size);
+        Gl.viewport(x, y, size, size);
+        Gl.scissorBox(x, y, size, size);
         cubeTarget.clear(0.0F);
 
         int[] f = FORWARD[face];

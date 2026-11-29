@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
@@ -144,8 +143,8 @@ final class MirrorView {
             behindTarget.ensureSize(width, tileHeight);
         }
         target.bind();
-        GlStateManager._viewport(0, 0, width, tileHeight);
-        GlStateManager._scissorBox(0, 0, width, tileHeight);
+        Gl.viewport(0, 0, width, tileHeight);
+        Gl.scissorBox(0, 0, width, tileHeight);
         // Outside the parts of the screen the mirrors cover, the distance says "not drawn" (-1)
         target.clear(-1.0F);
         for (int slot = 0; slot < slots; slot++) {

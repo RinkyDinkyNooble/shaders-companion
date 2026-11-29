@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.client.Gl;
@@ -322,15 +321,15 @@ final class FarShadow {
 
         // The depth-only draw into the cascade's square
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
-        GlStateManager._viewport(c * size, 0, size, size);
-        GlStateManager._enableScissorTest();
-        GlStateManager._scissorBox(c * size, 0, size, size);
+        Gl.viewport(c * size, 0, size, size);
+        Gl.enableScissorTest();
+        Gl.scissorBox(c * size, 0, size, size);
         GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GlStateManager._disableBlend();
-        GlStateManager._disableCull();
-        GlStateManager._depthMask(true);
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(GL11C.GL_LESS);
+        Gl.disableBlend();
+        Gl.disableCull();
+        Gl.depthMask(true);
+        Gl.enableDepthTest();
+        Gl.depthFunc(GL11C.GL_LESS);
         if (FarRenderer.clipControl) {
             FarRenderer.clipControl(GL20C.GL_LOWER_LEFT, GL45C.GL_NEGATIVE_ONE_TO_ONE);
         }
@@ -347,7 +346,7 @@ final class FarShadow {
         GL20C.glUniform3i(uniforms[1], bx, by, bz);
         GL20C.glUniform3f(uniforms[2], fx, fy, fz);
         FarRenderer.ensureVao();
-        GlStateManager._glBindVertexArray(FarRenderer.vao);
+        Gl.bindVertexArray(FarRenderer.vao);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, b.geometry);
         GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands);
         if (FarRenderer.indirectCount) {

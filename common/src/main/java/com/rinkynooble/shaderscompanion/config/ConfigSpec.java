@@ -126,6 +126,8 @@ public final class ConfigSpec {
     }
 
     private String write() {
+        // As Forge 1.20.1 wrote it: the system's line ends, an empty line before each section
+        String nl = System.lineSeparator();
         StringBuilder out = new StringBuilder();
         String section = "";
         for (ConfigValue<?> value : values) {
@@ -204,19 +206,15 @@ public final class ConfigSpec {
         }
 
         public <T> ConfigValue<T> defineInList(String name, T defaultValue, Collection<? extends T> allowed) {
-            List<String> names = new ArrayList<>();
-            for (T t : allowed) {
-                names.add(String.valueOf(t));
-            }
             if (defaultValue instanceof Integer) {
                 @SuppressWarnings("unchecked")
                 ConfigValue<T> value = (ConfigValue<T>) new ConfigValue<>(key(name), (Integer) defaultValue,
                         raw -> raw instanceof Long l && allowed.contains(Math.toIntExact(l)), raw -> Math.toIntExact((Long) raw));
-                return add(value, "Allowed Values: " + String.join(", ", names));
+                return add(value);
             }
             @SuppressWarnings("unchecked")
             ConfigValue<T> value = new ConfigValue<>(key(name), defaultValue, raw -> allowed.contains(raw), raw -> (T) raw);
-            return add(value, "Allowed Values: " + String.join(", ", names));
+            return add(value);
         }
 
         public <T> ConfigValue<List<? extends T>> defineListAllowEmpty(List<String> names, Supplier<List<? extends T>> defaultValue, Predicate<Object> elementValidator) {

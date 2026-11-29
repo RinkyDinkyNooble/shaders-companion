@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import java.nio.FloatBuffer;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.minecraft.world.phys.Vec3;
@@ -130,10 +129,10 @@ final class MirrorPlaneView {
      * none) gets the opaque surfaces copied before water and glass are drawn over them.
      */
     void draw(ViewTarget target, ViewTarget behindTarget, int tileX, Vec3 camera, RenderRegionManager regions, boolean farViews) {
-        GlStateManager._viewport(tileX, 0, this.width, this.height);
+        Gl.viewport(tileX, 0, this.width, this.height);
         int[] drawn = this.area.pixels();
         int x = tileX + drawn[0];
-        GlStateManager._scissorBox(x, drawn[1], drawn[2], drawn[3]);
+        Gl.scissorBox(x, drawn[1], drawn[2], drawn[3]);
         // Inside the drawn part, 0 is open sky
         GL30C.glClearBufferfv(GL11C.GL_COLOR, ViewProgram.DISTANCE_OUTPUT, new float[]{0.0F, 0.0F, 0.0F, 0.0F});
 

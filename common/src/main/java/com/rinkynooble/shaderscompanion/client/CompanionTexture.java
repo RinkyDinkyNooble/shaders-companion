@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -53,6 +52,8 @@ final class CompanionTexture extends AbstractTexture {
     private final boolean compare;
     private int width;
     private int height;
+    /** Whether the GL name has been bound once (made a texture object). */
+    private boolean created;
 
     CompanionTexture(int group, int internalFormat, int format, int type, int filter) {
         this(group, internalFormat, format, type, filter, false);
@@ -74,7 +75,7 @@ final class CompanionTexture extends AbstractTexture {
     @Override
     public int getId() {
         requests[this.group]++;
-        return super.getId();
+        return this.glId();
     }
 
     /** Counts a request for a group's texture that isn't bound through the texture manager (the lattice's 3D textures). */
@@ -94,12 +95,23 @@ final class CompanionTexture extends AbstractTexture {
 
     /** The GL texture name, for the mod's own use (not counted as a request). */
     int glId() {
-        return super.getId();
+        int id = super.getId();
+        if (!this.created) {
+            // A name from glGenTextures is a texture only once it has been bound: Iris 1.8 binds with direct state
+            // access (glBindTextureUnit), which refuses a name never bound and leaves the unit's old texture there, so
+            // a texture the pack reads before the mod first draws into it is made a texture at once (bound and put back)
+            this.created = true;
+            int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+        }
+        return id;
     }
 
     @Override
     public void releaseId() {
         super.releaseId();
+        this.created = false;
         this.width = 0;
         this.height = 0;
     }
@@ -119,30 +131,30 @@ final class CompanionTexture extends AbstractTexture {
      * {@link #restorePixelBuffers}.
      */
     static int[] preparePixelTransfer() {
-        GlStateManager._pixelStore(GL11C.GL_UNPACK_ROW_LENGTH, 0);
-        GlStateManager._pixelStore(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
-        GlStateManager._pixelStore(GL11C.GL_UNPACK_SKIP_ROWS, 0);
-        GlStateManager._pixelStore(GL11C.GL_UNPACK_ALIGNMENT, 4);
-        GlStateManager._pixelStore(GL11C.GL_PACK_ROW_LENGTH, 0);
-        GlStateManager._pixelStore(GL11C.GL_PACK_SKIP_PIXELS, 0);
-        GlStateManager._pixelStore(GL11C.GL_PACK_SKIP_ROWS, 0);
-        GlStateManager._pixelStore(GL11C.GL_PACK_ALIGNMENT, 4);
+        Gl.pixelStore(GL11C.GL_UNPACK_ROW_LENGTH, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_ROWS, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_ALIGNMENT, 4);
+        Gl.pixelStore(GL11C.GL_PACK_ROW_LENGTH, 0);
+        Gl.pixelStore(GL11C.GL_PACK_SKIP_PIXELS, 0);
+        Gl.pixelStore(GL11C.GL_PACK_SKIP_ROWS, 0);
+        Gl.pixelStore(GL11C.GL_PACK_ALIGNMENT, 4);
         int[] buffers = {GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING), GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING)};
         if (buffers[0] != 0) {
-            GlStateManager._glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
+            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
         }
         if (buffers[1] != 0) {
-            GlStateManager._glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
+            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
         }
         return buffers;
     }
 
     static void restorePixelBuffers(int[] buffers) {
         if (buffers[0] != 0) {
-            GlStateManager._glBindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, buffers[0]);
+            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, buffers[0]);
         }
         if (buffers[1] != 0) {
-            GlStateManager._glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, buffers[1]);
+            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, buffers[1]);
         }
     }
 
@@ -176,14 +188,14 @@ final class CompanionTexture extends AbstractTexture {
                     MemoryUtil.memFree(zeros);
                 }
             }
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, this.filter);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, this.filter);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, this.filter);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, this.filter);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
             if (this.compare) {
-                GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, GL30C.GL_COMPARE_REF_TO_TEXTURE);
-                GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_FUNC, GL11C.GL_LEQUAL);
+                Gl.texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, GL30C.GL_COMPARE_REF_TO_TEXTURE);
+                Gl.texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_FUNC, GL11C.GL_LEQUAL);
             }
         }
         this.width = width;

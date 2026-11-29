@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
@@ -53,9 +52,9 @@ public record GlState(int drawFramebuffer, int readFramebuffer, int[] viewport, 
     }
 
     public void restore() {
-        GlStateManager._glBindVertexArray(0);
+        Gl.bindVertexArray(0);
         BufferUploader.invalidate();
-        GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
+        Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
         // Whatever was bound may be gone by now: entity renderers drawn in between can delete textures
         Gl.useProgram(this.program != 0 && GL20C.glIsProgram(this.program) ? this.program : 0);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
@@ -63,18 +62,18 @@ public record GlState(int drawFramebuffer, int readFramebuffer, int[] viewport, 
         Gl.activeTexture(this.activeTexture);
         Gl.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, this.drawFramebuffer != 0 && GL30C.glIsFramebuffer(this.drawFramebuffer) ? this.drawFramebuffer : 0);
         Gl.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, this.readFramebuffer != 0 && GL30C.glIsFramebuffer(this.readFramebuffer) ? this.readFramebuffer : 0);
-        GlStateManager._viewport(this.viewport[0], this.viewport[1], this.viewport[2], this.viewport[3]);
-        GlStateManager._scissorBox(this.scissorBox[0], this.scissorBox[1], this.scissorBox[2], this.scissorBox[3]);
-        if (this.scissor) GlStateManager._enableScissorTest(); else GlStateManager._disableScissorTest();
-        if (this.depthTest) GlStateManager._enableDepthTest(); else GlStateManager._disableDepthTest();
-        if (this.cull) GlStateManager._enableCull(); else GlStateManager._disableCull();
-        if (this.blend) GlStateManager._enableBlend(); else GlStateManager._disableBlend();
-        GlStateManager._depthFunc(this.depthFunc);
-        GlStateManager._depthMask(this.depthMask);
-        GlStateManager._colorMask(this.colorMask[0], this.colorMask[1], this.colorMask[2], this.colorMask[3]);
+        Gl.viewport(this.viewport[0], this.viewport[1], this.viewport[2], this.viewport[3]);
+        Gl.scissorBox(this.scissorBox[0], this.scissorBox[1], this.scissorBox[2], this.scissorBox[3]);
+        if (this.scissor) Gl.enableScissorTest(); else Gl.disableScissorTest();
+        if (this.depthTest) Gl.enableDepthTest(); else Gl.disableDepthTest();
+        if (this.cull) Gl.enableCull(); else Gl.disableCull();
+        if (this.blend) Gl.enableBlend(); else Gl.disableBlend();
+        Gl.depthFunc(this.depthFunc);
+        Gl.depthMask(this.depthMask);
+        Gl.colorMask(this.colorMask[0], this.colorMask[1], this.colorMask[2], this.colorMask[3]);
         if (this.stencilTest) GL11C.glEnable(GL11C.GL_STENCIL_TEST); else GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GlStateManager._stencilFunc(this.stencil[0], this.stencil[1], this.stencil[2]);
-        GlStateManager._stencilOp(this.stencil[3], this.stencil[4], this.stencil[5]);
-        GlStateManager._stencilMask(this.stencil[6]);
+        Gl.stencilFunc(this.stencil[0], this.stencil[1], this.stencil[2]);
+        Gl.stencilOp(this.stencil[3], this.stencil[4], this.stencil[5]);
+        Gl.stencilMask(this.stencil[6]);
     }
 }

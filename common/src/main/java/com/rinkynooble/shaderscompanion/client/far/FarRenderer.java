@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
@@ -558,12 +557,12 @@ public final class FarRenderer {
         // The draw into the far layers: the opaque one first (albedo, data, far depth's r), cleared to nothing and the
         // far depth to 1 in both channels
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, opaqueFramebuffer);
-        GlStateManager._viewport(0, 0, layerWidth, layerHeight);
-        GlStateManager._disableScissorTest();
+        Gl.viewport(0, 0, layerWidth, layerHeight);
+        Gl.disableScissorTest();
         GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GlStateManager._disableBlend();
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._depthMask(true);
+        Gl.disableBlend();
+        Gl.colorMask(true, true, true, true);
+        Gl.depthMask(true);
         if (clipControl) {
             clipControl(GL20C.GL_LOWER_LEFT, GL45C.GL_ZERO_TO_ONE);
         }
@@ -572,13 +571,13 @@ public final class FarRenderer {
         GL30C.glClearBufferfv(GL11C.GL_COLOR, 1, zero);
         GL30C.glClearBufferfv(GL11C.GL_COLOR, 2, new float[]{1.0F, 1.0F, 0.0F, 0.0F});
         GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{clipControl ? 0.0F : 1.0F});
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(clipControl ? GL11C.GL_GREATER : GL11C.GL_LESS);
-        GlStateManager._enableCull();
+        Gl.enableDepthTest();
+        Gl.depthFunc(clipControl ? GL11C.GL_GREATER : GL11C.GL_LESS);
+        Gl.enableCull();
         GL11C.glCullFace(GL11C.GL_BACK);
         GL11C.glFrontFace(GL11C.GL_CCW);
         ensureVao();
-        GlStateManager._glBindVertexArray(vao);
+        Gl.bindVertexArray(vao);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, b.geometry);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, b.colours);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, b.info);
@@ -810,13 +809,13 @@ public final class FarRenderer {
                 pattern[q * 6 + 5] = q * 4 + 3;
             }
             indices = GL15C.glGenBuffers();
-            GlStateManager._glBindVertexArray(vao);
+            Gl.bindVertexArray(vao);
             GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indices);
             GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, pattern, GL15C.GL_STATIC_DRAW);
             vaoInstanceIds = 0;
         }
         if (vaoInstanceIds != buffers.instanceIdsGeneration + 1) {
-            GlStateManager._glBindVertexArray(vao);
+            Gl.bindVertexArray(vao);
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffers.instanceIds);
             GL20C.glEnableVertexAttribArray(0);
             GL30C.glVertexAttribIPointer(0, 1, GL11C.GL_INT, 4, 0L);
@@ -931,19 +930,19 @@ public final class FarRenderer {
             }
             Gl.activeTexture(GL13C.GL_TEXTURE0);
             Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, sceneDepth != 0 ? overlayFramebuffer(main) : main.frameBufferId);
-            GlStateManager._viewport(0, 0, main.width, main.height);
-            GlStateManager._disableScissorTest();
-            GlStateManager._disableDepthTest();
-            GlStateManager._depthMask(false);
-            GlStateManager._disableCull();
+            Gl.viewport(0, 0, main.width, main.height);
+            Gl.disableScissorTest();
+            Gl.disableDepthTest();
+            Gl.depthMask(false);
+            Gl.disableCull();
             // Over the frame the far terrain's haze blends into the sky the pack drew (the blend function is put back below)
             blendBefore[0] = GL11C.glGetInteger(GL14C.GL_BLEND_SRC_RGB);
             blendBefore[1] = GL11C.glGetInteger(GL14C.GL_BLEND_DST_RGB);
             blendBefore[2] = GL11C.glGetInteger(GL14C.GL_BLEND_SRC_ALPHA);
             blendBefore[3] = GL11C.glGetInteger(GL14C.GL_BLEND_DST_ALPHA);
-            GlStateManager._disableBlend();
+            Gl.disableBlend();
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-            GlStateManager._colorMask(true, true, true, true);
+            Gl.colorMask(true, true, true, true);
             Gl.useProgram(overlayProgram);
             int[] u = overlayUniforms;
             // The protocol's inverse projection (API.md): the frame's, with [2].w and [3].w from the far depth's N and F
@@ -964,7 +963,7 @@ public final class FarRenderer {
             float[] fogColor = RenderSystem.getShaderFogColor();
             GL20C.glUniform3f(u[7], Mth.clamp(fogColor[0], 0.0f, 1.0f), Mth.clamp(fogColor[1], 0.0f, 1.0f), Mth.clamp(fogColor[2], 0.0f, 1.0f));
             GL20C.glUniform1f(u[8], overlayRange * FarTerrain.FOG_START);
-            GlStateManager._glBindVertexArray(overlayVao);
+            Gl.bindVertexArray(overlayVao);
             GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
             if (s >= 0) {
                 GL33C.glQueryCounter(queries[s * STAMPS + 4], GL33C.GL_TIMESTAMP);
@@ -978,9 +977,9 @@ public final class FarRenderer {
                     Gl.bindTextureIfAlive(textures[unit]);
                 }
             }
-            GlStateManager._blendFuncSeparate(blendBefore[0], blendBefore[1], blendBefore[2], blendBefore[3]);
+            Gl.blendFuncSeparate(blendBefore[0], blendBefore[1], blendBefore[2], blendBefore[3]);
             saved.restore();
-            GlStateManager._glBindVertexArray(vaoBefore != 0 && GL30C.glIsVertexArray(vaoBefore) ? vaoBefore : 0);
+            Gl.bindVertexArray(vaoBefore != 0 && GL30C.glIsVertexArray(vaoBefore) ? vaoBefore : 0);
         }
         overlayCpuNanos = System.nanoTime() - start;
     }
@@ -1173,12 +1172,12 @@ public final class FarRenderer {
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, alive(copyWrite));
             // The draw's per draw buffer colour masks: every buffer to all on, in Minecraft's record and in GL, so GlState
             // puts the saved mask back on all of them (also after an error between the two)
-            GlStateManager._colorMask(true, true, true, true);
+            Gl.colorMask(true, true, true, true);
             GL11C.glColorMask(true, true, true, true);
             // GlState unbinds the vertex array (and tells Minecraft's buffer uploader); the real one goes back after it
             state.restore();
-            GlStateManager._glBindVertexArray(vao != 0 && GL30C.glIsVertexArray(vao) ? vao : 0);
-            GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, alive(arrayBuffer));
+            Gl.bindVertexArray(vao != 0 && GL30C.glIsVertexArray(vao) ? vao : 0);
+            Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, alive(arrayBuffer));
         }
 
         private static int alive(int buffer) {

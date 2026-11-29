@@ -15,7 +15,7 @@ import org.lwjgl.opengl.GL30C;
  * once that record is out of step with GL (another mod's direct GL call, a texture deleted while bound) a bind made
  * through it can silently do nothing: an upload then lands in another texture, or one of this mod's textures stays
  * bound where the game expects its own. Each bind here goes through GlStateManager, which keeps its record right, and
- * then to GL itself.
+ * then to GL itself. Every other GL state call of the mod goes through here too, to GlStateManager.
  */
 public final class Gl {
     private static Object[] textureRecords;
@@ -27,6 +27,92 @@ public final class Gl {
     static int mismatches;
 
     private Gl() {
+    }
+
+    // Minecraft's GL state calls, all through here (later Minecraft versions change GlStateManager; one file to port)
+
+    public static void bindVertexArray(int array) {
+        GlStateManager._glBindVertexArray(array);
+    }
+
+    public static void bindBuffer(int target, int buffer) {
+        GlStateManager._glBindBuffer(target, buffer);
+    }
+
+    public static void pixelStore(int name, int value) {
+        GlStateManager._pixelStore(name, value);
+    }
+
+    public static void viewport(int x, int y, int width, int height) {
+        GlStateManager._viewport(x, y, width, height);
+    }
+
+    public static void scissorBox(int x, int y, int width, int height) {
+        GlStateManager._scissorBox(x, y, width, height);
+    }
+
+    public static void texParameter(int target, int name, int value) {
+        GlStateManager._texParameter(target, name, value);
+    }
+
+    public static void depthFunc(int func) {
+        GlStateManager._depthFunc(func);
+    }
+
+    public static void depthMask(boolean mask) {
+        GlStateManager._depthMask(mask);
+    }
+
+    public static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
+        GlStateManager._colorMask(red, green, blue, alpha);
+    }
+
+    public static void enableBlend() {
+        GlStateManager._enableBlend();
+    }
+
+    public static void disableBlend() {
+        GlStateManager._disableBlend();
+    }
+
+    public static void blendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
+        GlStateManager._blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+    }
+
+    public static void enableDepthTest() {
+        GlStateManager._enableDepthTest();
+    }
+
+    public static void disableDepthTest() {
+        GlStateManager._disableDepthTest();
+    }
+
+    public static void enableCull() {
+        GlStateManager._enableCull();
+    }
+
+    public static void disableCull() {
+        GlStateManager._disableCull();
+    }
+
+    public static void enableScissorTest() {
+        GlStateManager._enableScissorTest();
+    }
+
+    public static void disableScissorTest() {
+        GlStateManager._disableScissorTest();
+    }
+
+    public static void stencilFunc(int func, int ref, int mask) {
+        GlStateManager._stencilFunc(func, ref, mask);
+    }
+
+    public static void stencilOp(int fail, int depthFail, int pass) {
+        GlStateManager._stencilOp(fail, depthFail, pass);
+    }
+
+    public static void stencilMask(int mask) {
+        GlStateManager._stencilMask(mask);
     }
 
     /** Binds a 2D texture on the active unit. */

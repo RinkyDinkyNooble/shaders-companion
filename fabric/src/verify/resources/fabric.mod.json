@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "shaderscompanionverify",
+  "version": "${mod_version}",
+  "name": "Shaders Companion dev checks",
+  "description": "Dev runs only: the scenes and probes of src/verify. Never shipped.",
+  "license": "0BSD",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.rinkynooble.shaderscompanion.fabric.verify.FabricDevEvents"]
+  },
+  "mixins": ["shaderscompanion-verify-fabric.mixins.json"],
+  "depends": {
+    "shaderscompanion": "*"
+  }
+}

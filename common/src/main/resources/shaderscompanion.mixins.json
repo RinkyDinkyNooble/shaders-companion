@@ -16,6 +16,7 @@
     "EntityRenderDispatcherMixin",
     "FogRendererMixin",
     "GameRendererMixin",
+    "IrisVertexFormatMixin",
     "LatticeTextureMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
