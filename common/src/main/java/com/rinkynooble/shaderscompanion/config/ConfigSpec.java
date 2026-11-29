@@ -135,22 +135,20 @@ public final class ConfigSpec {
             String valueSection = dot < 0 ? "" : value.path.substring(0, dot);
             if (!valueSection.equals(section)) {
                 section = valueSection;
-                if (!out.isEmpty()) {
-                    out.append('\n');
-                }
+                out.append(nl);
                 for (String line : sectionComments.getOrDefault(section, List.of())) {
-                    out.append('#').append(line).append('\n');
+                    out.append('#').append(line).append(nl);
                 }
-                out.append('[').append(section).append("]\n");
+                out.append('[').append(section).append(']').append(nl);
             }
             String indent = section.isEmpty() ? "" : "\t";
             for (String line : value.comment) {
-                out.append(indent).append('#').append(line).append('\n');
+                out.append(indent).append('#').append(line).append(nl);
             }
             String key = dot < 0 ? value.path : value.path.substring(dot + 1);
-            out.append(indent).append(key).append(" = ").append(Toml.value(value.get())).append('\n');
+            out.append(indent).append(key).append(" = ").append(Toml.value(value.get())).append(nl);
         }
-        return out.toString();
+        return out.append(nl).toString();
     }
 
     public static final class Builder {

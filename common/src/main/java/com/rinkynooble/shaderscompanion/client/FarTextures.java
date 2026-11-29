@@ -78,18 +78,21 @@ public final class FarTextures {
         return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
-    /** Registers the textures (from {@link CubeTextures#register}, render thread). */
-    static void register() {
-        var manager = Minecraft.getInstance().getTextureManager();
-        manager.register(ALBEDO_ID, ALBEDO);
-        manager.register(DATA_ID, DATA);
-        manager.register(DEPTH_ID, DEPTH);
-        manager.register(TRANSLUCENT_ALBEDO_ID, TRANSLUCENT_ALBEDO);
-        manager.register(TRANSLUCENT_DATA_ID, TRANSLUCENT_DATA);
-        manager.register(INFO_ID, INFO);
+    /** Makes the textures bindable by name (from {@link CubeTextures#publish}, no GL work). */
+    static void publish() {
+        CompanionTexture.publish(ALBEDO_ID, ALBEDO);
+        CompanionTexture.publish(DATA_ID, DATA);
+        CompanionTexture.publish(DEPTH_ID, DEPTH);
+        CompanionTexture.publish(TRANSLUCENT_ALBEDO_ID, TRANSLUCENT_ALBEDO);
+        CompanionTexture.publish(TRANSLUCENT_DATA_ID, TRANSLUCENT_DATA);
+        CompanionTexture.publish(INFO_ID, INFO);
         // far_info_still: the same texture; a pack that binds it asks for layers without the TAA jitter
-        manager.register(INFO_STILL_ID, new CompanionTexture.Alias(INFO, CompanionTexture.FAR_INFO_STILL));
-        manager.register(SHADOW_ID, SHADOW);
+        CompanionTexture.publish(INFO_STILL_ID, new CompanionTexture.Alias(INFO, CompanionTexture.FAR_INFO_STILL));
+        CompanionTexture.publish(SHADOW_ID, SHADOW);
+    }
+
+    /** Allocates the textures (from {@link CubeTextures#register}, render thread). */
+    static void allocate() {
         INFO.allocate(INFO_WIDTH, 1);
         for (CompanionTexture texture : LAYERS) {
             texture.allocate(1, 1);

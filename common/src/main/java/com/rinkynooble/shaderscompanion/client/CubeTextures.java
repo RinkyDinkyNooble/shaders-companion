@@ -9,7 +9,7 @@ import org.lwjgl.opengl.GL30C;
 /**
  * The textures shader packs read, by resource location (see API.md): the cube around the camera, the mirror view and the rain cover (the far terrain's are
  * {@link FarTextures}'). A pack binds them with
- * {@code customTexture.<sampler> = shaderscompanion:<name>} in shaders.properties.
+ * {@code customTexture.<sampler> = shaderscompanion:<name>} in shaders.properties ({@link CompanionTexture#publish}).
  */
 public final class CubeTextures {
     /** Protocol version written to the info texture; packs check it before reading anything else. */
@@ -66,31 +66,55 @@ public final class CubeTextures {
         return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
-    static void register() {
-        var manager = Minecraft.getInstance().getTextureManager();
-        manager.register(ALBEDO_ID, ALBEDO);
-        manager.register(DATA_ID, DATA);
-        manager.register(DISTANCE_ID, DISTANCE);
-        manager.register(PREVIEW_ID, PREVIEW);
-        manager.register(INFO_ID, INFO);
-        manager.register(MIRROR_ALBEDO_ID, MIRROR_ALBEDO);
-        manager.register(MIRROR_DATA_ID, MIRROR_DATA);
-        manager.register(MIRROR_DISTANCE_ID, MIRROR_DISTANCE);
-        manager.register(MIRROR_INFO_ID, MIRROR_INFO);
+    private static boolean published;
+
+    /**
+     * Makes every texture bindable by its name (no GL work, so it can run before the first pipeline is built: Iris looks
+     * the names up as it builds a pipeline; CompanionTexture#forPack calls this).
+     */
+    static void publish() {
+        if (published) {
+            return;
+        }
+        published = true;
+        CompanionTexture.publish(ALBEDO_ID, ALBEDO);
+        CompanionTexture.publish(DATA_ID, DATA);
+        CompanionTexture.publish(DISTANCE_ID, DISTANCE);
+        CompanionTexture.publish(PREVIEW_ID, PREVIEW);
+        CompanionTexture.publish(INFO_ID, INFO);
+        CompanionTexture.publish(MIRROR_ALBEDO_ID, MIRROR_ALBEDO);
+        CompanionTexture.publish(MIRROR_DATA_ID, MIRROR_DATA);
+        CompanionTexture.publish(MIRROR_DISTANCE_ID, MIRROR_DISTANCE);
+        CompanionTexture.publish(MIRROR_INFO_ID, MIRROR_INFO);
         // mirror_info_2 to _4: the same texture; a pack that binds one of them asks for up to that many mirrored planes
         for (int planes = 2; planes <= MirrorView.MAX_PLANES; planes++) {
-            manager.register(id("mirror_info_" + planes), new CompanionTexture.Alias(MIRROR_INFO, CompanionTexture.mirrorPlanesGroup(planes)));
+            CompanionTexture.publish(id("mirror_info_" + planes), new CompanionTexture.Alias(MIRROR_INFO, CompanionTexture.mirrorPlanesGroup(planes)));
         }
-        manager.register(MIRROR_BEHIND_ALBEDO_ID, MIRROR_BEHIND_ALBEDO);
-        manager.register(MIRROR_BEHIND_DATA_ID, MIRROR_BEHIND_DATA);
-        manager.register(MIRROR_BEHIND_DISTANCE_ID, MIRROR_BEHIND_DISTANCE);
-        manager.register(RAIN_COVER_ID, RAIN_COVER);
-        manager.register(MATERIAL_TABLE_ID, MATERIAL_TABLE);
+        CompanionTexture.publish(MIRROR_BEHIND_ALBEDO_ID, MIRROR_BEHIND_ALBEDO);
+        CompanionTexture.publish(MIRROR_BEHIND_DATA_ID, MIRROR_BEHIND_DATA);
+        CompanionTexture.publish(MIRROR_BEHIND_DISTANCE_ID, MIRROR_BEHIND_DISTANCE);
+        CompanionTexture.publish(RAIN_COVER_ID, RAIN_COVER);
+        CompanionTexture.publish(MATERIAL_TABLE_ID, MATERIAL_TABLE);
+        CompanionTexture.publish(LATTICE_INFO_ID, LATTICE_INFO);
+        FarTextures.publish();
+    }
+
+    /** The GL name supplier Iris binds for one of the mod's texture names (LatticeTextureMixin), null for a name it doesn't have. */
+    public static java.util.function.IntSupplier forPack(String path) {
+        return CompanionTexture.forPack(path);
+    }
+
+    /** Allocates the textures (render thread, once the game has started). */
+    static void register() {
+        publish();
+        // The debug view draws these two through Minecraft's texture manager (its blit takes a resource location)
+        var manager = Minecraft.getInstance().getTextureManager();
+        manager.register(PREVIEW_ID, PREVIEW);
+        manager.register(MIRROR_ALBEDO_ID, MIRROR_ALBEDO);
         MATERIAL_TABLE.allocate(Materials.TABLE_WIDTH, 1);
         try (PixelTransfer transfer = PixelTransfer.bind2D(MATERIAL_TABLE.glId())) {
             Materials.uploadTable();
         }
-        manager.register(LATTICE_INFO_ID, LATTICE_INFO);
         LATTICE_INFO.allocate(8, 1);
         INFO.allocate(INFO_WIDTH, 1);
         MIRROR_INFO.allocate(MIRROR_INFO_WIDTH, MirrorView.MAX_PLANES);
@@ -102,7 +126,7 @@ public final class CubeTextures {
         MIRROR_BEHIND_DATA.allocate(1, 1);
         MIRROR_BEHIND_DISTANCE.allocate(1, 1);
         RAIN_COVER.allocate(1, 1);
-        FarTextures.register();
+        FarTextures.allocate();
         ShadersCompanion.LOGGER.info("Shaders Companion: cube textures registered (protocol {}), mirror view textures (protocol {}), rain cover (protocol {}), "
                 + "far terrain (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL);
     }

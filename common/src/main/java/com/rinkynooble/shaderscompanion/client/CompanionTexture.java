@@ -12,10 +12,12 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * A GL texture owned by this mod, registered in Minecraft's texture manager so shader packs can bind it by name.
- * Oculus asks the texture manager for a pack's custom textures on every bind and reads {@link #getId()}; a tracked
- * texture counts those requests, so the mod can tell whether the active pack reads the cube or the mirror view. The
- * mod's own code uses {@link #glId()}, which isn't counted.
+ * A GL texture owned by this mod, which shader packs bind by name ({@code shaderscompanion:<name>}, {@link #publish}).
+ * Iris builds a pack's custom textures once per pipeline (LatticeTextureMixin hands it each of the mod's names as a
+ * texture whose GL name it asks for on every bind) and reads {@link #getId()} each time; a tracked texture counts
+ * those requests, so the mod can tell whether the active pack reads the cube or the mirror view. The mod's own code
+ * uses {@link #glId()}, which isn't counted. (The 1.20.1 build registered them in Minecraft's texture manager, which
+ * Oculus asked on every bind; 1.21.5 and later have no place there for a texture of this kind.)
  */
 final class CompanionTexture extends AbstractTexture {
     static final int UNTRACKED = 0;
@@ -42,6 +44,23 @@ final class CompanionTexture extends AbstractTexture {
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
     private static final long[] requests = new long[FAR_SHADOW + 1];
+    /** The textures packs bind, by their path in the mod's namespace (render thread only). */
+    private static final java.util.Map<String, AbstractTexture> published = new java.util.HashMap<>();
+
+    /** Makes a texture (or an {@link Alias}) bindable by packs under the mod's resource location. */
+    static void publish(net.minecraft.resources.ResourceLocation id, AbstractTexture texture) {
+        published.put(id.getPath(), texture);
+    }
+
+    /**
+     * The GL name of the published texture with this path in the mod's namespace, asked for on each bind and counted
+     * as a request; null for a name the mod doesn't have (Iris then binds Minecraft's missing texture, as without the mod).
+     */
+    public static java.util.function.IntSupplier forPack(String path) {
+        CubeTextures.publish();
+        AbstractTexture texture = published.get(path);
+        return texture == null ? null : texture::getId;
+    }
 
     private final int group;
     private final int internalFormat;
