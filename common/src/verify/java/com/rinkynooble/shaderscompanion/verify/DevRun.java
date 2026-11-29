@@ -3613,7 +3613,7 @@ public final class DevRun {
                     logWhenDone(FarStore.stats());
                     if (FAR_DRAW) {
                         ShadersCompanion.LOGGER.info("Shaders Companion dev run, far flight with far terrain drawn: {}; {}; {}; frames drawn for the pack {}, with "
-                                        + "another frame counter than Oculus's {} | Far terrain: {}", unbuiltSummary(), slowFramesSummary(), meshWindowSummary(),
+                                        + "another frame counter than Iris's {} | Far terrain: {}", unbuiltSummary(), slowFramesSummary(), meshWindowSummary(),
                                 FarRenderer.jitterForChecks()[0] - flightJitter[0], FarRenderer.jitterForChecks()[1] - flightJitter[1], FarTerrain.terrainStatus());
                         ShadersCompanion.LOGGER.info("Shaders Companion dev run, far flight's far shadow map: {}", shadowLine());
                     }
@@ -3874,7 +3874,7 @@ public final class DevRun {
             s.append(i == 0 ? "" : ", ").append(String.format("texel %d (%s, %s, %s, %s)", i, f[i * 4], f[i * 4 + 1], f[i * 4 + 2], f[i * 4 + 3]));
         }
         float[] planes = FarRenderer.depthPlanesForChecks();
-        return s.append(String.format("; this frame N %s, F %s, Oculus's frame counter worked out %d", planes[0], planes[1], (int) planes[2])).toString();
+        return s.append(String.format("; this frame N %s, F %s, Iris's frame counter worked out %d", planes[0], planes[1], (int) planes[2])).toString();
     }
 
     /**
@@ -3957,7 +3957,7 @@ public final class DevRun {
             } else if (t == 200) {
                 long[] jitter = FarRenderer.jitterForChecks();
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain path ({}): {}; frames drawn for the pack {}, of them with another frame counter than "
-                                + "Oculus's {}; info texture: {}", drawTag(), forPack() ? "for the shader pack" : "debug view", jitter[0] - jitterFrom[0], jitter[1] - jitterFrom[1],
+                                + "Iris's {}; info texture: {}", drawTag(), forPack() ? "for the shader pack" : "debug view", jitter[0] - jitterFrom[0], jitter[1] - jitterFrom[1],
                         infoLine());
                 long[] h = FarRenderer.historyForChecks();
                 long[] memory = FarRenderer.memoryForChecks();
