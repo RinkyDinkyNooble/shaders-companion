@@ -1,0 +1,28 @@
+plugins {
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+
+// The shared code compiled against vanilla Minecraft only (ModDevGradle's vanilla mode), Iris and Sodium: a check that
+// nothing in common uses a loader's API. The jars are built by the neoforge and fabric projects, which compile these
+// sources again with their own loader.
+neoForge {
+    neoFormVersion = neo_form_version
+}
+
+sourceSets {
+    // Dev-only checks shared by both loaders (scenes, probes); never packed into a jar
+    verify {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+dependencies {
+    compileOnly 'org.spongepowered:mixin:0.8.5'
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.4.1'
+    compileOnly "maven.modrinth:iris:${iris_version}-neoforge"
+    compileOnly fileTree(dir: layout.buildDirectory.dir('sodium-mojang'), include: '*.jar').builtBy('sodiumMojang')
+    // Iris and Sodium's public APIs reference these
+    compileOnly 'org.anarres:jcpp:1.4.14'
+    compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
+    verifyCompileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
+}

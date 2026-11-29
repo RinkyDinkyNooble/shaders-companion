@@ -27,3 +27,6 @@ desktop.ini
 
 # Private notes
 /research
+
+# Dev runs of each loader
+run/
