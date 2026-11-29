@@ -354,7 +354,7 @@ public final class FarTerrain {
             path += drawMode == MODE_NONE ? "; drawn into the mod's views only: " + FarViews.status() : "; in the mod's views: " + FarViews.status();
         }
         if (!meshingOn()) {
-            return path;
+            return drawMode != MODE_NONE && FarRenderer.problem() != null ? path + "; it can't draw: " + FarRenderer.problem() : path;
         }
         String residency = w.meshStatus == null ? "starting" : w.meshStatus;
         String held = gpuOn ? FarRenderer.status() : String.format("the render thread holds %d meshes (%d quads, %.1f MB)%s", meshes.size(), meshQuads,

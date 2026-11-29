@@ -88,7 +88,7 @@ final class MirrorPlaneView {
         this.drawMatrix.setPerspective(2.0F * (float) Math.atan(tanY), aspect, near, far).mul(view).mul(mirror);
         this.packMatrix.set(this.drawMatrix).translate(-this.origin.x, -this.origin.y, -this.origin.z);
         this.area.update(newPlane, MirrorPlaneSearch.lastStep());
-        // Culled to the drawn part, shadow casters too (Oculus's shadow pass runs after this, in the same frame)
+        // Culled to the drawn part, shadow casters too (Iris's shadow pass runs after this, in the same frame)
         this.croppedMatrix.set(this.area.crop()).mul(this.packMatrix);
         this.frustum.set(this.croppedMatrix);
         this.wholeFrustum.set(this.packMatrix);

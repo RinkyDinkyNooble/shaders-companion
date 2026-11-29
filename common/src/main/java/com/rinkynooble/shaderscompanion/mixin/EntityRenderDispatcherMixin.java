@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** An entity type's class is inferred from the first entity of it drawn, before Oculus looks up its id. */
+/** An entity type's class is inferred from the first entity of it drawn, before Iris looks up its id. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class EntityRenderDispatcherMixin {
     @Inject(method = "render", at = @At("HEAD"))

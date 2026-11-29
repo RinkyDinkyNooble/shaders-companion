@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
  * Logs one line per applied mixin, so a missing frame hook shows up in the log. Its loading is also the mod's earliest
- * moment at launch, before Oculus reads its shader pack: the bundled pack is installed then.
+ * moment at launch, before Iris reads its shader pack: the bundled pack is installed then.
  */
 public final class MixinPlugin implements IMixinConfigPlugin {
     @Override

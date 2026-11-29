@@ -6,7 +6,7 @@ import net.irisshaders.iris.shaderpack.option.values.OptionValues;
 
 /**
  * On/off options of the shader pack in use that the mod itself acts on (the pack declares them, the mod reads them).
- * Oculus loads the pack again when its options change, so the values read here are the applied ones.
+ * Iris loads the pack again when its options change, so the values read here are the applied ones.
  */
 final class PackOptions {
     private PackOptions() {

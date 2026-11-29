@@ -23,7 +23,7 @@ import org.lwjgl.opengl.GL46C;
 /**
  * The far shadow map (research/lod/M4-PLAN.md, "Round B"; API.md, "Far terrain", "The far shadow map"; render thread
  * only): the far terrain drawn depth only from the light into {@code far_shadow}, while the shader pack binds it and the
- * far terrain is drawn for the pack. The light is the shader pack's own: the rotation of Oculus's shadow model view (the
+ * far terrain is drawn for the pack. The light is the shader pack's own: the rotation of Iris's shadow model view (the
  * sun by day, the moon by night, with the pack's sun path rotation), so far shadows fall where the pack's shadow map
  * puts the near ones.
  * <p>

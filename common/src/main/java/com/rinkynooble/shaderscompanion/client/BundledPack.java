@@ -21,10 +21,10 @@ import org.slf4j.Logger;
 
 /**
  * Installs the shader pack this jar carries (ABZA Shader) as {@code shaderpacks/ABZA Shader.zip}. The name has no
- * version, so Oculus's selection ({@code config/oculus.properties}) and the player's settings file
+ * version, so Iris's selection ({@code config/iris.properties}) and the player's settings file
  * ({@code shaderpacks/ABZA Shader.zip.txt}) carry over from one version to the next.
  * <p>
- * Runs once, from the mixin config plugin as the game launches: Oculus reads its pack when the renderer starts (or later
+ * Runs once, from the mixin config plugin as the game launches: Iris reads its pack when the renderer starts (or later
  * with Distant Horizons installed), before mods are constructed and their configs loaded, so the client config's
  * {@code installBundledPack} is read straight from its file here. Only classes outside Minecraft are used. The file is
  * written only when it is missing or is still the copy this mod wrote last time (its SHA-256 is kept in

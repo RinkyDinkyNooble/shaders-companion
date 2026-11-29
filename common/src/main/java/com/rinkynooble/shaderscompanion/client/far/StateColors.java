@@ -49,7 +49,7 @@ import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
  * {@link #TINT_GRASS}, {@link #TINT_FOLIAGE}, {@link #TINT_WATER}; a tint that doesn't depend on the biome, such as
  * spruce leaves or a lily pad, is already multiplied into the colour), bits 12 to 15 the state's own light emission (0
  * to 15; M3, for the far data's alpha), and in bits 16 to 31 the shader pack's {@code block.properties} id plus one (0:
- * none; Oculus's {@code WorldRenderingSettings.getBlockStateIds()}, read again when the pack reloads). The tint kind
+ * none; Iris's {@code WorldRenderingSettings.getBlockStateIds()}, read again when the pack reloads). The tint kind
  * comes from asking the state's tint provider with a stand-in world that answers each biome colour resolver with a
  * marker. Until M3 bits 12 and 13 held a resolved flag and an "other tint" flag that nothing read.
  * <p>

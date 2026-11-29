@@ -24,7 +24,7 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * Runs the mod's views each frame: six cube faces around the camera, and the mirror view ({@link MirrorView}) when the
  * screen shows a reflecting surface, drawn by {@link ViewRenderer} as surface data (see API.md). Runs once per frame
- * before the world is rendered, outside Oculus's world pass, and restores every GL state it touches. Also collects the
+ * before the world is rendered, outside Iris's world pass, and restores every GL state it touches. Also collects the
  * entities the views draw and writes the cube's info texture.
  */
 public final class CubeView {

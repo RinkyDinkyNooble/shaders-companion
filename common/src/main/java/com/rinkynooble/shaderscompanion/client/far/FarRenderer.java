@@ -173,10 +173,10 @@ public final class FarRenderer {
     private static float farFar;
     /** This frame's far range, for the overlay's haze. */
     private static float overlayRange;
-    /** Oculus's frame counter this frame, as worked out before the world (its frameCounter uniform's value to come). */
+    /** Iris's frame counter this frame, as worked out before the world (its frameCounter uniform's value to come). */
     private static int frameCounter;
 
-    // The jitter's check: frames drawn for the pack, and those whose frame counter Oculus didn't use after all
+    // The jitter's check: frames drawn for the pack, and those whose frame counter Iris didn't use after all
     static long jitterFrames;
     static long jitterMismatches;
     /** Frames whose hook made GL calls for the far terrain (drawing, the info texture, the overlay); for the dev checks. */
@@ -204,7 +204,7 @@ public final class FarRenderer {
         if (!checked) {
             checked = true;
             GLCapabilities caps = GL.getCapabilities();
-            if (!caps.OpenGL43) {
+            if (!Gl.hasGl43()) {
                 problem = "needs OpenGL 4.3";
                 return available = false;
             }
@@ -698,7 +698,7 @@ public final class FarRenderer {
     }
 
     /**
-     * The chunk terrain the far terrain leaves out: Embeddium draws the sections whose nearest point is within the render
+     * The chunk terrain the far terrain leaves out: Sodium draws the sections whose nearest point is within the render
      * distance of the camera, horizontally (a cylinder) and vertically (RenderSectionDistanceFilter.DEFAULT, with
      * shaders on); the outermost ring of loaded chunks isn't built, so one chunk less.
      */
@@ -819,7 +819,7 @@ public final class FarRenderer {
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffers.instanceIds);
             GL20C.glEnableVertexAttribArray(0);
             GL30C.glVertexAttribIPointer(0, 1, GL11C.GL_INT, 4, 0L);
-            GL33C.glVertexAttribDivisor(0, 1);
+            Gl.vertexAttribDivisor(0, 1);
             vaoInstanceIds = buffers.instanceIdsGeneration + 1;
         }
     }
@@ -877,7 +877,7 @@ public final class FarRenderer {
         }
         drewThisFrame = false;
         if (drawnFor == FarTerrain.MODE_PACK || drawnFor == FarTerrain.MODE_PACK_STILL) {
-            // Drawn for the pack: no overlay. Oculus counted this frame at the head of the world's rendering: the info
+            // Drawn for the pack: no overlay. Iris counted this frame before the world's rendering: the info
             // texture's frame counter (and the jitter) should be the one it used
             jitterFrames++;
             if (SystemTimeUniforms.COUNTER.getAsInt() != frameCounter) {
@@ -1028,7 +1028,7 @@ public final class FarRenderer {
         }
         boolean forPack = drawnFor == FarTerrain.MODE_PACK || drawnFor == FarTerrain.MODE_PACK_STILL;
         String overlay = forPack ? "" : String.format(", overlay %s", ms(overlayNanos));
-        String jitter = jitterFrames == 0 ? "" : String.format("; the frame counter was Oculus's in %d of %d frames drawn for the pack", jitterFrames - jitterMismatches,
+        String jitter = jitterFrames == 0 ? "" : String.format("; the frame counter was Iris's in %d of %d frames drawn for the pack", jitterFrames - jitterMismatches,
                 jitterFrames);
         return String.format("%d meshes on the GPU (%.1f MB of %.0f MB%s), %d drawn (%d quads, %d draws), GPU %s (selection %s, draw %s%s), "
                         + "uploads %.1f MB a second%s, render thread %.0f us a frame for the draw%s%s%s%s", b.meshesOnGpu(),
@@ -1092,7 +1092,7 @@ public final class FarRenderer {
         return out;
     }
 
-    /** Dev checks: frames drawn for the pack so far, and those whose frame counter wasn't the one Oculus used. */
+    /** Dev checks: frames drawn for the pack so far, and those whose frame counter wasn't the one Iris used. */
     public static long[] jitterForChecks() {
         return new long[]{jitterFrames, jitterMismatches};
     }
@@ -1102,7 +1102,7 @@ public final class FarRenderer {
         return glFrames;
     }
 
-    /** Dev checks: this frame's far depth planes N and F and Oculus's frame counter as worked out before the world. */
+    /** Dev checks: this frame's far depth planes N and F and Iris's frame counter as worked out before the world. */
     public static float[] depthPlanesForChecks() {
         return new float[]{farNear, farFar, frameCounter};
     }

@@ -4,7 +4,6 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import net.minecraft.core.SectionPos;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
@@ -81,7 +80,7 @@ final class LatticeField {
     static boolean available() {
         if (!checked) {
             checked = true;
-            if (!GL.getCapabilities().OpenGL43 || !(GL.getCapabilities().OpenGL44 || GL.getCapabilities().GL_ARB_clear_texture)) {
+            if (!Gl.hasGl43() || !Gl.hasClearTexImage()) {
                 problem = "needs OpenGL 4.4";
                 return available = false;
             }

@@ -15,7 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 
 /**
- * Material classes for entities. Oculus draws each entity with the id the shader pack's entity.properties lists for its
+ * Material classes for entities. Iris draws each entity with the id the shader pack's entity.properties lists for its
  * type ({@code entityId}); entity types with a class get {@code 16384 | class} here, as items do ({@link ItemMaterials}).
  * Sources, in order: the jar's entity table (minecarts), the user's rules ({@link MaterialRules}), then inference the
  * first time an entity of a type is drawn (an entity type doesn't name its class before that): vehicles (an entity class
@@ -47,7 +47,7 @@ public final class EntityMaterials {
         status = "";
     }
 
-    /** Oculus is setting a pipeline's entity id map: returns it with the entity classes in when the merge ran. */
+    /** Iris is setting a pipeline's entity id map: returns it with the entity classes in when the merge ran. */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
         if (packIds == null) {
             return null;
@@ -58,7 +58,7 @@ public final class EntityMaterials {
         return Materials.withClasses(packIds, live);
     }
 
-    /** The tables' and the user's classes (called from the block merge, before Oculus sets the entity id map). */
+    /** The tables' and the user's classes (called from the block merge, before Iris sets the entity id map). */
     static void build(List<String> problems, List<MaterialRules.Rule> user) {
         Reference2IntOpenHashMap<EntityType<?>> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(TABLE, MaterialRules.Kind.ENTITY, "the entity table", problems), MaterialRules.Kind.ENTITY,

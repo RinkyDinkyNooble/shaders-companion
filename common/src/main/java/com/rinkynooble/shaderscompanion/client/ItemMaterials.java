@@ -27,7 +27,7 @@ import net.minecraft.world.item.Tiers;
 import net.minecraft.world.item.crafting.Ingredient;
 
 /**
- * Material classes for items (held items, and every other item Oculus draws with an item id). Oculus gives an item it
+ * Material classes for items (held items, and every other item Iris draws with an item id). Iris gives an item it
  * draws the id the shader pack's item.properties lists for it ({@code currentRenderedItemId}); a block item takes its
  * block's default state id from the block map instead, so held blocks already carry their block's class. Every other
  * item with a class gets {@code 16384 | class} here (or the pack's flag-range id with the class in its low bits), from
@@ -58,7 +58,7 @@ public final class ItemMaterials {
     }
 
     /**
-     * Oculus is setting a pipeline's item id map: returns it with the item classes in when this pipeline's pack reads the
+     * Iris is setting a pipeline's item id map: returns it with the item classes in when this pipeline's pack reads the
      * material table, as it is otherwise.
      */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
@@ -86,7 +86,7 @@ public final class ItemMaterials {
         for (Map.Entry<net.minecraft.resources.ResourceKey<Item>, Item> entry : BuiltInRegistries.ITEM.entrySet()) {
             Item item = entry.getValue();
             ResourceLocation key = entry.getKey().location();
-            // Oculus draws a block item with its block's id (the powder snow bucket aside)
+            // Iris draws a block item with its block's id (the powder snow bucket aside)
             if (item instanceof BlockItem && !(item instanceof SolidBucketItem)) {
                 continue;
             }

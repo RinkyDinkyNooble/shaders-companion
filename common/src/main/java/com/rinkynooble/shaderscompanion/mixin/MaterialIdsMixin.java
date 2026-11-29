@@ -10,9 +10,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * Oculus hands each new pipeline's entity and item id maps (the shader pack's entity.properties and item.properties) to
- * the renderers through WorldRenderingSettings, right after it has built the block state to id map. When that pack reads
- * the material table, the entities' and items' material classes go in here.
+ * Iris hands each new pipeline's entity and item id maps (the shader pack's entity.properties and item.properties) to
+ * the renderers through WorldRenderingSettings as it builds the pipeline, before the block state to id map (which it
+ * builds as the pipeline first draws the world). The maps are wrapped here so that, once that pack's block merge has
+ * worked them out (when the pack reads the material table), the entities' and items' material classes are in them.
  */
 @Mixin(value = WorldRenderingSettings.class, remap = false)
 public abstract class MaterialIdsMixin {

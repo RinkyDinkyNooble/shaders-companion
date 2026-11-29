@@ -7,7 +7,7 @@ import org.joml.Vector4f;
 /**
  * Keeps the shadows of what the mirror views show in the shader pack's shadow map.
  * <p>
- * Oculus leaves out of the shadow pass whatever can't cast a shadow into the main view (its advanced shadow culling,
+ * Iris leaves out of the shadow pass whatever can't cast a shadow into the main view (its advanced shadow culling,
  * the default for packs). Surfaces behind the player, which only the mirror view shows, would then be lit without
  * shadows, and gain and lose them as the view turns. While mirror views are drawn, a box that can cast a shadow into
  * one of them also counts as visible to the shadow pass (ShadowCullingMixin asks {@link #casts}).
@@ -61,7 +61,7 @@ public final class MirrorShadows {
         }
     }
 
-    /** No mirror view this frame: the shadow pass culls as Oculus does. */
+    /** No mirror view this frame: the shadow pass culls as Iris does. */
     static void clear() {
         active = false;
         volumeCount = 0;

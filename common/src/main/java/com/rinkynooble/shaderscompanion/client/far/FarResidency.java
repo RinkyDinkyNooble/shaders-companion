@@ -28,7 +28,7 @@ import net.minecraft.util.Mth;
  * drawn when it isn't split and its parent is (or it is at the top level, the last whose {@code K * 2^L} is within the
  * far range), within the far range. That tiles space with no overlap and no gap, so level seams line up. A node is
  * <b>resident</b> at level L when that rule holds with every distance test widened by a margin (half a node, at least
- * 16 blocks) and it isn't entirely inside the chunk terrain (Embeddium's cylinder of the render distance around the
+ * 16 blocks) and it isn't entirely inside the chunk terrain (Sodium's cylinder of the render distance around the
  * camera, less one chunk); it
  * <b>leaves</b> only once the rule fails by a whole node more, or it is inside the cylinder less two chunks (hysteresis;
  * a change of the settings the rings come from takes the set afresh). The set is worked out again when the camera has
@@ -220,7 +220,7 @@ final class FarResidency {
                 top = level;
             }
         }
-        // The chunk terrain: Embeddium's cylinder of the render distance around the camera less one chunk (entering), less
+        // The chunk terrain: Sodium's cylinder of the render distance around the camera less one chunk (entering), less
         // two (leaving), as FarRenderer.chunkRadius; none while the far shadow map wants the nodes there as casters
         double enterRadius = v.keepInside ? 0 : FarRenderer.chunkRadius(v.renderDistance);
         double leaveRadius = Math.max(0, enterRadius - 16);

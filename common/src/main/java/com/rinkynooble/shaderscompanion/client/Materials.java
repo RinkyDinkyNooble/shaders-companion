@@ -29,7 +29,7 @@ import org.lwjgl.system.MemoryUtil;
  * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json}), the
  * tables in the jar (vanilla blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
  * type, tags and name (sources that disagree give nothing). The classes reach a shader pack that reads {@code shaderscompanion:material_table} through
- * Oculus's block ids: when Oculus builds a pipeline's block state to id map, each class goes into the free low bits
+ * Iris's block ids: when Iris builds a pipeline's block state to id map, each class goes into the free low bits
  * of Sundial's flag range (ids from 16384), so chunk meshes, the main view, the mod's views and the lattice all carry it.
  * The table holds each class's LabPBR bytes; the pack uses them where the resource pack has no PBR map of its own.
  */
@@ -178,7 +178,7 @@ public final class Materials {
         };
     }
 
-    /** Oculus's id for a registry key (what its entity and item id maps are looked up by). */
+    /** Iris's id for a registry key (what its entity and item id maps are looked up by). */
     public static NamespacedId namespacedId(ResourceLocation key) {
         return new NamespacedId(key.getNamespace(), key.getPath());
     }
@@ -218,14 +218,14 @@ public final class Materials {
         }
     }
 
-    /** Oculus is creating the custom textures of the pipeline it is building; the pack names this one. */
+    /** Iris is creating the custom textures of the pipeline it is building; the pack names this one. */
     public static void noteCustomTexture(String location) {
         if (TABLE.equals(location)) {
             tableWanted = true;
         }
     }
 
-    /** Oculus built a pipeline's block state to id map: puts the classes in when that pipeline's pack reads the table. */
+    /** Iris built a pipeline's block state to id map: puts the classes in when that pipeline's pack reads the table. */
     public static void mergeInto(Object2IntMap<BlockState> ids) {
         boolean wanted = tableWanted;
         tableWanted = false;
@@ -327,8 +327,8 @@ public final class Materials {
         for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
             ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred {} ({}): {}", entry.getKey(), entry.getValue().size(), String.join(", ", entry.getValue()));
         }
-        // Entities and items next (Oculus sets their id maps right after this one): EntityMaterials.wrap and
-        // ItemMaterials.wrap give them their classes
+        // Entities and items next (Iris set their id maps as it built the pipeline, wrapped by EntityMaterials.wrap and
+        // ItemMaterials.wrap, which read these classes from now on)
         try {
             ItemMaterials.build(problems, user);
             status += "; " + ItemMaterials.status;

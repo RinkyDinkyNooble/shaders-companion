@@ -24,7 +24,6 @@ import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
@@ -90,7 +89,7 @@ public final class Lattice {
     /** Set when Minecraft's block models were baked again (the detail follows the models). */
     private static volatile boolean modelsChanged;
     /**
-     * The pipeline's block state to id map the material classes were read from: Oculus builds a new one with every
+     * The pipeline's block state to id map the material classes were read from: Iris builds a new one with every
      * pipeline (a pack loaded or reloaded, an option changed), and the classes in it change with the pack's options.
      */
     private static Object2IntMap<BlockState> classIds;
@@ -137,7 +136,7 @@ public final class Lattice {
     }
 
     /**
-     * The texture a shader pack binds for {@code shaderscompanion:<location>} as a 3D texture (Oculus binds a mod's
+     * The texture a shader pack binds for {@code shaderscompanion:<location>} as a 3D texture (Iris binds a mod's
      * textures as 2D; {@code LatticeTextureMixin} asks here first), or null for the mod's other textures. Each bind
      * counts as a request, so the lattice is kept only while the pack reads it.
      */
@@ -460,7 +459,7 @@ public final class Lattice {
 
     /** Zeroes a whole texture: every texel unknown (the caller restores the 3D binding). */
     private static void clear(int texture, int format, int components) {
-        if (GL.getCapabilities().OpenGL44 || GL.getCapabilities().GL_ARB_clear_texture) {
+        if (Gl.hasClearTexImage()) {
             GL44C.glClearTexImage(texture, 0, format, GL11C.GL_UNSIGNED_INT, (IntBuffer) null);
             return;
         }

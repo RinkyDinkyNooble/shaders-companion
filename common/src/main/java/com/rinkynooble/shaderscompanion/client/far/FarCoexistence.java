@@ -28,7 +28,7 @@ final class FarCoexistence {
 
     /**
      * Whether Distant Horizons draws far terrain on screen: installed and its rendering on, by its API (its renderer
-     * mode; the setting Oculus defines DISTANT_HORIZONS by). Unknown (its config not ready, or its API not as expected)
+     * mode; the setting Iris defines DISTANT_HORIZONS by). Unknown (its config not ready, or its API not as expected)
      * counts as drawing.
      */
     static boolean distantHorizonsDrawing() {

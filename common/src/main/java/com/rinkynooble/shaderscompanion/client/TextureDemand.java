@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.client;
 
 /**
- * Whether the active shader pack reads a group of the mod's textures. Oculus asks the texture manager for a pack's
- * custom textures each time it binds them ({@link CompanionTexture#getId()} counts those requests per group), so a
+ * Whether the active shader pack reads a group of the mod's textures. Iris asks for the GL name of a pack's custom
+ * textures each time it binds them ({@link CompanionTexture#getId()} counts those requests per group), so a
  * group nobody asked for during {@link #IDLE_FRAMES} frames isn't read: its view needn't be drawn. Checked once per
  * frame; the textures are looked at again every frame, so a pack that starts reading a group gets it at once.
  */

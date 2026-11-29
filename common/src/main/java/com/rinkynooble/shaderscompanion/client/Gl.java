@@ -4,14 +4,18 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import org.lwjgl.opengl.ARBInstancedArrays;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL33C;
 
 /**
  * GL binds that hold whatever Minecraft's record of the GL state says. GlStateManager skips a bind it believes is
- * already in place (the texture of each unit and the active unit; Oculus adds the program and the framebuffers), so
+ * already in place (the texture of each unit and the active unit; Iris adds the program and the framebuffers), so
  * once that record is out of step with GL (another mod's direct GL call, a texture deleted while bound) a bind made
  * through it can silently do nothing: an upload then lands in another texture, or one of this mod's textures stays
  * bound where the game expects its own. Each bind here goes through GlStateManager, which keeps its record right, and
@@ -27,6 +31,37 @@ public final class Gl {
     static int mismatches;
 
     private Gl() {
+    }
+
+    /**
+     * Whether the OpenGL 4.3 parts the far terrain and the lattice's openness field use are there: compute shaders,
+     * shader storage buffers, indirect multi draws, buffer clears, image load and store, and texture storage. Checked by
+     * the functions and the extension, not only the version: Minecraft asks for a 3.2 core context, and NVIDIA's driver
+     * then reports 3.2 while it has every later extension (NeoForge's early window asks for 4.6; on Fabric the game keeps
+     * Minecraft's 3.2, and the version alone turned both off there). LWJGL loads a later core function on such a context
+     * only where an extension has it under the same name; calling one it didn't load ends the game, so every function of
+     * OpenGL 3.3 and later the mod calls is one of those, or has a fallback here ({@link #vertexAttribDivisor}).
+     */
+    public static boolean hasGl43() {
+        GLCapabilities caps = GL.getCapabilities();
+        return caps.OpenGL43 || caps.glDispatchCompute != 0L && caps.glMemoryBarrier != 0L && caps.glMultiDrawElementsIndirect != 0L
+                && caps.glClearBufferData != 0L && caps.glClearBufferSubData != 0L && caps.glBindImageTexture != 0L && caps.glTexStorage2D != 0L
+                && caps.glTexStorage3D != 0L && caps.GL_ARB_shader_storage_buffer_object && (caps.glVertexAttribDivisor != 0L || caps.glVertexAttribDivisorARB != 0L);
+    }
+
+    /** glVertexAttribDivisor (OpenGL 3.3), or the extension's own name for it on a context that reports 3.2. */
+    public static void vertexAttribDivisor(int index, int divisor) {
+        if (GL.getCapabilities().glVertexAttribDivisor != 0L) {
+            GL33C.glVertexAttribDivisor(index, divisor);
+        } else {
+            ARBInstancedArrays.glVertexAttribDivisorARB(index, divisor);
+        }
+    }
+
+    /** Whether glClearTexImage is there (OpenGL 4.4, or its extension). */
+    public static boolean hasClearTexImage() {
+        GLCapabilities caps = GL.getCapabilities();
+        return caps.OpenGL44 || caps.GL_ARB_clear_texture;
     }
 
     // Minecraft's GL state calls, all through here (later Minecraft versions change GlStateManager; one file to port)
