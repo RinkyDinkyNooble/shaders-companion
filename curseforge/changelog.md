@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.3 (2026-11-29)
+
+- Comes with ABZA Shader 3.0.2: rain puddles now form on metal blocks too. With the Auto-PBR Material Engine on, blocks it gives a metal look (many decorative modded blocks among them) stayed dry in the rain while the grass beside them got puddles.
+
 ## 3.0.2 (2026-11-28)
 
 - Fixed: the grey wall under bridges and highways could still show in the far terrain. Where the world saved its light unfinished, the far terrain now leaves the air under the deck open in every case.
