@@ -16,8 +16,7 @@ import java.util.HexFormat;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraftforge.fml.loading.FMLLoader;
-import net.minecraftforge.fml.loading.FMLPaths;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import org.slf4j.Logger;
 
 /**
@@ -54,11 +53,11 @@ public final class BundledPack {
         }
         done = true;
         try {
-            if (!FMLLoader.getDist().isClient()) {
+            if (!Platform.INSTANCE.isClient()) {
                 status = "not on a server";
                 return;
             }
-            Path configFile = FMLPaths.CONFIGDIR.get().resolve("shaderscompanion-client.toml");
+            Path configFile = Platform.INSTANCE.configDir().resolve("shaderscompanion-client.toml");
             if (Files.isRegularFile(configFile)) {
                 Matcher setting = INSTALL_SETTING.matcher(Files.readString(configFile, StandardCharsets.UTF_8));
                 if (setting.find() && setting.group(1).equals("false")) {
@@ -82,8 +81,8 @@ public final class BundledPack {
                 }
             }
             String name = info.getProperty("name", "ABZA Shader") + " " + info.getProperty("version", "?");
-            install(bundled, sha256(bundled), name, FMLPaths.GAMEDIR.get().resolve("shaderpacks"),
-                    FMLPaths.CONFIGDIR.get().resolve("shaderscompanion").resolve("bundled-pack.properties"));
+            install(bundled, sha256(bundled), name, Platform.INSTANCE.gameDir().resolve("shaderpacks"),
+                    Platform.INSTANCE.configDir().resolve("shaderscompanion").resolve("bundled-pack.properties"));
         } catch (IOException | RuntimeException e) {
             status = "install failed: " + e;
             LOGGER.error("Shaders Companion: couldn't install the bundled shader pack as shaderpacks/{}", FILE_NAME, e);

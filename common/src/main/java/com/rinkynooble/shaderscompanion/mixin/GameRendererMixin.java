@@ -1,49 +1,47 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.rinkynooble.shaderscompanion.client.CubeView;
 import com.rinkynooble.shaderscompanion.client.Lattice;
 import com.rinkynooble.shaderscompanion.client.RainCover;
 import com.rinkynooble.shaderscompanion.client.far.FarRenderer;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Draws the cube and mirror views (and updates the lattice, the rain cover and the far store, and draws the far terrain's layer) each frame just before the world is
- * rendered, outside Oculus's world pass, and just after it shows the far terrain's debug view and collects the entities for the next frame's views.
+ * Draws the cube and mirror views (and updates the lattice, the rain cover and the far store, and draws the far terrain's
+ * layer) each frame just before the world is rendered, outside Iris's world pass, and just after it shows the far
+ * terrain's debug view and collects the entities for the next frame's views. The view matrix is the one the world is
+ * drawn with (the camera's rotation; 1.20.1 passed it as the pose stack).
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
-    @Inject(
+    @WrapOperation(
             method = "renderLevel",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V"
+                    target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"
             )
     )
-    private void shaderscompanion$beforeLevel(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
-        Lattice.update(((GameRenderer) (Object) this).getMainCamera());
-        RainCover.update(((GameRenderer) (Object) this).getMainCamera());
-        FarStore.frame(((GameRenderer) (Object) this).getMainCamera());
-        FarRenderer.render(((GameRenderer) (Object) this).getMainCamera(), poseStack.last().pose());
-        CubeView.renderFrame(((GameRenderer) (Object) this).getMainCamera(), partialTick, new Matrix4f(poseStack.last().pose()));
-    }
-
-    @Inject(
-            method = "renderLevel",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V",
-                    shift = At.Shift.AFTER
-            )
-    )
-    private void shaderscompanion$afterLevel(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
+    private void shaderscompanion$aroundLevel(LevelRenderer levelRenderer, DeltaTracker deltaTracker, boolean renderBlockOutline, Camera camera,
+                                              GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f view, Matrix4f projection,
+                                              Operation<Void> original) {
+        float partialTick = deltaTracker.getGameTimeDeltaPartialTick(true);
+        Lattice.update(camera);
+        RainCover.update(camera);
+        FarStore.frame(camera);
+        FarRenderer.render(camera, view);
+        CubeView.renderFrame(camera, partialTick, new Matrix4f(view));
+        original.call(levelRenderer, deltaTracker, renderBlockOutline, camera, gameRenderer, lightTexture, view, projection);
         FarRenderer.overlay();
-        CubeView.collectEntitiesAfterFrame(((GameRenderer) (Object) this).getMainCamera(), partialTick);
+        CubeView.collectEntitiesAfterFrame(camera, partialTick);
     }
 }

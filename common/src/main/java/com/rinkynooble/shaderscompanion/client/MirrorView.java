@@ -3,7 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.material.FogType;

@@ -3,11 +3,11 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import net.minecraftforge.fml.ModList;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 
 /**
  * The far terrain's coexistence questions (research/lod/M3-PLAN.md, "Coexistence"): whether Distant Horizons draws far
- * terrain on screen, whether a Voxy mod is loaded. Only by mod id (Forge's ModList) and, for Distant Horizons' renderer
+ * terrain on screen, whether a Voxy mod is loaded. Only by mod id (the mod loader's list) and, for Distant Horizons' renderer
  * mode, by reflection on its public API, so the mod neither compiles against nor loads Distant Horizons' classes
  * (3.0.0: the views no longer draw its terrain, research/lod/M4.md).
  */
@@ -32,7 +32,7 @@ final class FarCoexistence {
      * counts as drawing.
      */
     static boolean distantHorizonsDrawing() {
-        if (!ModList.get().isLoaded("distanthorizons")) {
+        if (!Platform.INSTANCE.isModLoaded("distanthorizons")) {
             return false;
         }
         try {
@@ -62,7 +62,7 @@ final class FarCoexistence {
         if (!voxyChecked) {
             voxyChecked = true;
             for (String id : VOXY_IDS) {
-                if (ModList.get().isLoaded(id)) {
+                if (Platform.INSTANCE.isModLoaded(id)) {
                     voxy = id;
                     break;
                 }

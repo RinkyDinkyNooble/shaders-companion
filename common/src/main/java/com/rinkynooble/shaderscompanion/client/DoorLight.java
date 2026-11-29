@@ -581,7 +581,7 @@ public final class DoorLight {
                 if (!passes(pos, next, direction)) {
                     continue;
                 }
-                int emission = layer == LightLayer.BLOCK ? level.getBlockState(to.set(next)).getLightEmission(level, to) : 0;
+                int emission = layer == LightLayer.BLOCK ? com.rinkynooble.shaderscompanion.platform.ClientPlatform.INSTANCE.lightEmission(level.getBlockState(to.set(next)), level, to) : 0;
                 light.put(next, (byte) emission);
                 darker.enqueue(next);
                 darkerLevels.enqueue(nextValue);

@@ -1,22 +1,24 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
-import net.minecraftforge.client.gui.overlay.ForgeGui;
 
 /**
  * {@code /shaderscompanion debug} shows the cube faces in a corner, {@code status} prints the state, {@code dump} saves
@@ -42,22 +44,27 @@ public final class DebugOverlay {
         visible = show;
     }
 
-    static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("shaderscompanion")
-                .then(Commands.literal("on").executes(context -> setEnabled(context.getSource(), true)))
-                .then(Commands.literal("off").executes(context -> setEnabled(context.getSource(), false)))
-                .then(Commands.literal("debug").executes(context -> {
+    /**
+     * The client commands, for either loader's command source: {@code feedback} prints a line in the chat (NeoForge's
+     * source sends it as a command's success, Fabric's as its feedback).
+     */
+    public static <S> void registerCommands(CommandDispatcher<S> dispatcher, BiConsumer<S, Component> feedback) {
+        Commands<S> c = new Commands<>(feedback);
+        dispatcher.register(c.literal("shaderscompanion")
+                .then(c.literal("on").executes(context -> c.setEnabled(context.getSource(), true)))
+                .then(c.literal("off").executes(context -> c.setEnabled(context.getSource(), false)))
+                .then(c.literal("debug").executes(context -> {
                     visible = !visible;
-                    context.getSource().sendSuccess(() -> Component.literal("Shaders Companion view " + (visible ? "shown" : "hidden")), false);
+                    c.send(context.getSource(), "Shaders Companion view " + (visible ? "shown" : "hidden"));
                     return 1;
                 }))
-                .then(Commands.literal("status").executes(context -> {
+                .then(c.literal("status").executes(context -> {
                     for (String line : statusLines()) {
-                        context.getSource().sendSuccess(() -> Component.literal(line), false);
+                        c.send(context.getSource(), line);
                     }
                     return 1;
                 }))
-                .then(Commands.literal("dump").executes(context -> {
+                .then(c.literal("dump").executes(context -> {
                     String message;
                     try {
                         String prefix = CubeDump.dump();
@@ -66,75 +73,89 @@ public final class DebugOverlay {
                         message = "Saving failed: " + e;
                     }
                     String line = message;
-                    context.getSource().sendSuccess(() -> Component.literal(line), false);
+                    c.send(context.getSource(), line);
                     return 1;
                 }))
-                .then(Commands.literal("lod")
-                        .then(Commands.literal("map")
-                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 6))
-                                        .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"), 4))
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(0, 32))
-                                                .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"),
+                .then(c.literal("lod")
+                        .then(c.literal("map")
+                                .then(c.argument("level", IntegerArgumentType.integer(0, 6))
+                                        .executes(context -> c.lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"), 4))
+                                        .then(c.argument("radius", IntegerArgumentType.integer(0, 32))
+                                                .executes(context -> c.lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"),
                                                         IntegerArgumentType.getInteger(context, "radius"))))))
-                        .then(Commands.literal("stats").executes(context -> {
-                            reply(context.getSource(), FarStore.stats());
+                        .then(c.literal("stats").executes(context -> {
+                            c.reply(context.getSource(), FarStore.stats());
                             return 1;
                         }))
-                        .then(Commands.literal("import")
-                                .executes(context -> say(context.getSource(), FarStore.startImport(IMPORT_RADIUS)))
-                                .then(Commands.literal("stop").executes(context -> say(context.getSource(), FarStore.stopImport())))
-                                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 2048))
-                                        .executes(context -> say(context.getSource(), FarStore.startImport(IntegerArgumentType.getInteger(context, "radius")))))))
-                .then(Commands.literal("far")
-                        .then(Commands.literal("server")
-                                .executes(context -> say(context.getSource(), "Server far terrain: " + com.rinkynooble.shaderscompanion.client.far.FarLink.status()))
-                                .then(Commands.literal("allow").executes(context -> say(context.getSource(), com.rinkynooble.shaderscompanion.client.far.FarLink.choose(true))))
-                                .then(Commands.literal("deny").executes(context -> say(context.getSource(), com.rinkynooble.shaderscompanion.client.far.FarLink.choose(false)))))
-                        .then(Commands.literal("reset")
-                                .executes(context -> askFarReset(context.getSource()))
-                                .then(Commands.literal("confirm").executes(context -> {
-                                    replyLine(context.getSource(), FarStore.confirmReset());
+                        .then(c.literal("import")
+                                .executes(context -> c.say(context.getSource(), FarStore.startImport(IMPORT_RADIUS)))
+                                .then(c.literal("stop").executes(context -> c.say(context.getSource(), FarStore.stopImport())))
+                                .then(c.argument("radius", IntegerArgumentType.integer(1, 2048))
+                                        .executes(context -> c.say(context.getSource(), FarStore.startImport(IntegerArgumentType.getInteger(context, "radius")))))))
+                .then(c.literal("far")
+                        .then(c.literal("server")
+                                .executes(context -> c.say(context.getSource(), "Server far terrain: " + com.rinkynooble.shaderscompanion.client.far.FarLink.status()))
+                                .then(c.literal("allow").executes(context -> c.say(context.getSource(), com.rinkynooble.shaderscompanion.client.far.FarLink.choose(true))))
+                                .then(c.literal("deny").executes(context -> c.say(context.getSource(), com.rinkynooble.shaderscompanion.client.far.FarLink.choose(false)))))
+                        .then(c.literal("reset")
+                                .executes(context -> c.askFarReset(context.getSource()))
+                                .then(c.literal("confirm").executes(context -> {
+                                    c.replyLine(context.getSource(), FarStore.confirmReset());
                                     return 1;
                                 })))
-                        .then(Commands.literal("on").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(true))))
-                        .then(Commands.literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(false))))
-                        .then(Commands.literal("mode")
-                                .then(Commands.literal("auto").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("auto"))))
-                                .then(Commands.literal("companion").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("companion"))))
-                                .then(Commands.literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("off")))))
-                        .then(Commands.literal("show")
-                                .executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, false)))
-                                .then(Commands.literal("alone").executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, true)))))
-                        .then(Commands.literal("hide").executes(context -> say(context.getSource(), FarTerrain.setDebugView(false, false))))
-                        .then(Commands.literal("mesh")
-                                .then(Commands.literal("on").executes(context -> say(context.getSource(), FarTerrain.setMeshing(true))))
-                                .then(Commands.literal("off").executes(context -> say(context.getSource(), FarTerrain.setMeshing(false)))))
-                        .then(Commands.literal("stats").executes(context -> {
-                            reply(context.getSource(), FarTerrain.terrainStats());
+                        .then(c.literal("on").executes(context -> c.say(context.getSource(), FarTerrain.setFarTerrain(true))))
+                        .then(c.literal("off").executes(context -> c.say(context.getSource(), FarTerrain.setFarTerrain(false))))
+                        .then(c.literal("mode")
+                                .then(c.literal("auto").executes(context -> c.say(context.getSource(), FarTerrain.setFarTerrainMode("auto"))))
+                                .then(c.literal("companion").executes(context -> c.say(context.getSource(), FarTerrain.setFarTerrainMode("companion"))))
+                                .then(c.literal("off").executes(context -> c.say(context.getSource(), FarTerrain.setFarTerrainMode("off")))))
+                        .then(c.literal("show")
+                                .executes(context -> c.say(context.getSource(), FarTerrain.setDebugView(true, false)))
+                                .then(c.literal("alone").executes(context -> c.say(context.getSource(), FarTerrain.setDebugView(true, true)))))
+                        .then(c.literal("hide").executes(context -> c.say(context.getSource(), FarTerrain.setDebugView(false, false))))
+                        .then(c.literal("mesh")
+                                .then(c.literal("on").executes(context -> c.say(context.getSource(), FarTerrain.setMeshing(true))))
+                                .then(c.literal("off").executes(context -> c.say(context.getSource(), FarTerrain.setMeshing(false)))))
+                        .then(c.literal("stats").executes(context -> {
+                            c.reply(context.getSource(), FarTerrain.terrainStats());
                             return 1;
                         }))
-                        .then(Commands.literal("meshmap")
-                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 6))
+                        .then(c.literal("meshmap")
+                                .then(c.argument("level", IntegerArgumentType.integer(0, 6))
                                         .executes(context -> {
-                                            reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"), 4));
+                                            c.reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"), 4));
                                             return 1;
                                         })
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(0, 32))
+                                        .then(c.argument("radius", IntegerArgumentType.integer(0, 32))
                                                 .executes(context -> {
-                                                    reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"),
+                                                    c.reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"),
                                                             IntegerArgumentType.getInteger(context, "radius")));
                                                     return 1;
                                                 }))))));
     }
 
+    /** Brigadier builders and chat replies for one loader's command source. */
+    private record Commands<S>(BiConsumer<S, Component> feedback) {
+    LiteralArgumentBuilder<S> literal(String name) {
+        return LiteralArgumentBuilder.literal(name);
+    }
+
+    <T> RequiredArgumentBuilder<S, T> argument(String name, ArgumentType<T> type) {
+        return RequiredArgumentBuilder.argument(name, type);
+    }
+
+    void send(S source, String line) {
+        feedback.accept(source, Component.literal(line));
+    }
+
     /** The far store's map of a level, radius nodes around you, written by its worker; the chat says when it is saved. */
-    private static int lodMap(CommandSourceStack source, int level, int radius) {
+    int lodMap(S source, int level, int radius) {
         reply(source, FarStore.mapAroundCamera(level, radius).thenApply(line -> new String[]{line}));
         return 1;
     }
 
-    private static int say(CommandSourceStack source, String line) {
-        source.sendSuccess(() -> Component.literal(line), false);
+    int say(S source, String line) {
+        send(source, line);
         return 1;
     }
 
@@ -142,48 +163,49 @@ public final class DebugOverlay {
      * {@code far reset}: what it would delete, then the confirmation it waits for, with a link that runs it (the reset
      * happens only on {@code far reset confirm}).
      */
-    private static int askFarReset(CommandSourceStack source) {
+    int askFarReset(S source) {
         CompletableFuture<String> question = FarStore.askReset();
         if (question == null) {
             return say(source, FarStore.resetUnavailable());
         }
         question.whenComplete((line, error) -> Minecraft.getInstance().execute(() -> {
             if (error != null) {
-                source.sendSuccess(() -> Component.literal("Failed: " + error), false);
+                send(source, "Failed: " + error);
                 return;
             }
-            source.sendSuccess(() -> Component.literal(line), false);
+            send(source, line);
             String confirm = "/shaderscompanion far reset confirm";
             Component link = Component.literal("[reset it]").withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, confirm))
                     .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(confirm))));
-            source.sendSuccess(() -> Component.literal("Type " + confirm + " within 30 seconds to go ahead. ").append(link), false);
+            feedback.accept(source, Component.literal("Type " + confirm + " within 30 seconds to go ahead. ").append(link));
         }));
         return 1;
     }
 
     /** Sends a line to the chat once it is ready (on the main thread). */
-    private static void replyLine(CommandSourceStack source, CompletableFuture<String> line) {
+    void replyLine(S source, CompletableFuture<String> line) {
         reply(source, line.thenApply(text -> new String[]{text}));
     }
 
     /** Sends lines to the chat once the far store's worker has them (on the main thread). */
-    private static void reply(CommandSourceStack source, CompletableFuture<String[]> lines) {
+    void reply(S source, CompletableFuture<String[]> lines) {
         lines.whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             for (String line : error != null ? new String[]{"Failed: " + error} : result) {
-                source.sendSuccess(() -> Component.literal(line), false);
+                send(source, line);
             }
         }));
     }
 
     /** Turns all of the mod's drawing on or off, now and in the config file. */
-    private static int setEnabled(CommandSourceStack source, boolean enabled) {
+    int setEnabled(S source, boolean enabled) {
         Config.ENABLED.set(enabled);
         Config.ENABLED.save();
-        source.sendSuccess(() -> Component.literal(enabled
+        send(source, enabled
                 ? "Shaders Companion on: the extra views are drawn while the shader pack reads them"
-                : "Shaders Companion off: no extra views are drawn, and reflections fall back to the shader pack's own"), false);
+                : "Shaders Companion off: no extra views are drawn, and reflections fall back to the shader pack's own");
         return 1;
+    }
     }
 
     public static String[] statusLines() {
@@ -213,11 +235,14 @@ public final class DebugOverlay {
         };
     }
 
-    static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
+    /** The debug view, drawn over the game's HUD (NeoForge's GUI layer, Fabric's HUD callback). */
+    public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         if (!visible) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        int screenWidth = graphics.guiWidth();
+        int screenHeight = graphics.guiHeight();
         Font font = mc.font;
         int textureWidth = CubeTextures.PREVIEW.width();
         int textureHeight = CubeTextures.PREVIEW.height();

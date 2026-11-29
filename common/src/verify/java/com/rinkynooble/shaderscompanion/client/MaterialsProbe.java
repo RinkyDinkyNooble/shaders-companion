@@ -21,7 +21,6 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
-import net.minecraftforge.registries.ForgeRegistries;
 
 /**
  * Dev runs only (-PdevProbe=mekanism,superbwarfare): one line per block of those mods with the evidence the material
@@ -53,7 +52,7 @@ public final class MaterialsProbe {
         Object2IntMap<BlockState> ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
         List<String> lines = new ArrayList<>();
         lines.add("block\tsound\tfull\tnocollision\tlight\tblockentity\trendershape\tneedstool\tmineable\ttoollevel\tmapcolor\thardness\tinfer\tid\tclass\ttags");
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
+        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
             ResourceLocation key = entry.getKey().location();
             if (!wanted.contains(key.getNamespace())) {
                 continue;

@@ -5,8 +5,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,11 +28,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
-import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 import org.lwjgl.system.MemoryUtil;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 
@@ -42,8 +39,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
  * Collects the entities near the camera as surface geometry for the cube and the mirror view. Each entity is drawn through
  * Minecraft's own {@link EntityRenderDispatcher} into this buffer source, which keeps each render type's texture and
  * stores the vertices in the cube's entity layout instead of drawing them. Render types without a texture or with
- * another vertex layout (name tags, leads, enchantment glint, shadows) are dropped. Oculus only wraps its own buffer
- * sources and Embeddium falls back to the plain vertex calls for consumers it doesn't know, so neither changes this.
+ * another vertex layout (name tags, leads, enchantment glint, shadows) are dropped. Iris only wraps its own buffer
+ * sources and Sodium falls back to the plain vertex calls for consumers it doesn't know, so neither changes this.
  * <p>
  * Entity LOD (config entityLod): each mob's and block entity's vertices are kept, and far ones are drawn again only
  * every few collections ({@link #refreshInterval}, staggered); in between their kept vertices are copied in, moved by
@@ -59,12 +56,6 @@ final class EntityCapture implements MultiBufferSource {
     /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
     static final int ENTITY_ID_BIT = 0x8000;
 
-    private static final Class<?> COMPOSITE_TYPE = compositeType();
-    private static final Field STATE = field(COMPOSITE_TYPE, "f_110511_");
-    private static final Field TEXTURE_STATE = field(RenderType.CompositeState.class, "f_110576_");
-    private static final Field NAME = field(RenderStateShard.class, "f_110133_");
-    private static final Field SHOULD_RENDER_SHADOW = field(EntityRenderDispatcher.class, "f_114368_");
-    private static final Method CUTOUT_TEXTURE = method(RenderStateShard.EmptyTextureStateShard.class, "m_142706_");
     private static final TypeInfo SKIP = new TypeInfo(null, -1);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
@@ -242,6 +233,7 @@ final class EntityCapture implements MultiBufferSource {
         }
         for (Sink sink : this.sinkList) {
             sink.vertices = 0;
+            sink.discardPartialVertex();
         }
         this.entitiesDrawn = 0;
         this.blockEntitiesDrawn = 0;
@@ -322,6 +314,7 @@ final class EntityCapture implements MultiBufferSource {
 
     /** Entity LOD: keeps the vertices a mob or block entity just added to the sinks (after marks), drawn at x, y, z. */
     private void keep(Object key, int[] marks, double x, double y, double z) {
+        this.finishVertices();
         if (!this.lod) {
             return;
         }
@@ -335,7 +328,7 @@ final class EntityCapture implements MultiBufferSource {
     }
 
     /**
-     * Draws the block entities (chests, signs, modded machines) of Embeddium's sections within range that a view can
+     * Draws the block entities (chests, signs, modded machines) of Sodium's sections within range that a view can
      * see ({@code seen}, boxes relative to the camera), nearest first, until the count or the time budget runs out.
      */
     void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, Iterable<RenderRegion> regions,
@@ -443,8 +436,16 @@ final class EntityCapture implements MultiBufferSource {
         }
     }
 
+    /** Writes every sink's last vertex (1.21's vertex consumers have no end of a vertex: the next one starts it). */
+    private void finishVertices() {
+        for (Sink sink : this.sinkList) {
+            sink.finishVertex();
+        }
+    }
+
     /** Vertex counts of every sink, so a failed entity's partial geometry can be dropped. */
     private int[] markSinks() {
+        this.finishVertices();
         int[] marks = new int[this.sinkList.size()];
         for (int i = 0; i < marks.length; i++) {
             marks[i] = this.sinkList.get(i).vertices;
@@ -463,6 +464,7 @@ final class EntityCapture implements MultiBufferSource {
 
     /** Total vertices collected this frame. */
     int vertexCount() {
+        this.finishVertices();
         int total = 0;
         for (Sink sink : this.sinkList) {
             total += sink.vertices - sink.vertices % 4;
@@ -475,6 +477,7 @@ final class EntityCapture implements MultiBufferSource {
      * batches, opaque ones first.
      */
     List<Batch> write(ByteBuffer target) {
+        this.finishVertices();
         List<Batch> batches = new ArrayList<>();
         int vertex = 0;
         for (int kind = 0; kind <= KIND_EMISSIVE; kind++) {
@@ -525,19 +528,18 @@ final class EntityCapture implements MultiBufferSource {
     /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
     private static TypeInfo resolve(RenderType type) {
         try {
-            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS
-                    || COMPOSITE_TYPE == null || !COMPOSITE_TYPE.isInstance(type)) {
+            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS || !RenderTypeTextures.available()
+                    || !RenderTypeTextures.isComposite(type)) {
                 return SKIP;
             }
-            String name = String.valueOf(NAME.get(type));
+            String name = RenderTypeTextures.name(type);
             for (String skipped : SKIPPED_NAMES) {
                 if (name.contains(skipped)) {
                     return SKIP;
                 }
             }
-            Object textureState = TEXTURE_STATE.get(STATE.get(type));
-            Object texture = textureState == null ? null : CUTOUT_TEXTURE.invoke(textureState);
-            if (!(texture instanceof Optional<?> optional) || optional.isEmpty() || !(optional.get() instanceof ResourceLocation location)) {
+            ResourceLocation location = RenderTypeTextures.texture(type);
+            if (location == null) {
                 return SKIP;
             }
             int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
@@ -549,41 +551,7 @@ final class EntityCapture implements MultiBufferSource {
     }
 
     private static boolean readShadowSetting(EntityRenderDispatcher dispatcher) {
-        try {
-            return SHOULD_RENDER_SHADOW == null || SHOULD_RENDER_SHADOW.getBoolean(dispatcher);
-        } catch (IllegalAccessException e) {
-            return true;
-        }
-    }
-
-    private static Class<?> compositeType() {
-        try {
-            return Class.forName("net.minecraft.client.renderer.RenderType$CompositeRenderType");
-        } catch (ClassNotFoundException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: RenderType$CompositeRenderType not found; entities won't be drawn");
-            return null;
-        }
-    }
-
-    private static Field field(Class<?> owner, String srgName) {
-        if (owner == null) {
-            return null;
-        }
-        try {
-            return ObfuscationReflectionHelper.findField(owner, srgName);
-        } catch (RuntimeException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: field {} not found in {}", srgName, owner.getName());
-            return null;
-        }
-    }
-
-    private static Method method(Class<?> owner, String srgName) {
-        try {
-            return ObfuscationReflectionHelper.findMethod(owner, srgName);
-        } catch (RuntimeException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: method {} not found in {}", srgName, owner.getName());
-            return null;
-        }
+        return ((com.rinkynooble.shaderscompanion.mixin.EntityRenderDispatcherAccessor) dispatcher).shaderscompanion$shouldRenderShadow();
     }
 
     /**
@@ -642,6 +610,7 @@ final class EntityCapture implements MultiBufferSource {
             int at = 0;
             for (int part = 0; part < this.parts; part++) {
                 Sink sink = this.sinks[part];
+                sink.finishVertex();
                 int count = this.counts[part];
                 int ints = count * INTS_PER_VERTEX;
                 sink.reserve(count);
@@ -658,11 +627,17 @@ final class EntityCapture implements MultiBufferSource {
         }
     }
 
-    /** Stores one render type's vertices in the cube's entity layout. */
+    /**
+     * Stores one render type's vertices in the cube's entity layout. A vertex starts with {@link #addVertex} and takes
+     * the values set after it (colour white and the entity's light unless set; the normal carries over); it is written
+     * when the next one starts or when the sink is read ({@link #finishVertex}).
+     */
     private final class Sink implements VertexConsumer {
         final TypeInfo info;
         ByteBuffer data;
         int vertices;
+        /** A vertex has been started and not yet written. */
+        private boolean pending;
         private float x;
         private float y;
         private float z;
@@ -670,19 +645,19 @@ final class EntityCapture implements MultiBufferSource {
         private float v;
         private int color = -1;
         private int light;
+        private int id;
         private float nx;
         private float ny = 1.0F;
         private float nz;
-        private boolean defaultColorSet;
-        private int defaultColor = -1;
 
         Sink(TypeInfo info) {
             this.info = info;
             this.data = info == SKIP ? null : MemoryUtil.memAlloc(STRIDE * 1024);
         }
 
+        /** Drops a vertex that was started and not written (a failed entity's). */
         void discardPartialVertex() {
-            this.color = this.defaultColorSet ? this.defaultColor : -1;
+            this.pending = false;
         }
 
         /** Makes room for this many more vertices. */
@@ -698,47 +673,56 @@ final class EntityCapture implements MultiBufferSource {
         }
 
         @Override
-        public VertexConsumer vertex(double x, double y, double z) {
-            this.x = (float) x;
-            this.y = (float) y;
-            this.z = (float) z;
+        public VertexConsumer addVertex(float x, float y, float z) {
+            this.finishVertex();
+            this.pending = true;
+            this.color = -1;
+            this.light = EntityCapture.this.currentLight;
+            this.id = EntityCapture.this.currentId;
+            this.x = x;
+            this.y = y;
+            this.z = z;
             return this;
         }
 
         @Override
-        public VertexConsumer color(int r, int g, int b, int a) {
+        public VertexConsumer setColor(int r, int g, int b, int a) {
             this.color = (r & 255) | (g & 255) << 8 | (b & 255) << 16 | (a & 255) << 24;
             return this;
         }
 
         @Override
-        public VertexConsumer uv(float u, float v) {
+        public VertexConsumer setUv(float u, float v) {
             this.u = u;
             this.v = v;
             return this;
         }
 
         @Override
-        public VertexConsumer overlayCoords(int u, int v) {
+        public VertexConsumer setUv1(int u, int v) {
             return this;
         }
 
         @Override
-        public VertexConsumer uv2(int u, int v) {
+        public VertexConsumer setUv2(int u, int v) {
             this.light = (u & 0xFFFF) | (v & 0xFFFF) << 16;
             return this;
         }
 
         @Override
-        public VertexConsumer normal(float x, float y, float z) {
+        public VertexConsumer setNormal(float x, float y, float z) {
             this.nx = x;
             this.ny = y;
             this.nz = z;
             return this;
         }
 
-        @Override
-        public void endVertex() {
+        /** Writes the vertex started last, if any. */
+        void finishVertex() {
+            if (!this.pending) {
+                return;
+            }
+            this.pending = false;
             if (this.data == null) {
                 return;
             }
@@ -757,28 +741,13 @@ final class EntityCapture implements MultiBufferSource {
             MemoryUtil.memPutByte(address + 29, normalByte(this.ny));
             MemoryUtil.memPutByte(address + 30, normalByte(this.nz));
             MemoryUtil.memPutByte(address + 31, (byte) 0);
-            MemoryUtil.memPutShort(address + 32, (short) EntityCapture.this.currentId);
+            MemoryUtil.memPutShort(address + 32, (short) this.id);
             MemoryUtil.memPutShort(address + 34, (short) (this.info.kind == KIND_EMISSIVE ? 1 : 0));
             this.vertices++;
-            this.color = this.defaultColorSet ? this.defaultColor : -1;
-            this.light = EntityCapture.this.currentLight;
         }
 
         private static byte normalByte(float value) {
             return (byte) Math.round(Mth.clamp(value, -1.0F, 1.0F) * 127.0F);
-        }
-
-        @Override
-        public void defaultColor(int r, int g, int b, int a) {
-            this.defaultColorSet = true;
-            this.defaultColor = (r & 255) | (g & 255) << 8 | (b & 255) << 16 | (a & 255) << 24;
-            this.color = this.defaultColor;
-        }
-
-        @Override
-        public void unsetDefaultColor() {
-            this.defaultColorSet = false;
-            this.defaultColor = -1;
         }
     }
 }

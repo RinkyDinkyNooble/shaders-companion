@@ -16,15 +16,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.level.ChunkDataEvent;
-import net.minecraftforge.event.server.ServerStartedEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
 
 /**
  * Far terrain sharing, the server's side (research/lod/MULTIPLAYER.md; settings {@link ShareConfig}): a dedicated server,
@@ -49,29 +43,24 @@ public final class FarShare implements FarNet.ServerSide {
     private FarShare() {
     }
 
-    /** Registers the server side's events (at mod construction, on both sides: an integrated server shares on LAN). */
+    /**
+     * The server side's handlers (at mod construction, on both sides: an integrated server shares on LAN). The loaders
+     * call the event methods below: server started and stopping, a player logged in, out, changed dimension or
+     * respawned, the end of each server tick, the commands; a saved chunk comes from ChunkMapMixin.
+     */
     public static void init() {
         FarNet.server = new FarShare();
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onStarted);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onStopping);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onLogin);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onLogout);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onChangedDimension);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onRespawn);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onChunkSave);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onTick);
-        MinecraftForge.EVENT_BUS.addListener(FarShare::onCommands);
     }
 
-    private static void onStarted(ServerStartedEvent event) {
-        server = event.getServer();
+    public static void serverStarted(MinecraftServer started) {
+        server = started;
         worldId = null;
         worker = new ShareWorker();
         sessions.clear();
         saved.clear();
     }
 
-    private static void onStopping(ServerStoppingEvent event) {
+    public static void serverStopping() {
         if (worker != null) {
             worker.stop();
         }
@@ -81,26 +70,13 @@ public final class FarShare implements FarNet.ServerSide {
         server = null;
     }
 
-    private static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            hello(player);
-        }
+    /** A player logged in, changed dimension or respawned: they entered a level. */
+    public static void playerEnteredLevel(ServerPlayer player) {
+        hello(player);
     }
 
-    private static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        sessions.remove(event.getEntity().getUUID());
-    }
-
-    private static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            hello(player);
-        }
-    }
-
-    private static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            hello(player);
-        }
+    public static void playerLoggedOut(ServerPlayer player) {
+        sessions.remove(player.getUUID());
     }
 
     /** Whether this server shares at all: a dedicated server, or an integrated one opened to LAN (with farShare.lan). */
@@ -209,12 +185,11 @@ public final class FarShare implements FarNet.ServerSide {
     }
 
     /** A chunk was saved (the server thread): a complete chunk is offered to the players for whom it is far terrain. */
-    private static void onChunkSave(ChunkDataEvent.Save event) {
-        if (server == null || sessions.isEmpty() || !ShareConfig.UPDATES.get() || !(event.getLevel() instanceof ServerLevel level)
-                || event.getChunk().getStatus() != ChunkStatus.FULL || !server.isSameThread()) {
+    public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
+        if (server == null || sessions.isEmpty() || !ShareConfig.UPDATES.get() || chunk.getPersistedStatus() != ChunkStatus.FULL || !server.isSameThread()) {
             return;
         }
-        long pos = event.getChunk().getPos().toLong();
+        long pos = chunk.getPos().toLong();
         int now = (int) (System.currentTimeMillis() / 1000L);
         int viewDistance = server.getPlayerList().getViewDistance();
         for (ShareSession session : sessions.values()) {
@@ -225,8 +200,9 @@ public final class FarShare implements FarNet.ServerSide {
     }
 
     /** Each server tick: plans, offers, reads and sends, every session in turn. */
-    private static void onTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || server == null || worker == null || sessions.isEmpty()) {
+    public static void serverTick() {
+        ShareConfig.SPEC.reloadIfChanged();
+        if (server == null || worker == null || sessions.isEmpty()) {
             return;
         }
         long now = System.nanoTime();
@@ -320,11 +296,7 @@ public final class FarShare implements FarNet.ServerSide {
 
     // The admin command
 
-    private static void onCommands(RegisterCommandsEvent event) {
-        register(event.getDispatcher());
-    }
-
-    private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("farshare").requires(source -> source.hasPermission(2))
                 .executes(context -> {
                     for (String line : status()) {

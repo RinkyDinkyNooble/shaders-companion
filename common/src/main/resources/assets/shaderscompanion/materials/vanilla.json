@@ -1,8 +1,8 @@
 {
   "_comment": "Material classes for vanilla blocks (class name -> block ids or #tags). config/shaderscompanion-materials.json takes the same format and wins; the class 'none' takes a block out.",
   "glass": [
-    "#forge:glass",
-    "#forge:glass_panes",
+    "#c:glass_blocks",
+    "#c:glass_panes",
     "minecraft:glass",
     "minecraft:glass_pane",
     "minecraft:tinted_glass",

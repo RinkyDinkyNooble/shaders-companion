@@ -1,51 +1,51 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import com.rinkynooble.shaderscompanion.config.ConfigSpec;
 
 /** Client settings, saved in config/shaderscompanion-client.toml. */
 public final class Config {
-    public static final ForgeConfigSpec SPEC;
-    public static final ForgeConfigSpec.BooleanValue ENABLED;
-    public static final ForgeConfigSpec.IntValue FACE_SIZE;
-    public static final ForgeConfigSpec.IntValue FACES_PER_FRAME;
-    public static final ForgeConfigSpec.IntValue MAX_DISTANCE;
-    public static final ForgeConfigSpec.BooleanValue ENTITIES;
-    public static final ForgeConfigSpec.IntValue ENTITY_DISTANCE;
-    public static final ForgeConfigSpec.IntValue MAX_ENTITIES;
-    public static final ForgeConfigSpec.BooleanValue ENTITY_LOD;
-    public static final ForgeConfigSpec.BooleanValue BLOCK_ENTITIES;
-    public static final ForgeConfigSpec.IntValue BLOCK_ENTITY_DISTANCE;
-    public static final ForgeConfigSpec.IntValue MAX_BLOCK_ENTITIES;
-    public static final ForgeConfigSpec.BooleanValue MIRROR;
-    public static final ForgeConfigSpec.IntValue MIRROR_SCALE;
-    public static final ForgeConfigSpec.BooleanValue MIRROR_LOD;
-    public static final ForgeConfigSpec.BooleanValue MIRROR_SHADOWS;
-    public static final ForgeConfigSpec.BooleanValue INSTALL_BUNDLED_PACK;
-    public static final ForgeConfigSpec.BooleanValue LATTICE;
-    public static final ForgeConfigSpec.ConfigValue<Integer> LATTICE_SIZE;
-    public static final ForgeConfigSpec.IntValue LATTICE_BUDGET;
-    public static final ForgeConfigSpec.BooleanValue LIGHT_LEAK_FIX;
-    public static final ForgeConfigSpec.BooleanValue MATERIALS;
-    public static final ForgeConfigSpec.BooleanValue FAR_STORE;
-    public static final ForgeConfigSpec.IntValue FAR_STORE_BUDGET;
-    public static final ForgeConfigSpec.IntValue FAR_STORE_CACHE_MB;
-    public static final ForgeConfigSpec.IntValue FAR_STORE_DISK_MB;
-    public static final ForgeConfigSpec.IntValue FAR_RANGE;
-    public static final ForgeConfigSpec.IntValue FAR_PIXELS_PER_VOXEL;
-    public static final ForgeConfigSpec.BooleanValue FAR_TERRAIN_DEBUG;
-    public static final ForgeConfigSpec.IntValue FAR_GPU_MB;
-    public static final ForgeConfigSpec.ConfigValue<String> FAR_TERRAIN;
-    public static final ForgeConfigSpec.BooleanValue FAR_EDGE_FADE;
-    public static final ForgeConfigSpec.IntValue FAR_SHADOW_SIZE;
-    public static final ForgeConfigSpec.BooleanValue FAR_TERRAIN_IN_VIEWS;
-    public static final ForgeConfigSpec.BooleanValue FAR_AUTO_IMPORT;
-    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> FAR_HIDDEN_BLOCKS;
-    public static final ForgeConfigSpec.BooleanValue FAR_SERVER_TERRAIN;
-    public static final ForgeConfigSpec.IntValue FAR_SERVER_DISK_MB;
-    public static final ForgeConfigSpec.IntValue FAR_SERVER_KBPS;
+    public static final ConfigSpec SPEC;
+    public static final ConfigSpec.BooleanValue ENABLED;
+    public static final ConfigSpec.IntValue FACE_SIZE;
+    public static final ConfigSpec.IntValue FACES_PER_FRAME;
+    public static final ConfigSpec.IntValue MAX_DISTANCE;
+    public static final ConfigSpec.BooleanValue ENTITIES;
+    public static final ConfigSpec.IntValue ENTITY_DISTANCE;
+    public static final ConfigSpec.IntValue MAX_ENTITIES;
+    public static final ConfigSpec.BooleanValue ENTITY_LOD;
+    public static final ConfigSpec.BooleanValue BLOCK_ENTITIES;
+    public static final ConfigSpec.IntValue BLOCK_ENTITY_DISTANCE;
+    public static final ConfigSpec.IntValue MAX_BLOCK_ENTITIES;
+    public static final ConfigSpec.BooleanValue MIRROR;
+    public static final ConfigSpec.IntValue MIRROR_SCALE;
+    public static final ConfigSpec.BooleanValue MIRROR_LOD;
+    public static final ConfigSpec.BooleanValue MIRROR_SHADOWS;
+    public static final ConfigSpec.BooleanValue INSTALL_BUNDLED_PACK;
+    public static final ConfigSpec.BooleanValue LATTICE;
+    public static final ConfigSpec.ConfigValue<Integer> LATTICE_SIZE;
+    public static final ConfigSpec.IntValue LATTICE_BUDGET;
+    public static final ConfigSpec.BooleanValue LIGHT_LEAK_FIX;
+    public static final ConfigSpec.BooleanValue MATERIALS;
+    public static final ConfigSpec.BooleanValue FAR_STORE;
+    public static final ConfigSpec.IntValue FAR_STORE_BUDGET;
+    public static final ConfigSpec.IntValue FAR_STORE_CACHE_MB;
+    public static final ConfigSpec.IntValue FAR_STORE_DISK_MB;
+    public static final ConfigSpec.IntValue FAR_RANGE;
+    public static final ConfigSpec.IntValue FAR_PIXELS_PER_VOXEL;
+    public static final ConfigSpec.BooleanValue FAR_TERRAIN_DEBUG;
+    public static final ConfigSpec.IntValue FAR_GPU_MB;
+    public static final ConfigSpec.ConfigValue<String> FAR_TERRAIN;
+    public static final ConfigSpec.BooleanValue FAR_EDGE_FADE;
+    public static final ConfigSpec.IntValue FAR_SHADOW_SIZE;
+    public static final ConfigSpec.BooleanValue FAR_TERRAIN_IN_VIEWS;
+    public static final ConfigSpec.BooleanValue FAR_AUTO_IMPORT;
+    public static final ConfigSpec.ConfigValue<java.util.List<? extends String>> FAR_HIDDEN_BLOCKS;
+    public static final ConfigSpec.BooleanValue FAR_SERVER_TERRAIN;
+    public static final ConfigSpec.IntValue FAR_SERVER_DISK_MB;
+    public static final ConfigSpec.IntValue FAR_SERVER_KBPS;
 
     static {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        ConfigSpec.Builder builder = new ConfigSpec.Builder();
         ENABLED = builder
                 .comment("Draw the extra views (the cube around the camera and the mirror view) while a shader pack reads them. Off stops all of the mod's drawing; /shaderscompanion on and off change this in game.")
                 .define("enabled", true);

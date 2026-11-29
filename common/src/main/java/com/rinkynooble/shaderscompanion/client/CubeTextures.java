@@ -63,7 +63,7 @@ public final class CubeTextures {
     }
 
     private static ResourceLocation id(String path) {
-        return new ResourceLocation(ShadersCompanion.MOD_ID, path);
+        return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
     static void register() {

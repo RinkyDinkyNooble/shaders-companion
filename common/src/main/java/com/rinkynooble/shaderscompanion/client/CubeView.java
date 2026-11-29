@@ -7,13 +7,14 @@ import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Map;
-import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
-import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderer;
-import me.jellysquid.mods.sodium.client.render.chunk.ChunkUpdateType;
-import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
-import me.jellysquid.mods.sodium.client.render.chunk.RenderSectionManager;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
+import net.caffeinemc.mods.sodium.client.SodiumClientMod;
+import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.TaskQueueType;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -156,7 +157,7 @@ public final class CubeView {
         long start = System.nanoTime();
         try {
             SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-            RenderSectionManager sections = worldRenderer == null ? null : EmbeddiumAccess.sectionManager(worldRenderer);
+            RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
             if (mc.level == null || sections == null) {
                 return;
             }
@@ -169,7 +170,7 @@ public final class CubeView {
                 int face = (nextFace + i) % 6;
                 seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
             }
-            collectEntities(mc, camera, partialTick, seen, EmbeddiumAccess.regions(sections));
+            collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
             entityCamera = camera.getPosition();
             entityHookFrame = hookFrame;
             entityLevel = mc.level;
@@ -217,13 +218,12 @@ public final class CubeView {
         }
         FarViews.viewsRead(true);
         SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-        RenderSectionManager sections = worldRenderer == null ? null : EmbeddiumAccess.sectionManager(worldRenderer);
+        RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
         if (sections == null) {
-            status = "Embeddium has no world renderer yet";
+            status = "Sodium has no world renderer yet";
             return 0;
         }
-        ChunkRenderer chunkRenderer = EmbeddiumAccess.chunkRenderer(sections);
-        String formatProblem = ViewRenderer.checkVertexType(chunkRenderer.getVertexType());
+        String formatProblem = ViewRenderer.checkVertexType(SodiumAccess.vertexType(sections));
         if (formatProblem != null) {
             status = formatProblem;
             return 0;
@@ -239,7 +239,8 @@ public final class CubeView {
             GpuTimer.begin();
 
             float maxDistance = Config.MAX_DISTANCE.get() > 0 ? Config.MAX_DISTANCE.get() : mc.options.getEffectiveRenderDistance() * 16.0F;
-            RenderRegionManager regions = EmbeddiumAccess.regions(sections);
+            RenderRegionManager regions = SodiumAccess.regions(sections);
+            ViewRenderer.setIndexedTranslucent(SodiumAccess.indexedTranslucent(sections));
             requestBuilds(sections, regions, cameraPos, maxDistance);
             int faces = wantCube ? Config.FACES_PER_FRAME.get() : 0;
 
@@ -453,16 +454,18 @@ public final class CubeView {
     }
 
     /**
-     * Embeddium builds only the sections its main view or Oculus's shadow pass has seen, so terrain behind the player
-     * may have no mesh. Queues the unbuilt sections within the cube's range for building, the way Embeddium's own
-     * visibility pass does (same queues, same size limits); this frame's chunk update then submits them.
+     * Sodium builds only the sections its main view or Iris's shadow pass has seen, so terrain behind the player may
+     * have no mesh. Queues the unbuilt sections within the cube's range for building, the way Sodium's own visibility
+     * pass does (the same queues by the same rule, within their size limits); this frame's chunk update then submits
+     * them.
      */
     private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
             throws IllegalAccessException {
-        Map<ChunkUpdateType, ArrayDeque<RenderSection>> queues = EmbeddiumAccess.rebuildLists(sections);
+        Map<TaskQueueType, ArrayDeque<RenderSection>> queues = SodiumAccess.taskLists(sections);
         if (queues == null) {
             return;
         }
+        TaskQueueType importantQueue = SodiumClientMod.options().performance.chunkBuildDeferMode.getImportantRebuildQueueType();
         double maxDistanceSq = (double) maxDistance * maxDistance;
         int queued = 0;
         for (RenderRegion region : regions.getLoadedRegions()) {
@@ -474,11 +477,11 @@ public final class CubeView {
             }
             for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
                 RenderSection section = region.getSection(index);
-                if (section == null || section.isDisposed() || section.getBuildCancellationToken() != null) {
+                if (section == null || section.isDisposed() || section.getRunningJob() != null) {
                     continue;
                 }
-                ChunkUpdateType type = section.getPendingUpdate();
-                if (type != ChunkUpdateType.INITIAL_BUILD && type != ChunkUpdateType.REBUILD) {
+                int type = section.getPendingUpdate();
+                if (!ChunkUpdateTypes.isInitialBuild(type) && !ChunkUpdateTypes.isRebuild(type)) {
                     continue;
                 }
                 double sx = (section.getChunkX() << 4) - camera.x;
@@ -487,8 +490,9 @@ public final class CubeView {
                 if (nearestDistanceSq(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0) > maxDistanceSq) {
                     continue;
                 }
-                ArrayDeque<RenderSection> queue = queues.get(type);
-                if (queue != null && queue.size() < type.getMaximumQueueSize() && !queue.contains(section)) {
+                TaskQueueType queueType = ChunkUpdateTypes.getQueueType(type, importantQueue, importantQueue);
+                ArrayDeque<RenderSection> queue = queues.get(queueType);
+                if (queue != null && queue.size() < queueType.queueSizeLimit() && !queue.contains(section)) {
                     queue.add(section);
                     queued++;
                 }
@@ -497,7 +501,7 @@ public final class CubeView {
         sectionsQueued = queued;
     }
 
-    /** Squared horizontal distance from the origin to a box: the range is a column, like Embeddium's render distance. */
+    /** Squared horizontal distance from the origin to a box: the range is a column, like Sodium's render distance. */
     static double nearestDistanceSq(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         double dx = Math.max(Math.max(minX, -maxX), 0.0);
         double dz = Math.max(Math.max(minZ, -maxZ), 0.0);

@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
@@ -14,7 +15,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.material.FogType;
-import net.minecraftforge.client.event.ViewportEvent;
 
 /**
  * The far terrain's drawing state, worked out each frame by the render thread while the far store runs
@@ -108,35 +108,33 @@ public final class FarTerrain {
     /**
      * Shaders off, with the debug view drawn: vanilla's terrain fog moves out to the far terrain's, a sphere from a
      * quarter of the far range to the far range, the curve far_overlay.fsh fogs the far terrain with. Vanilla's own fog
-     * ends at the render distance (a cylinder, as Embeddium draws the chunk terrain), so the chunk terrain's last blocks
+     * ends at the render distance (a cylinder, as Sodium draws the chunk terrain), so the chunk terrain's last blocks
      * faded into the fog colour, which the debug view, drawn only where the screen shows sky, couldn't fill: a band of
      * sky between the two (the user, 3.0.0). Left alone under water, in lava or powder snow, with blindness or darkness,
-     * in thick fog (the Nether, a boss) and while a shader pack is in use.
+     * in thick fog (the Nether, a boss) and while a shader pack is in use. Called at the end of vanilla's fog setup
+     * (FogRendererMixin; Forge's build did it in its fog event).
      */
-    public static void onRenderFog(ViewportEvent.RenderFog event) {
-        if (fogMatchOff || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE || drawMode != MODE_OVERLAY || FarRenderer.alone) {
+    public static void adjustFog(Camera camera, FogRenderer.FogMode mode, boolean thickFog) {
+        if (fogMatchOff || mode != FogRenderer.FogMode.FOG_TERRAIN || camera.getFluidInCamera() != FogType.NONE || drawMode != MODE_OVERLAY || FarRenderer.alone) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || IrisApi.getInstance().isShaderPackInUse()) {
             return;
         }
-        Camera camera = event.getCamera();
         if (camera.getEntity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
             return;
         }
-        BlockPos at = camera.getBlockPosition();
-        if (mc.level.effects().isFoggyAt(at.getX(), at.getZ()) || mc.gui.getBossOverlay().shouldCreateWorldFog()) {
+        if (thickFog) {
             return;
         }
         float range = farRange();
-        if (range <= event.getFarPlaneDistance()) {
+        if (range <= RenderSystem.getShaderFogEnd()) {
             return;
         }
-        event.setNearPlaneDistance(range * FOG_START);
-        event.setFarPlaneDistance(range);
-        event.setFogShape(FogShape.SPHERE);
-        event.setCanceled(true);
+        RenderSystem.setShaderFogStart(range * FOG_START);
+        RenderSystem.setShaderFogEnd(range);
+        RenderSystem.setShaderFogShape(FogShape.SPHERE);
     }
 
     /** The farTerrain setting: auto, companion or off (the dev checks turn off into auto). */

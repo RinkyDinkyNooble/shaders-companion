@@ -13,6 +13,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ArmorMaterial;
 import net.minecraft.world.item.ArmorMaterials;
@@ -24,7 +25,6 @@ import net.minecraft.world.item.Tier;
 import net.minecraft.world.item.TieredItem;
 import net.minecraft.world.item.Tiers;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraftforge.registries.ForgeRegistries;
 
 /**
  * Material classes for items (held items, and every other item Oculus draws with an item id). Oculus gives an item it
@@ -34,12 +34,12 @@ import net.minecraftforge.registries.ForgeRegistries;
  * the user's overrides ({@link MaterialRules}), the jar's item table
  * (vanilla items and tech mods'), then inference: a tool's tier or an armour piece's material (iron, gold, diamond,
  * netherite; a modded one by its repair ingredient's ingot or gem tag), metal ingots, nuggets, plates, gears and rods by
- * their forge tags, and guns (an item class named ...GunItem: Superb Warfare, TaCZ). Names are not read, so golden apples
+ * their tags (c:, and forge: as before), and guns (an item class named ...GunItem: Superb Warfare, TaCZ). Names are not read, so golden apples
  * and other food named after a metal stay out.
  */
 public final class ItemMaterials {
     private static final String TABLE = "/assets/shaderscompanion/materials/items.json";
-    /** Forge item tag folders whose metal (forge:ingots/iron ...) names the item's class. */
+    /** Item tag folders whose metal (c:ingots/iron, forge:ingots/iron ...) names the item's class. */
     private static final String[] METAL_TAG_FOLDERS = {"ingots", "nuggets", "plates", "gears", "rods"};
     private static final String[] GEM_TAGS = {"diamond", "emerald", "amethyst"};
 
@@ -62,14 +62,13 @@ public final class ItemMaterials {
      * material table, as it is otherwise.
      */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
-        if (!active || packIds == null) {
-            return packIds;
+        if (packIds == null) {
+            return null;
         }
-        Object2IntOpenHashMap<NamespacedId> table = classes;
-        if (table.isEmpty()) {
-            return packIds;
-        }
-        return Materials.withClasses(packIds, table);
+        // Read at each lookup: Iris 1.8 sets a pipeline's item ids before it builds its block map (the block merge
+        // that works the item classes out runs then), Oculus 1.8.0 after
+        Object2IntFunction<NamespacedId> live = key -> active ? classes.getInt(key) : 0;
+        return Materials.withClasses(packIds, live);
     }
 
     /** Works out every item's class (called from the block merge, which runs first in the same pipeline). */
@@ -84,7 +83,7 @@ public final class ItemMaterials {
         built.defaultReturnValue(0);
         int itemsFixed = 0;
         Map<String, List<String>> inferred = new java.util.TreeMap<>();
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Item>, Item> entry : ForgeRegistries.ITEMS.getEntries()) {
+        for (Map.Entry<net.minecraft.resources.ResourceKey<Item>, Item> entry : BuiltInRegistries.ITEM.entrySet()) {
             Item item = entry.getValue();
             ResourceLocation key = entry.getKey().location();
             // Oculus draws a block item with its block's id (the powder snow bucket aside)
@@ -119,7 +118,7 @@ public final class ItemMaterials {
 
     /** An item's class from its tier, armour material, class name or tags (tagged); 0 when none says. */
     static int infer(Item item, Reference2IntOpenHashMap<Item> tagged) {
-        if (item.isEdible()) {
+        if (item.components().has(DataComponents.FOOD)) {
             return 0;
         }
         try {
@@ -160,7 +159,7 @@ public final class ItemMaterials {
         return ingredientClass(tier.getRepairIngredient(), tagged);
     }
 
-    private static int armorClass(ArmorMaterial material, Reference2IntOpenHashMap<Item> tagged) {
+    private static int armorClass(Holder<ArmorMaterial> material, Reference2IntOpenHashMap<Item> tagged) {
         if (material == ArmorMaterials.LEATHER || material == ArmorMaterials.TURTLE) {
             return 0;
         }
@@ -176,7 +175,7 @@ public final class ItemMaterials {
         if (material == ArmorMaterials.NETHERITE) {
             return Materials.classNumber("dark_metal");
         }
-        return ingredientClass(material.getRepairIngredient(), tagged);
+        return ingredientClass(material.value().repairIngredient().get(), tagged);
     }
 
     /** A modded tier or armour material: the class its repair ingredient's ingot or gem tag names, when all agree. */
@@ -195,7 +194,7 @@ public final class ItemMaterials {
         return chosen;
     }
 
-    /** Items in the forge metal and gem tags, with the class each tag names (forge:ingots/iron -> iron ...). */
+    /** Items in the metal and gem tags, with the class each tag names (c:ingots/iron -> iron ...). */
     private static Reference2IntOpenHashMap<Item> taggedItems() {
         Reference2IntOpenHashMap<Item> tagged = new Reference2IntOpenHashMap<>();
         tagged.defaultReturnValue(0);
@@ -205,22 +204,21 @@ public final class ItemMaterials {
                 continue;
             }
             for (String folder : METAL_TAG_FOLDERS) {
-                addTagged(tagged, tag(folder + "/" + entry.getKey()), Materials.classNumber(material));
+                addTagged(tagged, folder + "/" + entry.getKey(), Materials.classNumber(material));
             }
         }
         for (String gem : GEM_TAGS) {
-            addTagged(tagged, tag("gems/" + gem), Materials.classNumber("gem"));
+            addTagged(tagged, "gems/" + gem, Materials.classNumber("gem"));
         }
         return tagged;
     }
 
-    private static void addTagged(Reference2IntOpenHashMap<Item> tagged, TagKey<Item> tag, int material) {
-        for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(tag)) {
-            tagged.putIfAbsent(holder.value(), material);
+    /** The conventional tag (c:, both loaders since 1.21) and Forge's older one, which some mods still add. */
+    private static void addTagged(Reference2IntOpenHashMap<Item> tagged, String path, int material) {
+        for (String namespace : new String[]{"c", "forge"}) {
+            for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(namespace, path)))) {
+                tagged.putIfAbsent(holder.value(), material);
+            }
         }
-    }
-
-    private static TagKey<Item> tag(String path) {
-        return TagKey.create(Registries.ITEM, new ResourceLocation("forge", path));
     }
 }

@@ -29,7 +29,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
-import net.minecraftforge.client.model.data.ModelData;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 
 /**
  * The far terrain's colour table (research/lod/M2-PLAN.md, "Colours"), worked out on the render thread (model and
@@ -297,18 +297,18 @@ public final class StateColors {
         List<BakedQuad> all = new ArrayList<>();
         for (Direction d : DIRECTIONS) {
             random.setSeed(42L);
-            byFace[d.ordinal()] = new ArrayList<>(model.getQuads(state, d, random, ModelData.EMPTY, null));
+            byFace[d.ordinal()] = new ArrayList<>(ClientPlatform.INSTANCE.blockQuads(model, state, d, random, null, null, null));
             all.addAll(byFace[d.ordinal()]);
         }
         random.setSeed(42L);
-        for (BakedQuad quad : model.getQuads(state, null, random, ModelData.EMPTY, null)) {
+        for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, null, random, null, null, null)) {
             byFace[quad.getDirection().ordinal()].add(quad);
             all.add(quad);
         }
         int kinds = 0;
         if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
             // Drawn some other way (a fluid, a block entity renderer): the particle sprite, tinted as its provider says
-            TextureAtlasSprite sprite = model.getParticleIcon(ModelData.EMPTY);
+            TextureAtlasSprite sprite = ClientPlatform.INSTANCE.particleIcon(model);
             float[] s = region(sprite, 0, 0, sprite.contents().width(), sprite.contents().height());
             int tint = probe(mc, state, 0);
             int kind = kindOf(tint);
@@ -369,7 +369,7 @@ public final class StateColors {
             return 0;
         }
         try {
-            return Math.max(0, Math.min(15, state.getLightEmission(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)));
+            return Math.max(0, Math.min(15, com.rinkynooble.shaderscompanion.platform.ClientPlatform.INSTANCE.lightEmission(state, net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)));
         } catch (RuntimeException e) {
             return 0;
         }
@@ -512,7 +512,7 @@ public final class StateColors {
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
                 // ABGR: red in the low byte
-                int c = sprite.getPixelRGBA(0, x, y);
+                int c = ((com.rinkynooble.shaderscompanion.mixin.SpriteContentsAccessor) sprite.contents()).shaderscompanion$originalImage().getPixelRGBA(x, y);
                 double alpha = (c >>> 24) / 255.0;
                 r += linear(c & 0xFF) * alpha;
                 g += linear(c >> 8 & 0xFF) * alpha;

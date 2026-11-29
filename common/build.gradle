@@ -18,6 +18,7 @@ sourceSets {
 
 dependencies {
     compileOnly 'org.spongepowered:mixin:0.8.5'
+    compileOnly 'org.ow2.asm:asm-tree:9.7'
     compileOnly 'io.github.llamalad7:mixinextras-common:0.4.1'
     compileOnly "maven.modrinth:iris:${iris_version}-neoforge"
     compileOnly fileTree(dir: layout.buildDirectory.dir('sodium-mojang'), include: '*.jar').builtBy('sodiumMojang')

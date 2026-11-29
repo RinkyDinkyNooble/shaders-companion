@@ -22,11 +22,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
 /**
  * Dev checks of the far terrain's multiplayer side (research/lod/MULTIPLAYER.md), apart from DevRun's scenes:
@@ -43,7 +38,6 @@ import net.minecraftforge.fml.common.Mod;
  * Logs one summary line ("wire check: ...") and quits.</li>
  * </ul>
  */
-@Mod.EventBusSubscriber(modid = ShadersCompanion.MOD_ID, value = Dist.CLIENT)
 public final class MultiplayerRun {
     private static final String SERVER = System.getProperty("shaderscompanion.devServer", "");
     private static final int SERVER_WAIT = Integer.getInteger("shaderscompanion.devServerWait", 120);
@@ -65,38 +59,39 @@ public final class MultiplayerRun {
     private MultiplayerRun() {
     }
 
-    @SubscribeEvent
-    public static void onScreenOpening(ScreenEvent.Opening event) {
-        if (!SERVER.isEmpty() && event.getNewScreen() != null) {
+    /** A screen is opening: returns the screen to open instead, or null to keep it (the loaders' dev hooks). */
+    public static net.minecraft.client.gui.screens.Screen onScreenOpening(net.minecraft.client.gui.screens.Screen screen) {
+        net.minecraft.client.gui.screens.Screen replacement = null;
+        if (!SERVER.isEmpty() && screen != null) {
             // Every screen on the way in (a disconnect's reason with it)
             String reason = "";
-            if (event.getNewScreen() instanceof net.minecraft.client.gui.screens.DisconnectedScreen) {
+            if (screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen) {
                 try {
                     java.lang.reflect.Field field = net.minecraft.client.gui.screens.DisconnectedScreen.class.getDeclaredField("reason");
                     field.setAccessible(true);
-                    reason = ": " + ((net.minecraft.network.chat.Component) field.get(event.getNewScreen())).getString();
+                    reason = ": " + ((net.minecraft.network.chat.Component) field.get(screen)).getString();
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     reason = ": (reason unreadable: " + e + ")";
                 }
             }
-            ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: screen {} \"{}\"{}", event.getNewScreen().getClass().getSimpleName(),
-                    event.getNewScreen().getTitle().getString(), reason);
-            if (event.getNewScreen() instanceof net.minecraft.client.gui.screens.DisconnectedScreen) {
+            ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: screen {} \"{}\"{}", screen.getClass().getSimpleName(),
+                    screen.getTitle().getString(), reason);
+            if (screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen) {
                 if (ticks == 0 && attempts < 3) {
                     // Never in the world (the dev client's login sometimes hears nothing back and times out): joined again
                     attempts++;
                     connecting = false;
                     titleTicks = 0;
                     ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: joining again (attempt {})", attempts + 1);
-                    event.setNewScreen(new TitleScreen());
+                    replacement = new TitleScreen();
                 } else {
                     // Nothing more to check: the run ends
                     Minecraft.getInstance().tell(Minecraft.getInstance()::stop);
                 }
             }
         }
-        if (started || !(event.getNewScreen() instanceof TitleScreen) || SERVER.isEmpty() && !WIRE) {
-            return;
+        if (started || !(screen instanceof TitleScreen) || SERVER.isEmpty() && !WIRE) {
+            return replacement;
         }
         started = true;
         Minecraft mc = Minecraft.getInstance();
@@ -107,14 +102,14 @@ public final class MultiplayerRun {
         } else {
             mc.tell(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion wire check: opening {}", WIRE_WORLD);
-                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), WIRE_WORLD);
+                mc.createWorldOpenFlows().openWorld(WIRE_WORLD, () -> mc.setScreen(new TitleScreen()));
             });
         }
+        return replacement;
     }
 
-    @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (!started || event.phase != TickEvent.Phase.END) {
+    public static void onClientTick() {
+        if (!started) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -122,7 +117,7 @@ public final class MultiplayerRun {
             if (mc.screen instanceof TitleScreen && ++titleTicks == 40) {
                 connecting = true;
                 ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: joining {}", SERVER);
-                ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(SERVER), new ServerData("dev server", SERVER, false), false);
+                ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(SERVER), new ServerData("dev server", SERVER, ServerData.Type.OTHER), false, null);
             }
             return;
         }

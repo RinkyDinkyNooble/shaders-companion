@@ -21,7 +21,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
@@ -94,7 +93,7 @@ public final class Materials {
     /** The class a metal sound type gives, and the class a block gets when that sound is its only evidence. */
     private static final Map<Integer, Integer> SOUND_CLASSES = Map.of(METAL, classNumber("sound_metal"), classNumber("copper"), classNumber("sound_copper"),
             classNumber("dark_metal"), classNumber("sound_dark_metal"));
-    /** Storage block tags (forge:storage_blocks/<name>) and the class they give. */
+    /** Storage block tags (c:storage_blocks/<name>, and forge:storage_blocks/<name>) and the class they give. */
     static final Map<String, String> STORAGE_TAGS = Map.ofEntries(
             Map.entry("iron", "iron"), Map.entry("gold", "gold"), Map.entry("copper", "copper"), Map.entry("netherite", "dark_metal"),
             Map.entry("aluminum", "aluminum"), Map.entry("aluminium", "aluminum"), Map.entry("silver", "silver"), Map.entry("platinum", "silver"),
@@ -264,7 +263,7 @@ public final class Materials {
         int skippedIds = 0;
         // Inferred blocks by class, for the log: the user checks them there and overrides what is wrong
         Map<String, List<String>> inferred = new java.util.TreeMap<>();
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
+        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
             ResourceLocation key = entry.getKey().location();
             boolean isFixed = fixed.containsKey(block);
@@ -305,7 +304,7 @@ public final class Materials {
         // cell and has it too. With an id these faces stay unlit by it; real modded lights stay unlisted and glow.
         // Plants stay unlisted for the pack's plant detection.
         int unlit = 0;
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
+        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
             if (plantLike(block, entry.getKey().location())) {
                 continue;
@@ -454,7 +453,8 @@ public final class Materials {
             return ICE;
         }
         for (Map.Entry<String, String> entry : STORAGE_TAGS.entrySet()) {
-            if (state.is(tag("forge", "storage_blocks/" + entry.getKey()))) {
+            // The conventional tags (c:, both loaders since 1.21) and Forge's older ones, which some mods still add
+            if (state.is(tag("c", "storage_blocks/" + entry.getKey())) || state.is(tag("forge", "storage_blocks/" + entry.getKey()))) {
                 return classNumber(entry.getValue());
             }
         }
@@ -462,7 +462,7 @@ public final class Materials {
     }
 
     private static TagKey<Block> tag(String namespace, String path) {
-        return TagKey.create(Registries.BLOCK, new ResourceLocation(namespace, path));
+        return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(namespace, path));
     }
 
     /** Plants by sound or name (some have collision, and the pack's plant detection needs them unlisted). */

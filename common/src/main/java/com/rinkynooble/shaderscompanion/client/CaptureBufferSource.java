@@ -1,8 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -13,8 +12,8 @@ import net.minecraft.client.renderer.RenderType;
  * (TaCZ's gun models do), which would put their geometry into the main view instead of the reflection. Every buffer
  * asked for comes from the capture, and flushing does nothing. Set by {@link #redirect} around each capture.
  * <p>
- * There is one instance for the session: a BufferBuilder's memory is native and Minecraft never frees it, so a new
- * instance per capture would leak. The builder is never written to. A reference kept past the capture (a renderer that
+ * There is one instance for the session: a ByteBufferBuilder's memory is native and Minecraft never frees it, so a new
+ * instance per capture would leak. The buffer is never written to. A reference kept past the capture (a renderer that
  * cached the main buffer source) acts as the main buffer source again.
  */
 public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
@@ -24,7 +23,7 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     private MultiBufferSource target;
 
     private CaptureBufferSource() {
-        super(new BufferBuilder(256), Map.of());
+        super(new ByteBufferBuilder(256), new java.util.LinkedHashMap<>());
     }
 
     /** The stand-in while a capture runs, else null (read by RenderBuffersMixin). */

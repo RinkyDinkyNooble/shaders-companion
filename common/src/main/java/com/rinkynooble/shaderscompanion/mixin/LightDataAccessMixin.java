@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.rinkynooble.shaderscompanion.client.DoorLight;
-import me.jellysquid.mods.sodium.client.model.light.data.LightDataAccess;
+import net.caffeinemc.mods.sodium.client.model.light.data.LightDataAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Embeddium works out each cell's light once per chunk mesh build (smooth and flat lighting, fluids). Cells near closed
+ * Sodium works out each cell's light once per chunk mesh build (smooth and flat lighting, fluids). Cells near closed
  * doors take the light {@link DoorLight} worked out with the doors solid.
  */
 @Mixin(value = LightDataAccess.class, remap = false)

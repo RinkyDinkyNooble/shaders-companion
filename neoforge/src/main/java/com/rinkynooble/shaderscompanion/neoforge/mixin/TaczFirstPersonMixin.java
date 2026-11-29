@@ -1,8 +1,7 @@
-package com.rinkynooble.shaderscompanion.mixin;
+package com.rinkynooble.shaderscompanion.neoforge.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rinkynooble.shaderscompanion.client.Materials;
-import com.tacz.guns.client.renderer.item.GunItemRendererWrapper;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
@@ -13,17 +12,19 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * TaCZ draws the gun in first person from its own hand event, outside the item renderer, so Oculus never gives its vertices
+ * TaCZ draws the gun in first person from its own hand event, outside the item renderer, so Iris never gives its vertices
  * the item's id (the third-person gun goes through the item renderer and has it). The gun is drawn here with its item's
- * id, as Oculus does for every other item, so the shader pack sees the gun's material class like any held item's. Applied
- * only when TaCZ is installed ({@code MixinPlugin}).
+ * id, as Iris does for every other item, so the shader pack sees the gun's material class like any held item's. Applied
+ * only when TaCZ is installed ({@code NeoForgeMixinPlugin}; TaCZ is a NeoForge mod on 1.21.1, checked against 1.2.0-hotfix).
  */
-@Mixin(value = GunItemRendererWrapper.class, remap = false)
+@Pseudo
+@Mixin(targets = "com.tacz.guns.client.renderer.item.GunItemRendererWrapper", remap = false)
 public abstract class TaczFirstPersonMixin {
     @Inject(method = "renderFirstPerson", at = @At("HEAD"))
     private void shaderscompanion$gunId(LocalPlayer player, ItemStack stack, ItemDisplayContext context, PoseStack poseStack,

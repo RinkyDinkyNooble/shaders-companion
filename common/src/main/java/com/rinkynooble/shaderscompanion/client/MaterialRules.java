@@ -22,8 +22,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.loading.FMLPaths;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 
 /**
  * The material class tables and the user's overrides, read as rules for blocks, items and entity types. A rule gives a
@@ -33,7 +32,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
  * order, line by line, in the style of Scalpel's and Lathe's rules:
  * <pre>
  * metal betterblockz:ironslate_*
- * none #forge:glass
+ * none #c:glass_blocks
  * item gem minecraft:diamond_horse_armor
  * entity paint superbwarfare:*
  * </pre>
@@ -77,7 +76,7 @@ final class MaterialRules {
     /** The user's overrides: the JSON file, then the rules files. */
     static List<Rule> user(List<String> problems) {
         List<Rule> rules = new ArrayList<>();
-        Path config = FMLPaths.CONFIGDIR.get();
+        Path config = Platform.INSTANCE.configDir();
         Path json = config.resolve(JSON_FILE);
         if (Files.isRegularFile(json)) {
             try (Reader reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
@@ -187,7 +186,7 @@ final class MaterialRules {
             String target = rule.target();
             try {
                 if (target.startsWith("#")) {
-                    TagKey<T> tag = TagKey.create(registry.key(), new ResourceLocation(target.substring(1)));
+                    TagKey<T> tag = TagKey.create(registry.key(), ResourceLocation.parse(target.substring(1)));
                     for (Holder<T> holder : registry.getTagOrEmpty(tag)) {
                         fixed.put(holder.value(), rule.material());
                         set++;
@@ -202,10 +201,10 @@ final class MaterialRules {
                         }
                     }
                 } else {
-                    ResourceLocation id = new ResourceLocation(target);
+                    ResourceLocation id = ResourceLocation.parse(target);
                     T value = registry.getOptional(id).orElse(null);
                     if (value == null) {
-                        if (report && ModList.get().isLoaded(id.getNamespace())) {
+                        if (report && Platform.INSTANCE.isModLoaded(id.getNamespace())) {
                             problems.add(rule.source() + ": no " + kind.word + " " + target);
                         }
                         continue;
@@ -227,7 +226,7 @@ final class MaterialRules {
             #
             # A rule: [block|item|entity] <class> <target> [more targets]
             #   block is the default. A target is an id (minecraft:iron_block), an id with * wildcards (mekanism:*_tank;
-            #   * never crosses the :), or a #tag (#forge:glass). A block entity takes its block's class; armour, tools
+            #   * never crosses the :), or a #tag (#c:glass_blocks). A block entity takes its block's class; armour, tools
             #   and other items are items; mobs and vehicles are entities (with "Entity materials" on in the shader pack).
             #
             # Classes: glass, ice, gel, polished, glazed, concrete, obsidian, gem, iron, gold, aluminum, chrome, copper,
@@ -237,7 +236,7 @@ final class MaterialRules {
             # Examples (remove the # in front to use one):
             # metal betterblockz:ironslate_*
             # none mdm:white_bathtub
-            # glass #forge:glass
+            # glass #c:glass_blocks
             # item metal tacz:modern_kinetic_gun
             # entity paint superbwarfare:*
             """;

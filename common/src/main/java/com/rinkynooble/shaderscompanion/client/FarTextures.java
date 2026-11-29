@@ -75,7 +75,7 @@ public final class FarTextures {
     }
 
     private static ResourceLocation id(String path) {
-        return new ResourceLocation(ShadersCompanion.MOD_ID, path);
+        return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
     /** Registers the textures (from {@link CubeTextures#register}, render thread). */

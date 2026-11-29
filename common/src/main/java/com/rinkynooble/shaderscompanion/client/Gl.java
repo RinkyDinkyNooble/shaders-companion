@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
-import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL20C;
@@ -89,14 +88,29 @@ public final class Gl {
         if (!recordsLookedUp) {
             recordsLookedUp = true;
             try {
-                Field textures = GlStateManager.class.getDeclaredField("TEXTURES");
+                // GlStateManager's one static array: its texture units' records (TEXTURES)
+                Field textures = null;
+                for (Field field : GlStateManager.class.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.getType().isArray()) {
+                        textures = field;
+                    }
+                }
                 textures.setAccessible(true);
                 Object array = textures.get(null);
                 Object[] records = new Object[Array.getLength(array)];
                 for (int i = 0; i < records.length; i++) {
                     records[i] = Array.get(array, i);
                 }
-                recordedBinding = ObfuscationReflectionHelper.findField(records[0].getClass(), "f_84801_");
+                // A texture unit's record holds one int, its bound texture. Both found by their shape: the record's names
+                // are Mojang's on NeoForge and Fabric's intermediary ones on Fabric
+                Field binding = null;
+                for (Field field : records[0].getClass().getDeclaredFields()) {
+                    if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.getType() == int.class) {
+                        binding = field;
+                    }
+                }
+                binding.setAccessible(true);
+                recordedBinding = binding;
                 textureRecords = records;
             } catch (RuntimeException | ReflectiveOperationException e) {
                 textureRecords = null;

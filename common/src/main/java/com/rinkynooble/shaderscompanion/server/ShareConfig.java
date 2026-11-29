@@ -1,26 +1,26 @@
 package com.rinkynooble.shaderscompanion.server;
 
 import java.util.List;
-import net.minecraftforge.common.ForgeConfigSpec;
+import com.rinkynooble.shaderscompanion.config.ConfigSpec;
 
 /**
  * The server's far terrain sharing settings, saved in config/shaderscompanion-common.toml (a dedicated server's, or the
  * game's own for a singleplayer world opened to LAN). Read live: a change applies from the next player's join.
  */
 public final class ShareConfig {
-    public static final ForgeConfigSpec SPEC;
-    public static final ForgeConfigSpec.BooleanValue SHARE;
-    public static final ForgeConfigSpec.IntValue RADIUS;
-    public static final ForgeConfigSpec.IntValue KBPS_PER_PLAYER;
-    public static final ForgeConfigSpec.IntValue KBPS_TOTAL;
-    public static final ForgeConfigSpec.BooleanValue UPDATES;
-    public static final ForgeConfigSpec.BooleanValue HIDE_ENCLOSED;
-    public static final ForgeConfigSpec.BooleanValue LAN;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> EXCLUDED_DIMENSIONS;
-    public static final ForgeConfigSpec.IntValue CACHE_MB;
+    public static final ConfigSpec SPEC;
+    public static final ConfigSpec.BooleanValue SHARE;
+    public static final ConfigSpec.IntValue RADIUS;
+    public static final ConfigSpec.IntValue KBPS_PER_PLAYER;
+    public static final ConfigSpec.IntValue KBPS_TOTAL;
+    public static final ConfigSpec.BooleanValue UPDATES;
+    public static final ConfigSpec.BooleanValue HIDE_ENCLOSED;
+    public static final ConfigSpec.BooleanValue LAN;
+    public static final ConfigSpec.ConfigValue<List<? extends String>> EXCLUDED_DIMENSIONS;
+    public static final ConfigSpec.IntValue CACHE_MB;
 
     static {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        ConfigSpec.Builder builder = new ConfigSpec.Builder();
         builder.comment("Far terrain sharing: a server with Shaders Companion sends its players who have the mod (and the far store on) the world's saved",
                 "chunks around them for their far terrain, so they see what has been explored without going there. Nothing is sent from player to",
                 "player, no chunk is generated for it, and a player can turn it down (/shaderscompanion far server deny).").push("farShare");

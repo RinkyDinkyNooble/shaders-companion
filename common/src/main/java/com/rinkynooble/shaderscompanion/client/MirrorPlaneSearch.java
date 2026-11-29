@@ -20,7 +20,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.client.model.data.ModelData;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -617,7 +617,7 @@ final class MirrorPlaneSearch {
         if (known == null) {
             boolean value;
             try {
-                value = mc.getBlockRenderer().getBlockModel(state).getRenderTypes(state, RANDOM, ModelData.EMPTY).contains(RenderType.translucent());
+                value = ClientPlatform.INSTANCE.blockRenderTypes(mc.getBlockRenderer().getBlockModel(state), state, RANDOM, null, null).contains(RenderType.translucent());
             } catch (RuntimeException e) {
                 value = false;
             }

@@ -26,11 +26,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL33C;
 
@@ -211,7 +206,6 @@ import org.lwjgl.opengl.GL33C;
  * Logs the status every 10 seconds, so a run that never draws shows why, and the frame time and the GPU's time per
  * frame (medians of the last 120 frames) at each screenshot.
  */
-@Mod.EventBusSubscriber(modid = ShadersCompanion.MOD_ID, value = Dist.CLIENT)
 public final class DevRun {
     private static final int DUMP_FRAMES = Integer.getInteger("shaderscompanion.devDump", 0);
     private static final int LIFT_BLOCKS = Integer.getInteger("shaderscompanion.devLift", 60);
@@ -341,14 +335,13 @@ public final class DevRun {
     private DevRun() {
     }
 
-    @SubscribeEvent
-    public static void onScreenOpening(ScreenEvent.Opening event) {
-        if (Boolean.getBoolean("shaderscompanion.devQuit") && event.getNewScreen() instanceof TitleScreen) {
+    public static void onScreenOpening(net.minecraft.client.gui.screens.Screen screen) {
+        if (Boolean.getBoolean("shaderscompanion.devQuit") && screen instanceof TitleScreen) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run at the title screen: {}", String.join(" | ", DebugOverlay.statusLines()));
             Minecraft.getInstance().tell(() -> Minecraft.getInstance().stop());
             return;
         }
-        if (DUMP_FRAMES <= 0 || worldRequested || !(event.getNewScreen() instanceof TitleScreen)) {
+        if (DUMP_FRAMES <= 0 || worldRequested || !(screen instanceof TitleScreen)) {
             return;
         }
         worldRequested = true;
@@ -405,7 +398,7 @@ public final class DevRun {
             // The far scene's world from an earlier run: loaded, with Distant Horizons' database
             mc.tell(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: loading world {}", WORLD);
-                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), WORLD);
+                mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
             });
             return;
         }
@@ -427,12 +420,12 @@ public final class DevRun {
             GameRules rules = new GameRules();
             rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
             LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
-            mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(20261108L, false, false), WorldPresets::createNormalWorldDimensions);
+            mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(20261108L, false, false), WorldPresets::createNormalWorldDimensions,
+                    new TitleScreen());
         });
     }
 
-    @SubscribeEvent
-    public static void onRenderTick(TickEvent.RenderTickEvent event) {
+    public static void onRenderTick(boolean frameStart) {
         if (DUMP_FRAMES <= 0 || phase < 0) {
             return;
         }
@@ -440,7 +433,7 @@ public final class DevRun {
             GL15C.glGenQueries(frameQueries);
         }
         int slot = frameSlot % 4;
-        if (event.phase == TickEvent.Phase.START) {
+        if (frameStart) {
             long now = System.nanoTime();
             if (frameSlot >= 4) {
                 long start = GL33C.glGetQueryObjecti64(frameQueries[slot * 2], GL15C.GL_QUERY_RESULT);
@@ -484,9 +477,8 @@ public final class DevRun {
                 median(gpuMillis), median(modGpuMillis), median(entityMillis), Math.min(framesTimed, TIMED_FRAMES));
     }
 
-    @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (DUMP_FRAMES <= 0 || phase < 0 || event.phase != TickEvent.Phase.END) {
+    public static void onClientTick() {
+        if (DUMP_FRAMES <= 0 || phase < 0) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -703,7 +695,7 @@ public final class DevRun {
                 int lift = Integer.getInteger("shaderscompanion.devLift", 20);
                 server.execute(() -> {
                     java.util.List<net.minecraft.world.level.block.state.BlockState> states = new java.util.ArrayList<>();
-                    for (var entry : net.minecraftforge.registries.ForgeRegistries.BLOCKS.getEntries()) {
+                    for (var entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
                         if (entry.getKey().location().getNamespace().equals(namespace)) {
                             states.addAll(entry.getValue().getStateDefinition().getPossibleStates());
                         }
@@ -732,7 +724,7 @@ public final class DevRun {
                     String namespace = System.getProperty("shaderscompanion.devNamespace");
                     server.execute(() -> {
                         java.util.List<net.minecraft.world.level.block.state.BlockState> states = new java.util.ArrayList<>();
-                        for (var entry : net.minecraftforge.registries.ForgeRegistries.BLOCKS.getEntries()) {
+                        for (var entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
                             if (entry.getKey().location().getNamespace().equals(namespace)) {
                                 states.addAll(entry.getValue().getStateDefinition().getPossibleStates());
                             }
@@ -991,7 +983,7 @@ public final class DevRun {
                             "item replace entity @e[type=minecraft:husk,limit=1,sort=nearest] armor.legs with minecraft:golden_leggings",
                             "item replace entity @e[type=minecraft:husk,limit=1,sort=nearest] weapon.mainhand with minecraft:iron_sword",
                             "summon minecraft:minecart ~2 ~ ~4", "summon minecraft:item ~-1.5 ~ ~3 {Item:{id:\"minecraft:gold_block\",Count:1b},PickupDelay:32767,Age:-32768}",
-                            net.minecraftforge.fml.ModList.get().isLoaded("superbwarfare") ? "summon superbwarfare:tiny_speedboat ~-3 ~ ~6" : "say no Superb Warfare"}) {
+                            com.rinkynooble.shaderscompanion.platform.Platform.INSTANCE.isModLoaded("superbwarfare") ? "summon superbwarfare:tiny_speedboat ~-3 ~ ~6" : "say no Superb Warfare"}) {
                         mc.player.connection.sendCommand(command);
                     }
                 }
@@ -1626,7 +1618,7 @@ public final class DevRun {
                                 level.setBlock(at.offset(x, 0, z), lower, 2 | 16);
                                 level.setBlock(at.offset(x, 1, z), upper, 2 | 16);
                             } else if (pick < 9) {
-                                level.setBlock(at.offset(x, 0, z), Blocks.GRASS.defaultBlockState(), 2 | 16);
+                                level.setBlock(at.offset(x, 0, z), Blocks.SHORT_GRASS.defaultBlockState(), 2 | 16);
                             } else if (pick == 9) {
                                 level.setBlock(at.offset(x, 0, z), (x + z) % 2 == 0 ? Blocks.DANDELION.defaultBlockState() : Blocks.CORNFLOWER.defaultBlockState(), 2 | 16);
                             }
@@ -1872,7 +1864,7 @@ public final class DevRun {
             if (!LeftoverVertexProbe.installed() && Iris.getCurrentPack().isPresent()) {
                 try {
                     LeftoverVertexProbe.install(Boolean.getBoolean("shaderscompanion.devPoison"));
-                } catch (ReflectiveOperationException | RuntimeException e) {
+                } catch (RuntimeException e) {
                     ShadersCompanion.LOGGER.warn("Shaders Companion dev run: no leftover vertex probe ({})", e.toString());
                 }
             }
@@ -2310,7 +2302,7 @@ public final class DevRun {
 
     /** Distant Horizons loaded (-PdevDh): checked here, so DhProbe and its Distant Horizons classes load only then. */
     private static boolean dhLoaded() {
-        return net.minecraftforge.fml.ModList.get().isLoaded("distanthorizons");
+        return com.rinkynooble.shaderscompanion.platform.Platform.INSTANCE.isModLoaded("distanthorizons");
     }
 
     private static String farLabel(int[] spec) {
@@ -2861,7 +2853,7 @@ public final class DevRun {
         BlockPos container = mc.player.blockPosition().offset(0, 0, 5);
         var blockEntity = mc.level.getBlockEntity(container);
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, overlay: holding {}, at {} {} {}", mc.player.getMainHandItem(), container,
-                mc.level.getBlockState(container), blockEntity == null ? "no block entity" : blockEntity.saveWithoutMetadata());
+                mc.level.getBlockState(container), blockEntity == null ? "no block entity" : blockEntity.saveWithoutMetadata(mc.level.registryAccess()));
     }
 
     /** The city scene's timing rounds: what each changes from the defaults. */
@@ -2900,11 +2892,11 @@ public final class DevRun {
             }
             for (java.lang.reflect.Field field : Config.class.getFields()) {
                 try {
-                    if (field.get(null) instanceof net.minecraftforge.common.ForgeConfigSpec.ConfigValue<?> value
-                            && value.getPath().get(value.getPath().size() - 1).equals(name)) {
-                        if (value instanceof net.minecraftforge.common.ForgeConfigSpec.BooleanValue bool) {
+                    if (field.get(null) instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.ConfigValue<?> value
+                            && value.name().equals(name)) {
+                        if (value instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.BooleanValue bool) {
                             bool.set(Boolean.parseBoolean(text));
-                        } else if (value instanceof net.minecraftforge.common.ForgeConfigSpec.IntValue integer) {
+                        } else if (value instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.IntValue integer) {
                             integer.set(Integer.parseInt(text));
                         }
                         return;
@@ -3229,19 +3221,19 @@ public final class DevRun {
         if (phase == 30) {
             if (storeMapsLeft <= 0 || t >= 600) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store: leaving the world (join {})", ++storeJoins);
-                // As the pause menu's button does, outside the tick (clearLevel ticks the client while the server stops)
+                // As the pause menu's button does, outside the tick (disconnect ticks the client while the server stops)
                 phase = 31;
                 phaseTick = ticks;
                 mc.tell(() -> {
                     mc.level.disconnect();
-                    mc.clearLevel(new net.minecraft.client.gui.screens.GenericDirtMessageScreen(net.minecraft.network.chat.Component.literal("Saving")));
+                    mc.disconnect(new net.minecraft.client.gui.screens.GenericMessageScreen(net.minecraft.network.chat.Component.literal("Saving")));
                     mc.setScreen(new TitleScreen());
                 });
             }
         } else if (phase == 31) {
             if (t == 100) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store at the title screen: {}", FarStore.status());
-                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), WORLD);
+                mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
                 phase = 32;
                 phaseTick = ticks;
             }
@@ -3401,7 +3393,7 @@ public final class DevRun {
      * coverage mask would fill. {inside, not built, not built ahead (within 60 degrees of the view)}.
      */
     private static int[] unbuiltColumns(Minecraft mc) {
-        var renderer = me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer.instanceNullable();
+        var renderer = net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.instanceNullable();
         if (renderer == null || mc.level == null) {
             return new int[3];
         }
@@ -3427,7 +3419,7 @@ public final class DevRun {
                     continue;
                 }
                 inside++;
-                var chunk = mc.level.getChunkSource().getChunk(x, z, net.minecraft.world.level.chunk.ChunkStatus.FULL, false);
+                var chunk = mc.level.getChunkSource().getChunk(x, z, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
                 boolean built = false;
                 if (chunk != null) {
                     int top = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, 8, 8);

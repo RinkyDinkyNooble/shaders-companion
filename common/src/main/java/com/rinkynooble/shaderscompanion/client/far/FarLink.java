@@ -199,7 +199,7 @@ public final class FarLink implements FarNet.ClientSide {
         Object message;
         while ((message = outbox.poll()) != null) {
             if (messageEpoch(message) == epoch) {
-                FarNet.CHANNEL.sendToServer(message);
+                FarNet.sendToServer(message);
                 if (message instanceof FarNet.Stop stop) {
                     accepted = false;
                     stoppedAt = now;
@@ -215,7 +215,7 @@ public final class FarLink implements FarNet.ClientSide {
         if (bytes > 0 && (bytes >= 256 * 1024 || now - lastAck > 250_000_000L)) {
             ackBytes.addAndGet(-bytes);
             lastAck = now;
-            FarNet.CHANNEL.sendToServer(new FarNet.Ack(epoch, (int) Math.min(bytes, 1 << 30)));
+            FarNet.sendToServer(new FarNet.Ack(epoch, (int) Math.min(bytes, 1 << 30)));
         }
     }
 
@@ -258,7 +258,7 @@ public final class FarLink implements FarNet.ClientSide {
                 notice(mc, radius);
             }
         }
-        FarNet.CHANNEL.sendToServer(new FarNet.Reply(FarNet.PROTOCOL, h.epoch(), take, radius, kbps, WINDOW_KB));
+        FarNet.sendToServer(new FarNet.Reply(FarNet.PROTOCOL, h.epoch(), take, radius, kbps, WINDOW_KB));
     }
 
     /** The chat line the first time a server shares, with the command that turns it down. */

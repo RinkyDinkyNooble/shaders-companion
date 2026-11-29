@@ -2,6 +2,8 @@
 
 uniform sampler2D u_BlockAtlas;
 uniform int u_Translucent; // 1 while drawing the translucent pass (water, glass)
+uniform float u_AlphaCutoff; // the pass's: 0.1 for cut-out blocks (Iris's vertex format carries no material bits)
+uniform int u_HasNormal; // 0: the shader pack uses no normals, so Iris's vertices carry none: worked out here
 
 uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
 uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the LOD range
@@ -14,14 +16,11 @@ in vec3 v_Normal;
 in vec3 v_Position;
 flat in float v_BlockId;
 flat in float v_Emission;
-flat in uint v_Material;
 
 out vec4 outAlbedo;   // rgb = texture times tint, a = 1 on opaque surfaces, the texture's alpha on translucent ones, 0 where nothing was drawn
 out vec4 outData;     // 16-bit fields: normal, light, block id, emission (see API.md)
 out vec4 outDistance; // r = distance from the capture origin in blocks
 out vec4 outPreview;  // debug only: albedo with simple lighting
-
-const float ALPHA_CUTOFF[4] = float[4](0.0, 0.1, 0.5, 1.0);
 
 vec2 octEncode(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
@@ -37,14 +36,22 @@ void main() {
     if (dot(u_ClipPlane.xyz, v_Position) + u_ClipPlane.w < 0.0) {
         discard;
     }
-    float mipBias = (v_Material & 1u) != 0u ? 0.0 : -4.0;
-    vec4 texel = texture(u_BlockAtlas, v_TexCoord, mipBias);
-    if (texel.a < ALPHA_CUTOFF[(v_Material >> 1u) & 3u] || (u_Translucent != 0 && texel.a < 0.1)) {
+    vec4 texel = texture(u_BlockAtlas, v_TexCoord);
+    if (texel.a < u_AlphaCutoff || (u_Translucent != 0 && texel.a < 0.1)) {
         discard;
     }
 
     vec3 albedo = texel.rgb * v_Color.rgb;
-    vec3 normal = normalize(v_Normal);
+    vec3 normal;
+    if (u_HasNormal != 0) {
+        normal = normalize(v_Normal);
+    } else {
+        // The surface's own normal, turned toward the view's origin (the eye)
+        normal = normalize(cross(dFdx(v_Position), dFdy(v_Position)));
+        if (dot(normal, v_Position) > 0.0) {
+            normal = -normal;
+        }
+    }
     vec2 oct = octEncode(normal);
 
     outAlbedo = vec4(albedo, u_Translucent != 0 ? max(texel.a, 1.0 / 255.0) : 1.0);

@@ -1,58 +1,51 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import net.minecraft.client.Minecraft;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraftforge.client.event.ModelEvent;
-import net.minecraftforge.client.event.RegisterClientCommandsEvent;
-import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.ChunkDataEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.config.ModConfig;
-import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
+/**
+ * The client's start and the handlers each loader's client entry point calls from its events (NeoForge's event bus,
+ * Fabric API's callbacks); events Fabric has no callback for come from mixins shared by both (models baked:
+ * ModelManagerMixin; fog: FogRendererMixin; chunk saved: ChunkMapMixin).
+ */
 public final class ClientInit {
     private ClientInit() {
     }
 
-    public static void init(IEventBus modBus) {
-        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, Config.SPEC);
+    public static void init() {
+        Config.SPEC.load(Platform.INSTANCE.configDir().resolve(ShadersCompanion.MOD_ID + "-client.toml"));
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
-        modBus.addListener(ClientInit::onClientSetup);
-        modBus.addListener(ClientInit::onRegisterOverlays);
-        modBus.addListener(ClientInit::onModelsBaked);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onRegisterCommands);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onLevelUnload);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onChunkLoad);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onChunkUnload);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onClientTick);
-        MinecraftForge.EVENT_BUS.addListener(ClientInit::onChunkSave);
-        MinecraftForge.EVENT_BUS.addListener(com.rinkynooble.shaderscompanion.client.far.FarTerrain::onRenderFog);
+    }
+
+    /** Once the game has started (its texture manager exists), on the render thread. */
+    public static void clientSetup() {
+        CubeTextures.register();
     }
 
     /** The integrated server saves a chunk (its thread): the far store's auto import reads it later. */
-    private static void onChunkSave(ChunkDataEvent.Save event) {
-        if (event.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
-            FarStore.chunkSaved(level, event.getChunk());
-        }
+    public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
+        FarStore.chunkSaved(level, chunk);
     }
 
-    private static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) {
-            LightLeaks.tick(Minecraft.getInstance());
-            DoorLight.tick(Minecraft.getInstance());
-            com.rinkynooble.shaderscompanion.client.far.FarLink.tick(Minecraft.getInstance());
-        }
+    /** The end of each client tick. */
+    public static void clientTick() {
+        Minecraft mc = Minecraft.getInstance();
+        Config.SPEC.reloadIfChanged();
+        LightLeaks.tick(mc);
+        DoorLight.tick(mc);
+        com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
     }
 
-    private static void onLevelUnload(LevelEvent.Unload event) {
-        if (event.getLevel().isClientSide()) {
+    /** A level is unloaded (either side; only the client's counts). */
+    public static void levelUnloaded(LevelAccessor level) {
+        if (level.isClientSide()) {
             CubeView.forgetWorld();
             RainCover.forgetWorld();
             Lattice.forgetWorld();
@@ -60,37 +53,28 @@ public final class ClientInit {
         }
     }
 
-    private static void onChunkLoad(ChunkEvent.Load event) {
-        if (event.getLevel().isClientSide()) {
-            Lattice.markChunk(event.getChunk().getPos().x, event.getChunk().getPos().z);
-            FarStore.chunkLoaded((Level) event.getLevel(), event.getChunk().getPos().x, event.getChunk().getPos().z);
+    /** A chunk arrived in the client's level. */
+    public static void chunkLoaded(Level level, ChunkAccess chunk) {
+        if (level.isClientSide()) {
+            Lattice.markChunk(chunk.getPos().x, chunk.getPos().z);
+            FarStore.chunkLoaded(level, chunk.getPos().x, chunk.getPos().z);
         }
     }
 
-    private static void onChunkUnload(ChunkEvent.Unload event) {
-        if (event.getLevel().isClientSide()) {
-            Lattice.markChunk(event.getChunk().getPos().x, event.getChunk().getPos().z);
-            if (event.getChunk() instanceof LevelChunk chunk) {
-                FarStore.chunkUnloaded((Level) event.getLevel(), chunk);
+    /** A chunk left the client's level. */
+    public static void chunkUnloaded(Level level, ChunkAccess chunk) {
+        if (level.isClientSide()) {
+            Lattice.markChunk(chunk.getPos().x, chunk.getPos().z);
+            if (chunk instanceof LevelChunk levelChunk) {
+                FarStore.chunkUnloaded(level, levelChunk);
             }
         }
     }
 
-    private static void onModelsBaked(ModelEvent.BakingCompleted event) {
+    /** The block models were baked again (a resource reload). */
+    public static void modelsBaked() {
         Lattice.modelsChanged();
         MirrorPlaneSearch.modelsChanged();
         com.rinkynooble.shaderscompanion.client.far.StateColors.modelsChanged();
-    }
-
-    private static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(CubeTextures::register);
-    }
-
-    private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
-        event.registerAboveAll("cube_debug", DebugOverlay::render);
-    }
-
-    private static void onRegisterCommands(RegisterClientCommandsEvent event) {
-        DebugOverlay.registerCommands(event.getDispatcher());
     }
 }

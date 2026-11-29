@@ -1,15 +1,12 @@
 package com.rinkynooble.shaderscompanion.far.net;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import java.util.function.Supplier;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkDirection;
-import net.minecraftforge.network.NetworkEvent;
-import net.minecraftforge.network.NetworkRegistry;
-import net.minecraftforge.network.PacketDistributor;
-import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
  * The far terrain channel ({@code shaderscompanion:far}) between a server with the mod and its players' clients
@@ -21,7 +18,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  * and both sides' rate limits; {@link Stop} ends it for the level. New and changed chunks are offered as the server saves
  * them. Nothing is ever sent from one player to another, and the server never generates a chunk for this.
  * <p>
- * The channel accepts any version on either side, so a game with or without the mod (or with another version of it) can
+ * The channel is optional on both loaders, so a game with or without the mod (or with another version of it) can
  * always join; versions are agreed in the hello instead ({@link #PROTOCOL}), and a side that doesn't speak the other's
  * stays silent. Every count and length is checked before anything is allocated; a message that breaks a limit throws
  * while decoding, and the handlers never see it. Each message carries the hello's epoch: anything from an earlier level
@@ -39,8 +36,17 @@ public final class FarNet {
     /** The widest radius anyone may ask for or offer, in chunks (8,192 blocks). */
     public static final int MAX_RADIUS = 512;
 
-    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(ShadersCompanion.MOD_ID, "far"), () -> Integer.toString(PROTOCOL),
-            version -> true, version -> true);
+    /** The channel: one payload type both ways, its first byte saying which message it carries (as Forge's SimpleChannel did). */
+    public static final CustomPacketPayload.Type<Payload> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "far"));
+    public static final StreamCodec<FriendlyByteBuf, Payload> CODEC = StreamCodec.of(FarNet::write, FarNet::read);
+
+    /** One message on the channel ({@link Hello}, {@link Reply} ...). */
+    public record Payload(Object message) implements CustomPacketPayload {
+        @Override
+        public Type<Payload> type() {
+            return TYPE;
+        }
+    }
 
     /** The client's handlers (set by the client's init; null on a dedicated server). */
     public interface ClientSide {
@@ -69,37 +75,92 @@ public final class FarNet {
     private FarNet() {
     }
 
-    /** Registers the messages (once, at mod construction, on both sides). */
-    public static void register() {
-        int id = 0;
-        CHANNEL.messageBuilder(Hello.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Hello::write).decoder(Hello::read)
-                .consumerMainThread((m, c) -> toClient(c, () -> client.hello(m))).add();
-        CHANNEL.messageBuilder(Reply.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Reply::write).decoder(Reply::read)
-                .consumerMainThread((m, c) -> toServer(c, p -> server.reply(p, m))).add();
-        CHANNEL.messageBuilder(Offer.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Offer::write).decoder(Offer::read)
-                .consumerMainThread((m, c) -> toClient(c, () -> client.offer(m))).add();
-        CHANNEL.messageBuilder(Want.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Want::write).decoder(Want::read)
-                .consumerMainThread((m, c) -> toServer(c, p -> server.want(p, m))).add();
-        CHANNEL.messageBuilder(Column.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Column::write).decoder(Column::read)
-                .consumerNetworkThread((java.util.function.BiConsumer<Column, Supplier<NetworkEvent.Context>>) (m, c) -> toClient(c, () -> client.column(m))).add();
-        CHANNEL.messageBuilder(Ack.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Ack::write).decoder(Ack::read)
-                .consumerMainThread((m, c) -> toServer(c, p -> server.ack(p, m))).add();
-        CHANNEL.messageBuilder(Stop.class, id, NetworkDirection.PLAY_TO_SERVER).encoder(Stop::write).decoder(Stop::read)
-                .consumerMainThread((m, c) -> toServer(c, p -> server.stop(p, m))).add();
-    }
-
-    private static void toClient(Supplier<NetworkEvent.Context> context, Runnable handler) {
-        context.get().setPacketHandled(true);
-        if (client != null && context.get().getDirection() == NetworkDirection.PLAY_TO_CLIENT) {
-            run(handler);
+    private static void write(FriendlyByteBuf buf, Payload payload) {
+        switch (payload.message()) {
+            case Hello m -> {
+                buf.writeByte(0);
+                m.write(buf);
+            }
+            case Reply m -> {
+                buf.writeByte(1);
+                m.write(buf);
+            }
+            case Offer m -> {
+                buf.writeByte(2);
+                m.write(buf);
+            }
+            case Want m -> {
+                buf.writeByte(3);
+                m.write(buf);
+            }
+            case Column m -> {
+                buf.writeByte(4);
+                m.write(buf);
+            }
+            case Ack m -> {
+                buf.writeByte(5);
+                m.write(buf);
+            }
+            case Stop m -> {
+                buf.writeByte(6);
+                m.write(buf);
+            }
+            default -> throw new IllegalArgumentException("not a far terrain message: " + payload.message());
         }
     }
 
-    private static void toServer(Supplier<NetworkEvent.Context> context, java.util.function.Consumer<ServerPlayer> handler) {
-        context.get().setPacketHandled(true);
-        ServerPlayer player = context.get().getSender();
-        if (server != null && player != null && context.get().getDirection() == NetworkDirection.PLAY_TO_SERVER) {
-            run(() -> handler.accept(player));
+    private static Payload read(FriendlyByteBuf buf) {
+        int id = buf.readUnsignedByte();
+        return new Payload(switch (id) {
+            case 0 -> Hello.read(buf);
+            case 1 -> Reply.read(buf);
+            case 2 -> Offer.read(buf);
+            case 3 -> Want.read(buf);
+            case 4 -> Column.read(buf);
+            case 5 -> Ack.read(buf);
+            case 6 -> Stop.read(buf);
+            default -> throw new IllegalArgumentException("unknown far terrain message " + id);
+        });
+    }
+
+    /**
+     * Whether a message is handled on the network thread as it arrives (a column goes to the far store's worker
+     * directly); every other one on the main thread. A loader that runs every handler on the main thread may.
+     */
+    public static boolean onNetworkThread(Payload payload) {
+        return payload.message() instanceof Column;
+    }
+
+    /** A message arrived at the client (the thread {@link #onNetworkThread} says). */
+    public static void toClient(Payload payload) {
+        ClientSide handler = client;
+        if (handler == null) {
+            return;
+        }
+        switch (payload.message()) {
+            case Hello m -> run(() -> handler.hello(m));
+            case Offer m -> run(() -> handler.offer(m));
+            case Column m -> run(() -> handler.column(m));
+            default -> {
+                // A message for the server: ignored
+            }
+        }
+    }
+
+    /** A message arrived at the server from a player (the main thread). */
+    public static void toServer(ServerPlayer player, Payload payload) {
+        ServerSide handler = server;
+        if (handler == null || player == null) {
+            return;
+        }
+        switch (payload.message()) {
+            case Reply m -> run(() -> handler.reply(player, m));
+            case Want m -> run(() -> handler.want(player, m));
+            case Ack m -> run(() -> handler.ack(player, m));
+            case Stop m -> run(() -> handler.stop(player, m));
+            default -> {
+                // A message for the client: ignored
+            }
         }
     }
 
@@ -114,12 +175,17 @@ public final class FarNet {
 
     /** Sends a message to a player (any thread). */
     public static void send(ServerPlayer player, Object message) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
+        Platform.INSTANCE.sendToPlayer(player, new Payload(message));
+    }
+
+    /** Sends a message to the server (the client; any thread). */
+    public static void sendToServer(Object message) {
+        Platform.INSTANCE.sendToServer(new Payload(message));
     }
 
     /** Whether a player's game has the channel (else nothing is sent to it). */
     public static boolean present(ServerPlayer player) {
-        return CHANNEL.isRemotePresent(player.connection.connection);
+        return Platform.INSTANCE.hasChannel(player, TYPE);
     }
 
     // Bounded reads

@@ -424,8 +424,9 @@ public final class FarRenderer {
             ensureLayer(main.width, main.height);
             ensureCommands();
             boolean forPack = mode == FarTerrain.MODE_PACK || mode == FarTerrain.MODE_PACK_STILL;
-            // Oculus counts the frame at the head of LevelRenderer.renderLevel, after this hook (720720 is a multiple of 16)
-            frameCounter = (SystemTimeUniforms.COUNTER.getAsInt() + 1) % 720720;
+            // Iris 1.8 counts the frame at the head of GameRenderer.render, before this hook (Oculus 1.8.0 did it at the head
+            // of LevelRenderer.renderLevel, after it, so the 1.20.1 build added 1); 720720 is a multiple of 16
+            frameCounter = SystemTimeUniforms.COUNTER.getAsInt() % 720720;
             int index = frameCounter % 16;
             float jitterX = 0.0F;
             float jitterY = 0.0F;
@@ -953,7 +954,7 @@ public final class FarRenderer {
             GL20C.glUniform1i(u[2], alone ? 1 : 0);
             GL20C.glUniform1i(u[3], sceneDepth != 0 ? 1 : 0);
             // The sun moves in the x-y plane: up at noon, east (+x) at sunrise
-            float partial = mc.getFrameTime();
+            float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
             float sunAngle = mc.level == null ? 0.0f : mc.level.getSunAngle(partial);
             GL20C.glUniform3f(u[4], -Mth.sin(sunAngle), Mth.cos(sunAngle), 0.0f);
             float daylight = mc.level == null ? 1.0f : Mth.clamp((mc.level.getSkyDarken(partial) - 0.2f) / 0.8f, 0.0f, 1.0f);

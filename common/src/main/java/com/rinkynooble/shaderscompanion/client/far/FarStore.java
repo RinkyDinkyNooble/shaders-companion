@@ -217,7 +217,7 @@ public final class FarStore {
     public static void chunkSaved(ServerLevel level, net.minecraft.world.level.chunk.ChunkAccess chunk) {
         net.minecraft.resources.ResourceKey<Level> dimension = autoDimension;
         FarWorker w = worker;
-        if (dimension == null || w == null || level.dimension() != dimension || chunk.getStatus() != net.minecraft.world.level.chunk.ChunkStatus.FULL
+        if (dimension == null || w == null || level.dimension() != dimension || chunk.getPersistedStatus() != net.minecraft.world.level.chunk.status.ChunkStatus.FULL
                 || level.getServer() != Minecraft.getInstance().getSingleplayerServer()) {
             return;
         }

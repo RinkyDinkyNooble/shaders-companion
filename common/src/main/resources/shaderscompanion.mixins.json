@@ -5,21 +5,26 @@
   "plugin": "com.rinkynooble.shaderscompanion.mixin.MixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "refmap": "shaderscompanion.refmap.json",
+  "mixins": [
+    "ChunkMapMixin"
+  ],
   "client": [
     "AoFaceDataMixin",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
+    "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
+    "FogRendererMixin",
     "GameRendererMixin",
     "LatticeTextureMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
+    "ModelManagerMixin",
     "RenderBuffersMixin",
-    "ShadowCullingMixin",
-    "TaczArmMixin",
-    "TaczFirstPersonMixin"
+    "SpriteContentsAccessor",
+    "ShadowCullingMixin"
   ],
   "injectors": {
     "defaultRequire": 0

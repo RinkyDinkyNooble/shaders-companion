@@ -49,11 +49,13 @@ public final class EntityMaterials {
 
     /** Oculus is setting a pipeline's entity id map: returns it with the entity classes in when the merge ran. */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
-        if (!active || packIds == null) {
-            return packIds;
+        if (packIds == null) {
+            return null;
         }
-        // The live map: entity types inferred as they are first drawn reach the pipeline's map too
-        return Materials.withClasses(packIds, classes);
+        // The live map: entity types inferred as they are first drawn reach the pipeline's map too. Read at each lookup,
+        // as Iris 1.8 sets a pipeline's entity ids before it builds its block map (the block merge), Oculus 1.8.0 after
+        Object2IntFunction<NamespacedId> live = key -> active ? classes.getInt(key) : 0;
+        return Materials.withClasses(packIds, live);
     }
 
     /** The tables' and the user's classes (called from the block merge, before Oculus sets the entity id map). */

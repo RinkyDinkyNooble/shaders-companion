@@ -170,7 +170,8 @@ final class ShareSession {
         if (dx * dx + dz * dz > (long) radius * radius) {
             return false;
         }
-        return !ChunkMap.isChunkInRange(cx, cz, chunkX(), chunkZ(), Math.max(1, viewDistance - 2));
+        // 1.20.1's ChunkMap.isChunkInRange, which 1.21 has as this (with the chunks just past the view's edge counted in)
+        return !net.minecraft.server.level.ChunkTrackingView.isWithinDistance(chunkX(), chunkZ(), Math.max(1, viewDistance - 2), cx, cz, true);
     }
 
     /** A new or changed column of the player's level, saved now: offered before the plan's (at most {@link #MAX_PUSHES} wait). */

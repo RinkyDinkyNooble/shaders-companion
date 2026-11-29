@@ -775,7 +775,7 @@ public final class Lattice {
         }
         int emission;
         try {
-            emission = Mth.clamp(state.getLightEmission(level, blockPos), 0, 15);
+            emission = Mth.clamp(com.rinkynooble.shaderscompanion.platform.ClientPlatform.INSTANCE.lightEmission(state, level, blockPos), 0, 15);
         } catch (RuntimeException e) {
             emission = Mth.clamp(state.getLightEmission(), 0, 15);
         }

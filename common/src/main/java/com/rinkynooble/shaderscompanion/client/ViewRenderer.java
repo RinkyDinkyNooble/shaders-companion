@@ -7,20 +7,21 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
-import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexAttribute;
-import me.jellysquid.mods.sodium.client.gl.attribute.GlVertexFormat;
-import me.jellysquid.mods.sodium.client.model.quad.properties.ModelQuadFacing;
-import me.jellysquid.mods.sodium.client.render.chunk.LocalSectionIndex;
-import me.jellysquid.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
-import me.jellysquid.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
-import me.jellysquid.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
-import me.jellysquid.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
-import me.jellysquid.mods.sodium.client.render.chunk.vertex.format.ChunkMeshAttribute;
-import me.jellysquid.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
-import net.irisshaders.iris.compat.sodium.impl.vertex_format.IrisChunkMeshAttributes;
-import net.irisshaders.iris.compat.sodium.impl.vertex_format.terrain_xhfp.XHFPModelVertexType;
+import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexAttribute;
+import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexFormat;
+import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
+import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
+import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
+import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.impl.DefaultChunkMeshAttributes;
+import net.caffeinemc.mods.sodium.client.render.vertex.VertexFormatAttribute;
+import net.irisshaders.iris.vertices.sodium.terrain.IrisChunkMeshAttributes;
+import net.irisshaders.iris.vertices.sodium.terrain.XHFPModelVertexType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -38,7 +39,7 @@ import org.lwjgl.opengl.GL32C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Draws one view (a cube face or the mirror view) into the bound target as surface data (see API.md): Embeddium's built
+ * Draws one view (a cube face or the mirror view) into the bound target as surface data (see API.md): Sodium's built
  * chunk meshes and the collected entities with the mod's own programs, and the mod's far terrain ({@link FarViews}).
  * {@link CubeView} runs the frame and says what to draw; this class owns the programs, buffers and vertex arrays they
  * share.
@@ -48,8 +49,20 @@ final class ViewRenderer {
     static final float[] NO_CLIP = {0.0F, 0.0F, 0.0F, 1.0F};
     static final float[] NO_OFFSET = {0.0F, 0.0F, 0.0F};
 
-    private static final String[] ATTRIBUTE_NAMES = {"a_PosId", "a_Color", "a_TexCoord", "a_LightCoord", "a_Normal", "a_BlockId", "a_MidBlock"};
-    private static final int[] ATTRIBUTE_LOCATIONS = {1, 2, 3, 4, 10, 11, 14};
+    /**
+     * Sodium's chunk vertex attributes and Iris's additions (see cube_terrain.vsh), at the locations Sodium and Iris bind
+     * them to. Iris adds only the attributes the shader pack's programs use: the normal, block id and mid-block ones may
+     * be missing, and the program then takes a constant (and works the normal out per pixel).
+     */
+    private static final String[] ATTRIBUTE_NAMES = {"a_Position", "a_Color", "a_TexCoord", "a_LightAndData", "a_Normal", "a_BlockId", "a_MidBlock"};
+    private static final int[] ATTRIBUTE_LOCATIONS = {0, 1, 2, 3, 10, 11, 14};
+    private static final VertexFormatAttribute[] ATTRIBUTE_KEYS = {
+            DefaultChunkMeshAttributes.POSITION, DefaultChunkMeshAttributes.COLOR, DefaultChunkMeshAttributes.TEXTURE,
+            DefaultChunkMeshAttributes.LIGHT_MATERIAL_INDEX, IrisChunkMeshAttributes.NORMAL, IrisChunkMeshAttributes.BLOCK_ID, IrisChunkMeshAttributes.MID_BLOCK
+    };
+    /** The first attributes every format has; the rest are optional. */
+    private static final int REQUIRED_ATTRIBUTES = 4;
+    private static final int NORMAL_ATTRIBUTE = 4;
     private static final String[] ENTITY_ATTRIBUTES = {"a_Position", "a_Color", "a_TexCoord", "a_Light", "a_Normal", "a_Meta"};
     private static final int MAX_DRAWS = 256 * ModelQuadFacing.COUNT;
 
@@ -74,6 +87,8 @@ final class ViewRenderer {
     private static ViewProgram program;
     private static int uRegionOffset;
     private static int uTranslucent;
+    private static int uAlphaCutoff;
+    private static int uHasNormal;
     private static int vertexArray;
     private static int indexBuffer;
     private static int indexCapacityQuads;
@@ -88,15 +103,17 @@ final class ViewRenderer {
     private static IntBuffer drawBaseVertices;
     private static PointerBuffer drawOffsets;
 
-    /** The terrain vertex format last checked, its attributes (null when it can't be drawn) and why not. */
+    /** The terrain vertex format last checked, its attributes (null when it can't be drawn; an optional one may be null) and why not. */
     private static ChunkVertexType checkedVertexType;
     private static GlVertexAttribute[] vertexAttributes;
     private static String formatProblem;
+    /** The vertex format whose attributes the vertex array is set up for (enabled arrays, constants for missing ones). */
+    private static GlVertexAttribute[] appliedAttributes;
 
     private ViewRenderer() {
     }
 
-    /** Why Embeddium's terrain can't be drawn with this vertex format, or null when it can. */
+    /** Why Sodium's terrain can't be drawn with this vertex format, or null when it can. */
     static String checkVertexType(ChunkVertexType type) {
         if (type == checkedVertexType) {
             return formatProblem;
@@ -105,28 +122,31 @@ final class ViewRenderer {
         vertexAttributes = null;
         formatProblem = null;
         if (!(type instanceof XHFPModelVertexType)) {
-            formatProblem = "terrain isn't in Oculus's shader vertex format";
+            // Sodium's own compact format: the shader pack's programs use none of Iris's attributes (or no pack is on)
+            formatProblem = type == null ? "Sodium's chunk renderer has no vertex format" : "terrain isn't in Iris's shader vertex format";
             return formatProblem;
         }
-        GlVertexFormat<ChunkMeshAttribute> format = type.getVertexFormat();
-        ChunkMeshAttribute[] keys = {
-                ChunkMeshAttribute.POSITION_MATERIAL_MESH, ChunkMeshAttribute.COLOR_SHADE, ChunkMeshAttribute.BLOCK_TEXTURE,
-                ChunkMeshAttribute.LIGHT_TEXTURE, IrisChunkMeshAttributes.NORMAL, IrisChunkMeshAttributes.BLOCK_ID, IrisChunkMeshAttributes.MID_BLOCK
-        };
-        GlVertexAttribute[] attributes = new GlVertexAttribute[keys.length];
-        for (int i = 0; i < keys.length; i++) {
+        GlVertexFormat format = type.getVertexFormat();
+        GlVertexAttribute[] attributes = new GlVertexAttribute[ATTRIBUTE_KEYS.length];
+        List<String> missing = new java.util.ArrayList<>();
+        for (int i = 0; i < ATTRIBUTE_KEYS.length; i++) {
             try {
-                attributes[i] = keys[i] == null ? null : format.getAttribute(keys[i]);
+                attributes[i] = format.getAttribute(ATTRIBUTE_KEYS[i]);
             } catch (RuntimeException e) {
                 attributes[i] = null;
             }
             if (attributes[i] == null) {
-                formatProblem = "terrain vertex format lacks " + ATTRIBUTE_NAMES[i];
-                return formatProblem;
+                if (i < REQUIRED_ATTRIBUTES) {
+                    formatProblem = "terrain vertex format lacks " + ATTRIBUTE_NAMES[i];
+                    return formatProblem;
+                }
+                missing.add(ATTRIBUTE_NAMES[i]);
             }
         }
         vertexAttributes = attributes;
-        ShadersCompanion.LOGGER.info("Shaders Companion: terrain vertex format accepted (stride {} bytes)", format.getStride());
+        appliedAttributes = null;
+        ShadersCompanion.LOGGER.info("Shaders Companion: terrain vertex format accepted (stride {} bytes{})", format.getStride(),
+                missing.isEmpty() ? "" : "; the shader pack uses no " + String.join(", ", missing) + ": drawn without");
         return null;
     }
 
@@ -138,12 +158,11 @@ final class ViewRenderer {
         program = new ViewProgram("cube_terrain", ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
         uRegionOffset = program.uniform("u_RegionOffset");
         uTranslucent = program.uniform("u_Translucent");
+        uAlphaCutoff = program.uniform("u_AlphaCutoff");
+        uHasNormal = program.uniform("u_HasNormal");
         vertexArray = GL30C.glGenVertexArrays();
         indexBuffer = GL15C.glGenBuffers();
         GlStateManager._glBindVertexArray(vertexArray);
-        for (int location : ATTRIBUTE_LOCATIONS) {
-            GL20C.glEnableVertexAttribArray(location);
-        }
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
 
         entityProgram = new ViewProgram("cube_entity", ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
@@ -407,7 +426,11 @@ final class ViewRenderer {
 
     /**
      * Draws the chunk meshes a view can see ({@code seen}, boxes relative to the camera), positioned relative to the
-     * view's origin: the camera for the cube, the mirrored camera for the mirror view.
+     * view's origin: the camera for the cube, the mirrored camera for the mirror view. As Sodium's own renderer draws
+     * them: per section, its base vertex and its quad facings' vertex counts (in the order of its facing list), one draw
+     * per facing that can face the view's origin; the translucent pass with sorting on reads the region's own index
+     * buffer (sorted sections their own indices, the rest the region's quad pattern), every other pass this class's quad
+     * pattern.
      */
     private static void drawTerrain(BoxTest seen, Vec3 camera, Vec3 origin, RenderRegionManager regions, boolean translucent) {
         use(program);
@@ -416,20 +439,22 @@ final class ViewRenderer {
         Gl.bindTexture(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId());
         GlStateManager._glBindVertexArray(vertexArray);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
+        applyAttributes();
+        GL20C.glUniform1i(uHasNormal, vertexAttributes[NORMAL_ATTRIBUTE] != null ? 1 : 0);
 
         int originBlockX = (int) Math.floor(origin.x);
         int originBlockY = (int) Math.floor(origin.y);
         int originBlockZ = (int) Math.floor(origin.z);
-        // Embeddium sorts translucent geometry by default: then each section's quads sit in the UNASSIGNED facing
-        // with their own indices in the region's index buffer, and the other passes share a quad index pattern.
         TerrainRenderPass[] passes = translucent
                 ? new TerrainRenderPass[]{DefaultTerrainRenderPasses.TRANSLUCENT}
                 : new TerrainRenderPass[]{DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT};
         int boundBuffer = -1;
         int boundElements = indexBuffer;
         for (TerrainRenderPass pass : passes) {
-            boolean sorted = pass.isSorted();
+            boolean regionIndices = pass.isTranslucent() && indexedTranslucent;
             GL20C.glUniform1i(uTranslucent, pass == DefaultTerrainRenderPasses.TRANSLUCENT ? 1 : 0);
+            // Iris's vertex format has no material bits: the pass says what is cut out (Sodium cuts every cutout block at 0.1)
+            GL20C.glUniform1f(uAlphaCutoff, pass.supportsFragmentDiscard() ? 0.1F : 0.0F);
             for (RenderRegion region : regions.getLoadedRegions()) {
                 SectionRenderDataStorage storage = region.getStorage(pass);
                 RenderRegion.DeviceResources resources = region.getResources();
@@ -460,44 +485,72 @@ final class ViewRenderer {
                     if (!seen.visible(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0)) {
                         continue;
                     }
-                    if (!sorted) {
+                    if (!pass.isTranslucent()) {
                         slices &= visibleFacings(originBlockX, originBlockY, originBlockZ, chunkX, chunkY, chunkZ);
                         if (slices == 0) {
                             continue;
                         }
                     }
+                    if (draws + ModelQuadFacing.COUNT > MAX_DRAWS) {
+                        break;
+                    }
                     sectionsDrawn++;
-                    for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
-                        if ((slices >> facing & 1) == 0) {
-                            continue;
+                    long baseVertex = SectionRenderDataUnsafe.getBaseVertex(mesh);
+                    if (regionIndices && SectionRenderDataUnsafe.isLocalIndex(mesh)) {
+                        // A sorted section: its own indices, one run per facing in facing order
+                        long element = SectionRenderDataUnsafe.getBaseElement(mesh);
+                        for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+                            long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, facing);
+                            int elements = (int) ((vertices >> 2) * 6L);
+                            if (elements > 0 && (slices >> facing & 1) != 0) {
+                                drawCounts.put(draws, elements);
+                                drawBaseVertices.put(draws, (int) baseVertex);
+                                drawOffsets.put(draws, element << 2);
+                                draws++;
+                                maxElements = Math.max(maxElements, elements);
+                                quadsDrawn += elements / 6;
+                            }
+                            baseVertex += vertices;
+                            element += elements;
                         }
-                        int elements = SectionRenderDataUnsafe.getElementCount(mesh, facing);
-                        if (elements == 0) {
-                            continue;
+                    } else {
+                        // Quads in the order of the section's facing list, all indexed by the same quad pattern
+                        long patternOffset = regionIndices ? SectionRenderDataUnsafe.getBaseElement(mesh) << 2 : 0L;
+                        long facingList = SectionRenderDataUnsafe.getFacingList(mesh);
+                        for (int slot = 0; slot < ModelQuadFacing.COUNT; slot++) {
+                            long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, slot);
+                            if (vertices == 0L) {
+                                continue;
+                            }
+                            int facing = (int) (facingList >>> slot * 8 & 0xFFL);
+                            int elements = (int) ((vertices >> 2) * 6L);
+                            if ((slices >> facing & 1) != 0) {
+                                drawCounts.put(draws, elements);
+                                drawBaseVertices.put(draws, (int) baseVertex);
+                                drawOffsets.put(draws, patternOffset);
+                                draws++;
+                                maxElements = Math.max(maxElements, elements);
+                                quadsDrawn += elements / 6;
+                            }
+                            baseVertex += vertices;
                         }
-                        drawCounts.put(draws, elements);
-                        drawBaseVertices.put(draws, SectionRenderDataUnsafe.getVertexOffset(mesh, facing));
-                        drawOffsets.put(draws, sorted ? Integer.toUnsignedLong(SectionRenderDataUnsafe.getIndexOffset(mesh, facing)) : 0L);
-                        draws++;
-                        maxElements = Math.max(maxElements, elements);
-                        quadsDrawn += elements / 6;
                     }
                 }
                 if (draws == 0) {
                     continue;
                 }
 
-                int vertexBuffer = resources.getVertexBuffer().handle();
+                int vertexBuffer = resources.getGeometryBuffer().handle();
                 if (vertexBuffer != boundBuffer) {
                     bindVertexBuffer(vertexBuffer);
                     boundBuffer = vertexBuffer;
                 }
-                int elementBuffer = sorted ? resources.getIndexBuffer().handle() : indexBuffer;
+                int elementBuffer = regionIndices ? resources.getIndexBuffer().handle() : indexBuffer;
                 if (elementBuffer != boundElements) {
                     GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, elementBuffer);
                     boundElements = elementBuffer;
                 }
-                if (!sorted) {
+                if (!regionIndices) {
                     ensureIndexCapacity(maxElements / 6);
                 }
                 GL20C.glUniform3f(uRegionOffset, (float) (region.getOriginX() - origin.x), (float) (region.getOriginY() - origin.y),
@@ -517,10 +570,43 @@ final class ViewRenderer {
         }
     }
 
+    /** Whether the translucent pass reads each region's own index buffer this frame (Sodium's translucency sorting on). */
+    private static boolean indexedTranslucent = true;
+
+    static void setIndexedTranslucent(boolean indexed) {
+        indexedTranslucent = indexed;
+    }
+
+    /**
+     * Sets the bound terrain vertex array up for the current vertex format: the attributes it has read from the
+     * vertex buffer, the optional ones it lacks a constant (block id 0 is "not listed", mid-block 0 is no light).
+     */
+    private static void applyAttributes() {
+        if (appliedAttributes == vertexAttributes) {
+            return;
+        }
+        appliedAttributes = vertexAttributes;
+        for (int i = 0; i < ATTRIBUTE_LOCATIONS.length; i++) {
+            if (vertexAttributes[i] != null) {
+                GL20C.glEnableVertexAttribArray(ATTRIBUTE_LOCATIONS[i]);
+            } else {
+                GL20C.glDisableVertexAttribArray(ATTRIBUTE_LOCATIONS[i]);
+                if (i == ATTRIBUTE_LOCATIONS.length - 1) {
+                    GL20C.glVertexAttrib4f(ATTRIBUTE_LOCATIONS[i], 0.0F, 0.0F, 0.0F, 0.0F);
+                } else {
+                    GL30C.glVertexAttribI4ui(ATTRIBUTE_LOCATIONS[i], 0, 0, 0, 0);
+                }
+            }
+        }
+    }
+
     private static void bindVertexBuffer(int handle) {
         GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, handle);
         for (int i = 0; i < ATTRIBUTE_LOCATIONS.length; i++) {
             GlVertexAttribute attribute = vertexAttributes[i];
+            if (attribute == null) {
+                continue;
+            }
             if (attribute.isIntType()) {
                 GL30C.glVertexAttribIPointer(ATTRIBUTE_LOCATIONS[i], attribute.getCount(), attribute.getFormat(), attribute.getStride(), attribute.getPointer());
             } else {
@@ -549,7 +635,7 @@ final class ViewRenderer {
         indexCapacityQuads = capacity;
     }
 
-    /** The quad facings of a section that can face the view's origin (the same rule Embeddium uses for the main view). */
+    /** The quad facings of a section that can face the view's origin (the same rule Sodium uses for the main view). */
     private static int visibleFacings(int originX, int originY, int originZ, int chunkX, int chunkY, int chunkZ) {
         int minX = chunkX << 4;
         int minY = chunkY << 4;

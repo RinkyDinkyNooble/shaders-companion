@@ -19,8 +19,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.client.ChunkRenderTypeSet;
-import net.minecraftforge.client.model.data.ModelData;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
@@ -167,14 +166,8 @@ final class LatticeDetail {
      */
     private static float[][] modelQuads(BlockState state, ClientLevel level, BlockPos pos) {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
-        ModelData data;
-        try {
-            data = model.getModelData(level, pos, state, ModelData.EMPTY);
-        } catch (RuntimeException e) {
-            data = ModelData.EMPTY;
-        }
         random.setSeed(42L);
-        ChunkRenderTypeSet types = model.getRenderTypes(state, random, data);
+        List<RenderType> types = ClientPlatform.INSTANCE.blockRenderTypes(model, state, random, level, pos);
         List<float[]> out = new ArrayList<>();
         boolean any = false;
         for (RenderType type : types) {
@@ -184,7 +177,7 @@ final class LatticeDetail {
             }
             for (Direction side : SIDES) {
                 random.setSeed(42L);
-                for (BakedQuad quad : model.getQuads(state, side, random, data, type)) {
+                for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, side, random, level, pos, type)) {
                     int[] vertices = quad.getVertices();
                     int stride = vertices.length / 4;
                     float[] corners = new float[12];

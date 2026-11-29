@@ -1,33 +1,42 @@
 package com.rinkynooble.shaderscompanion;
 
 import com.mojang.logging.LogUtils;
-import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import com.rinkynooble.shaderscompanion.server.FarShare;
 import com.rinkynooble.shaderscompanion.server.ShareConfig;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.config.ModConfig;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import org.slf4j.Logger;
 
-@Mod(ShadersCompanion.MOD_ID)
+/**
+ * The mod's start on both sides, called by each loader's entry point (NeoForge's mod class, Fabric's initializer). Both
+ * sides: the server's far terrain sharing (a dedicated server, or a singleplayer world opened to LAN; its settings in
+ * config/shaderscompanion-common.toml); the loader registers the far terrain channel. The client: everything else
+ * ({@code client.ClientInit}), behind the side check, so a dedicated server never loads a client class.
+ */
 public final class ShadersCompanion {
     public static final String MOD_ID = "shaderscompanion";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    /**
-     * Both sides: the far terrain channel and the server's sharing (a dedicated server, or a singleplayer world opened
-     * to LAN; its settings in config/shaderscompanion-common.toml). The client: everything else, behind the dist check,
-     * so a dedicated server never loads a client class.
-     */
-    public ShadersCompanion() {
-        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, ShareConfig.SPEC);
-        FarNet.register();
+    private ShadersCompanion() {
+    }
+
+    public static void init() {
+        ShareConfig.SPEC.load(Platform.INSTANCE.configDir().resolve(MOD_ID + "-common.toml"));
         FarShare.init();
-        if (FMLEnvironment.dist == Dist.CLIENT) {
-            com.rinkynooble.shaderscompanion.client.ClientInit.init(FMLJavaModLoadingContext.get().getModEventBus());
+        if (Platform.INSTANCE.isClient()) {
+            com.rinkynooble.shaderscompanion.client.ClientInit.init();
+        }
+    }
+
+    /**
+     * A server (dedicated or integrated) saved a chunk, on its thread (ChunkMapMixin): the far terrain sharing offers it,
+     * and an integrated server's own client's far store reads it later (its auto import).
+     */
+    public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
+        FarShare.chunkSaved(level, chunk);
+        if (Platform.INSTANCE.isClient()) {
+            com.rinkynooble.shaderscompanion.client.ClientInit.chunkSaved(level, chunk);
         }
     }
 }
