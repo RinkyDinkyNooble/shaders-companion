@@ -669,7 +669,7 @@ public final class DevRun {
             if (pool) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false",
+                        "time set noon", "weather clear", "gamerule advance_time false",
                         "tp @s ~ ~30 ~ 0 " + PITCH,
                         "fill ~-14 ~-5 ~-14 ~14 ~-4 ~14 minecraft:stone",
                         "fill ~-13 ~-4 ~-13 ~13 ~-4 ~13 minecraft:water",
@@ -685,8 +685,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = true;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false"}) {
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -739,8 +739,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ 0 " + PITCH,
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ 0 " + PITCH,
                         "fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 minecraft:white_concrete", "fill ~-6 ~ ~-6 ~6 ~5 ~6 minecraft:air",
                         "fill ~-5 ~ ~3 ~5 ~4 ~3 minecraft:smooth_sandstone",
                         "fill ~-5 ~ ~-2 ~-5 ~4 ~3 minecraft:smooth_sandstone", "fill ~5 ~ ~-2 ~5 ~4 ~3 minecraft:smooth_sandstone",
@@ -765,8 +765,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + PITCH,
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + PITCH,
                         "fill ~-14 ~-1 ~-6 ~14 ~-1 ~6 minecraft:white_concrete", "fill ~-14 ~ ~-6 ~14 ~5 ~6 minecraft:air",
                         "fill ~-14 ~ ~2 ~14 ~4 ~2 minecraft:white_concrete",
                         "setblock ~1 ~ ~1 minecraft:quartz_block", "setblock ~-1 ~ ~1 minecraft:smooth_quartz_slab",
@@ -800,7 +800,7 @@ public final class DevRun {
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000),
                         Boolean.getBoolean("shaderscompanion.devRain") ? "weather rain" : "weather clear",
                         // Round B: -PdevCycle lets the time run (the far shadow map's redraws as the sun moves)
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doWeatherCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule advance_weather false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -848,7 +848,7 @@ public final class DevRun {
                         dhLoaded() ? farDhRange() : 0);
             } else if (ocean) {
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false"}) {
+                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -916,8 +916,8 @@ public final class DevRun {
                 // A smooth stone floor on the nearest deep ocean (it rains there, with -PdevRain), its left half under a
                 // glass roof (plain glass near, light grey stained glass far), its right half open
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "gamerule advance_time false",
+                        "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -962,8 +962,10 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the raincover scene");
             } else if (mobs) {
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "difficulty easy", "tp @s ~ ~20 ~ 0 10",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "difficulty easy",
+                        // -PdevMirrorYaw=N: the mobs and mirror scenes turned N degrees (the held item at an angle in the glass)
+                        "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devMirrorYaw", 0) + " 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "summon minecraft:husk ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
                         "summon minecraft:villager ~ ~ ~-4 {NoAI:1b,PersistenceRequired:1b}",
@@ -1009,7 +1011,7 @@ public final class DevRun {
                 // -PdevMetal: metal, gem and quartz in place of the bricks, logs, wool, leaves and cobblestone, and a chest
                 boolean metal = Boolean.getBoolean("shaderscompanion.devMetal");
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -35 12",
                         "fill ~-10 ~-1 ~-10 ~12 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~12 ~8 ~10 minecraft:air",
                         "fill ~-6 ~ ~6 ~3 ~4 ~6 minecraft:black_stained_glass",
@@ -1033,7 +1035,7 @@ public final class DevRun {
                 // on a stone floor, each row a step higher than the one in front, seen from just behind the first
                 String customRow = System.getProperty("shaderscompanion.devRow", "");
                 java.util.List<String> commands = new java.util.ArrayList<>(java.util.List.of(
-                        "time set 1000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 1000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         customRow.isEmpty() ? "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", -60) + " " + Integer.getInteger("shaderscompanion.devPitch", 25)
                                 : "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 25),
                         "fill ~-4 ~-1 ~-4 ~16 ~-1 ~20 minecraft:" + (customRow.isEmpty() ? "smooth_stone" : "stone"),
@@ -1066,7 +1068,7 @@ public final class DevRun {
                 // windows, chests, furnaces and signs inside, villagers on the street, and a black glass wall on the
                 // street's east side, for the mod's costs where a lot is drawn
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1132,7 +1134,7 @@ public final class DevRun {
                 // (+Z, 50 by default), and white towers with glowstone windows behind the camera for it to reflect
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1199,7 +1201,7 @@ public final class DevRun {
             } else if (street) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 4000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1297,7 +1299,7 @@ public final class DevRun {
                 // glass ahead, a white shelf of quartz with dark openings beside the camera and a red "painting" behind the box
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-8 ~-1 ~-6 ~8 ~6 ~12 minecraft:white_concrete", "fill ~-7 ~ ~-5 ~7 ~5 ~11 minecraft:air",
                         "fill ~-7 ~-1 ~-5 ~7 ~-1 ~11 minecraft:dark_oak_planks",
@@ -1317,7 +1319,7 @@ public final class DevRun {
                 // buildings around, not the sky (the cube sees only the enclosure's glass around the camera)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 5),
                         "fill ~-12 ~-1 ~-12 ~12 ~-1 ~30 minecraft:smooth_stone", "fill ~-12 ~ ~-12 ~12 ~14 ~30 minecraft:air",
                         "fill ~-2 ~ ~-1 ~-2 ~2 ~3 minecraft:light_gray_stained_glass", "fill ~2 ~ ~-1 ~2 ~2 ~3 minecraft:light_gray_stained_glass",
@@ -1334,7 +1336,7 @@ public final class DevRun {
                 // left and sea lantern strips in the ceiling. Looking along the hall and up at the ceiling
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", -20),
                         "fill ~-14 ~-2 ~-6 ~14 ~10 ~32 minecraft:air",
                         "fill ~-13 ~-1 ~-5 ~13 ~9 ~31 minecraft:iron_block", "fill ~-12 ~ ~-4 ~12 ~8 ~30 minecraft:air",
@@ -1357,7 +1359,7 @@ public final class DevRun {
                 // red wool furniture behind the camera
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s " + (Math.floor(mc.player.getX()) + 0.5) + " " + (Math.floor(mc.player.getY()) + 20) + " " + (Math.floor(mc.player.getZ()) + 0.5) + " "
                                 + Integer.getInteger("shaderscompanion.devYaw", 25) + " " + Integer.getInteger("shaderscompanion.devPitch", 10),
                         "fill ~-6 ~-2 ~-6 ~6 ~6 ~10 minecraft:air",
@@ -1376,7 +1378,7 @@ public final class DevRun {
                 // must not glow (the user's lamp beside a glass slab, 2026-11-21)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 20),
                         "fill ~-7 ~-2 ~-3 ~7 ~7 ~10 minecraft:air",
                         "fill ~-6 ~-1 ~-2 ~6 ~5 ~8 minecraft:white_wool", "fill ~-5 ~ ~-1 ~5 ~4 ~7 minecraft:air",
@@ -1409,7 +1411,7 @@ public final class DevRun {
                 String ceiling = blockz ? "betterblockz:vect_blockz_4" : "minecraft:black_concrete";
                 String lamp = System.getProperty("shaderscompanion.devCorridorLamp", blockz ? "betterblockz:cyberlight_blockz_0" : "minecraft:sea_lantern");
                 java.util.List<String> commands = new java.util.ArrayList<>(java.util.List.of(
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s " + (Math.floor(mc.player.getX()) + 0.5) + " " + (Math.floor(mc.player.getY()) + 20) + " " + (Math.floor(mc.player.getZ()) + 0.5) + " "
                                 + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 10),
                         "fill ~-7 ~-2 ~-6 ~7 ~6 ~40 minecraft:air",
@@ -1445,7 +1447,7 @@ public final class DevRun {
                 // along the stairs with the daylight outside (-PdevToggle=config.lightLeakFix)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-7 ~-2 ~-6 ~7 ~7 ~10 minecraft:air",
                         "fill ~-5 ~-1 ~-4 ~5 ~5 ~6 minecraft:smooth_sandstone", "fill ~-4 ~ ~-3 ~4 ~4 ~5 minecraft:air",
@@ -1466,7 +1468,7 @@ public final class DevRun {
                 // -PdevDoorwallSolid: the wall block where the doors and the trapdoor would be (what the fix should match)
                 boolean solid = Boolean.getBoolean("shaderscompanion.devDoorwallSolid");
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-7 ~-2 ~-6 ~7 ~7 ~10 minecraft:air",
                         "fill ~-5 ~-1 ~-4 ~5 ~5 ~6 " + walls, "fill ~-4 ~ ~-3 ~4 ~4 ~5 minecraft:air",
@@ -1489,7 +1491,7 @@ public final class DevRun {
                 // glass reflects the room, never the sky
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 20) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-8 ~-1 ~-6 ~8 ~6 ~12 minecraft:white_concrete", "fill ~-7 ~ ~-5 ~7 ~5 ~11 minecraft:air",
                         "fill ~-7 ~-1 ~-5 ~7 ~-1 ~11 minecraft:dark_oak_planks", "fill ~-7 ~6 ~-5 ~-4 ~6 ~-3 minecraft:air",
@@ -1503,7 +1505,7 @@ public final class DevRun {
                 // A water pool below and a black glass wall 3 blocks to the west (yaw 90); the view starts level, looking south (yaw 0)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -90 0",
                         "fill ~-12 ~-2 ~-12 ~12 ~-2 ~12 minecraft:stone", "fill ~-11 ~-1 ~-11 ~11 ~-1 ~11 minecraft:water",
                         "fill ~-12 ~ ~-12 ~12 ~10 ~12 minecraft:air",
@@ -1516,7 +1518,7 @@ public final class DevRun {
                 // green placement box, beside a white wall and a grass lawn
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 12),
                         "fill ~-14 ~-1 ~-6 ~14 ~-1 ~20 minecraft:grass_block", "fill ~-14 ~ ~-6 ~14 ~10 ~20 minecraft:air",
                         "fill ~-14 ~ ~16 ~14 ~6 ~16 minecraft:white_concrete",
@@ -1530,8 +1532,8 @@ public final class DevRun {
                 // half) and a stone pillar standing in it: the pool shows only in the glass, for water in reflections
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 8),
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 8),
                         "fill ~-12 ~-8 ~-20 ~12 ~-1 ~6 minecraft:stone", "fill ~-12 ~ ~-20 ~12 ~8 ~8 minecraft:air",
                         "fill ~-10 ~-3 ~-18 ~10 ~-3 ~-2 minecraft:orange_wool", "fill ~-10 ~-3 ~-8 ~10 ~-3 ~-6 minecraft:lime_wool",
                         "fill ~-10 ~-7 ~-18 ~10 ~-7 ~-11 minecraft:magenta_wool", "fill ~-10 ~-6 ~-18 ~10 ~-4 ~-11 minecraft:water",
@@ -1544,7 +1546,7 @@ public final class DevRun {
                 // Water 7 deep over coloured wool, half of it seen through a light grey stained glass wall
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 35),
                         "fill ~-12 ~-10 ~-2 ~12 ~-2 ~20 minecraft:stone", "fill ~-11 ~-9 ~-1 ~11 ~-9 ~19 minecraft:orange_wool",
                         "fill ~-11 ~-9 ~5 ~11 ~-9 ~7 minecraft:magenta_wool", "fill ~-11 ~-9 ~11 ~11 ~-9 ~13 minecraft:lime_wool",
@@ -1555,7 +1557,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the aquarium scene");
             } else if (boat && Boolean.getBoolean("shaderscompanion.devRain")) {
                 // In the rain: on the nearest deep ocean (it doesn't rain where the world starts), the boat summoned later
-                for (String command : new String[]{"time set 9000", "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set 9000", "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1571,7 +1573,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the boat scene on the ocean");
             } else if (boat) {
                 for (String command : new String[]{
-                        "time set 9000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 9000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 25),
                         "fill ~-14 ~-5 ~-6 ~14 ~-4 ~24 minecraft:stone", "fill ~-13 ~-3 ~-5 ~13 ~-3 ~23 minecraft:water",
                         "fill ~-14 ~-3 ~-6 ~14 ~-3 ~-6 minecraft:stone", "fill ~-14 ~-3 ~24 ~14 ~-3 ~24 minecraft:stone",
@@ -1584,7 +1586,7 @@ public final class DevRun {
                 // A lawn of grass with patches of tall grass, large ferns and flowers around the camera
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1655,7 +1657,7 @@ public final class DevRun {
                 int lift = Integer.getInteger("shaderscompanion.devLift", 30);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 9000), "weather clear",
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doMobSpawning false",
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule spawn_mobs false",
                         "tp @s ~ ~" + lift + " ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 6)}) {
                     mc.player.connection.sendCommand(command);
                 }
@@ -1679,13 +1681,13 @@ public final class DevRun {
             } else if (move) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -35 8",
                         "fill ~-14 ~-1 ~-16 ~16 ~-1 ~10 minecraft:smooth_stone", "fill ~-14 ~ ~-16 ~16 ~8 ~10 minecraft:air",
                         "fill ~-10 ~ ~6 ~6 ~4 ~6 minecraft:black_stained_glass",
                         "fill ~-10 ~-1 ~2 ~12 ~-1 ~4 minecraft:grass_block",
-                        "setblock ~1 ~ ~3 minecraft:grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:grass",
-                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:grass",
+                        "setblock ~1 ~ ~3 minecraft:short_grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:short_grass",
+                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:short_grass",
                         "fill ~9 ~ ~-2 ~9 ~4 ~-2 minecraft:bricks", "fill ~-4 ~ ~-6 ~-4 ~3 ~-6 minecraft:oak_log",
                         "fill ~4 ~ ~-9 ~4 ~4 ~-9 minecraft:red_wool",
                         "summon minecraft:husk ~2 ~ ~-4 {NoAI:1b,PersistenceRequired:1b}"}) {
@@ -1695,7 +1697,7 @@ public final class DevRun {
             } else if (bright) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 18000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 18000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 25",
                         "fill ~-20 ~-1 ~-20 ~20 ~-1 ~20 minecraft:white_concrete", "fill ~-20 ~ ~-20 ~20 ~9 ~20 minecraft:air",
                         "fill ~-20 ~-1 ~6 ~-1 ~-1 ~20 minecraft:grass_block", "fill ~1 ~-1 ~6 ~20 ~-1 ~20 minecraft:stone_bricks",
@@ -1709,7 +1711,7 @@ public final class DevRun {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear",
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doMobSpawning false",
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule spawn_mobs false",
                         "fill ~-24 ~-1 ~-4 ~24 ~-1 ~40 minecraft:lime_concrete", "fill ~-24 ~ ~-4 ~24 ~14 ~40 minecraft:air",
                         "fill ~-24 ~-1 ~10 ~24 ~-1 ~11 minecraft:white_concrete", "fill ~-1 ~-1 ~-4 ~1 ~-1 ~40 minecraft:white_concrete",
                         "fill ~-20 ~-1 ~2 ~-20 ~-1 ~38 minecraft:sea_lantern", "fill ~20 ~-1 ~2 ~20 ~-1 ~38 minecraft:sea_lantern",
@@ -1724,7 +1726,7 @@ public final class DevRun {
             } else if (shadows) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 8",
                         "fill ~-20 ~-1 ~-44 ~20 ~-1 ~10 minecraft:smooth_stone", "fill ~-20 ~ ~-44 ~20 ~9 ~10 minecraft:air",
                         "fill ~-7 ~ ~4 ~7 ~4 ~4 minecraft:black_stained_glass",
@@ -1741,15 +1743,15 @@ public final class DevRun {
             } else if (corner || grass) {
                 mc.options.hideGui = true;
                 String[] commands = corner ? new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -60 0",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "fill ~3 ~ ~3 ~6 ~5 ~6 minecraft:black_stained_glass"}
                         : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:grass_block", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
-                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:grass",
+                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:short_grass",
                         "fill ~-7 ~ ~3 ~7 ~4 ~3 minecraft:black_stained_glass"};
                 for (String command : commands) {
                     mc.player.connection.sendCommand(command);
@@ -1806,13 +1808,23 @@ public final class DevRun {
             // writes it to its config file: put the file back afterwards): the mod's check (FarCoexistence, by reflection) must
             // see it and draw the screen's far terrain again
             boolean dhOff = FAR_DRAW && dhLoaded();
+            // Ports, checked later: -PdevFarDhOffTicks (600, 30 s) of it, the frames with far terrain GL calls counted from 5 s
+            // in (the mod meshes and uploads first) and a shot at the end
+            int offTicks = Integer.getInteger("shaderscompanion.devFarDhOffTicks", 600);
             if (dhOff && ticks - phaseTick == 1) {
                 DhProbe.setRendering(false);
-            } else if (dhOff && ticks - phaseTick == 200) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons' rendering turned off: Far terrain: {}", FarTerrain.terrainStatus());
+            } else if (dhOff && ticks - phaseTick == 100) {
+                dhGlFramesFrom = FarRenderer.glFramesForChecks();
+            } else if (dhOff && ticks - phaseTick == offTicks) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons' rendering turned off: frames whose hook made far terrain GL calls "
+                                + "since 5 s in: {} (of {} s); Far terrain: {} | Far store: {}", FarRenderer.glFramesForChecks() - dhGlFramesFrom, (offTicks - 100) / 20,
+                        FarTerrain.terrainStatus(), FarStore.status());
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in the views with Distant Horizons' rendering off: {}", viewsLine());
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dhoff.png",
+                        mc.getMainRenderTarget(), 1, message -> { });
                 DhProbe.clearRendering();
             }
-            if (ticks - phaseTick >= (dhOff ? 240 : 40)) {
+            if (ticks - phaseTick >= (dhOff ? offTicks + 40 : 40)) {
                 finish(mc);
             }
         } else if (phase == 1 && far && !farSettled(mc)) {
@@ -4109,6 +4121,14 @@ public final class DevRun {
     private static final boolean FAR_VIEW_DUMP = Boolean.getBoolean("shaderscompanion.devFarViewDump");
     private static BlockPos glassAt;
     private static int stopAt = -1;
+    /**
+     * Ports, checked later: -PdevCommandList="far stats;far mode companion;wait:200;lod map 2" runs those client commands
+     * (without the leading /shaderscompanion) one every -PdevCommandGap ticks (100) when the scene ends, before the game
+     * stops; "wait:N" waits N ticks more. The replies are the log's [CHAT] lines.
+     */
+    private static final String[] COMMAND_LIST = System.getProperty("shaderscompanion.devCommandList", "").isBlank() ? new String[0]
+            : System.getProperty("shaderscompanion.devCommandList").split(";");
+    private static int commandIndex;
     private static float glassYaw;
     /**
      * Fix round 2: -PdevFarNearBlocks puts a smooth quartz platform (9 x 9, the feet's block row below the held camera)
@@ -4752,6 +4772,19 @@ public final class DevRun {
             server.execute(() -> glassWalls(server.overworld(), at, yaw, false));
             glassAt = null;
             stopAt = ticks + 40;
+            return;
+        }
+        if (commandIndex < COMMAND_LIST.length && mc.player != null) {
+            String command = COMMAND_LIST[commandIndex++].trim();
+            int gap = Integer.getInteger("shaderscompanion.devCommandGap", 100);
+            if (command.startsWith("wait:")) {
+                gap = Integer.parseInt(command.substring(5));
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: waiting {} ticks | {}", gap, String.join(" | ", DebugOverlay.statusLines()));
+            } else if (!command.isEmpty()) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: /shaderscompanion {}", command);
+                mc.player.connection.sendCommand("shaderscompanion " + command);
+            }
+            stopAt = ticks + gap;
             return;
         }
         if (renderBefore >= 0) {
