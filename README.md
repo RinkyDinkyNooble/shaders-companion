@@ -77,7 +77,7 @@ Minecraft 1.20.1, Forge 47, Oculus 1.8.0, Embeddium 0.3.31 (exactly, from 2.0.0)
 
 ## Building
 
-1. Put the jars it compiles against in `libs/` (gitignored), named `oculus-1.8.0.jar`, `embeddium-0.3.31.jar` and `tacz-1.1.8.jar`, and `distanthorizons-3.3.2.jar` for the dev checks (copied from the ABZA instance's `mods` folder; TaCZ without its nested jars).
+1. Put the jars it compiles against in `libs/` (gitignored), named `oculus-1.8.0.jar`, `embeddium-0.3.31.jar` and `tacz-1.1.8.jar`, and `distanthorizons-3.3.2.jar` for the dev checks (copied from the ABZA instance's `mods` folder; TaCZ without its nested jars). TaCZ 1.2.0-hotfix for Forge 1.20.1 (for `TaczGunVboMixin`) comes from the Modrinth maven by its version id (`tacz12_version` in `gradle.properties`).
 2. Build ABZA Shader in its repo next to this one (`python tools/build.py <version>`): the build copies `../abza-shader/dist/ABZA Shader v<bundled_pack_version>.zip` into the jar and stops if it is missing (`bundled_pack_version` and `bundled_pack_dir` in `gradle.properties`).
 3. `gradlew build` with Java 17. The jar is `build/libs/shaderscompanion-<version>.jar`.
 

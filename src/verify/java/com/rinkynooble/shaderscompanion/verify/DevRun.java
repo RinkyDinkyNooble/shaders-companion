@@ -983,7 +983,9 @@ public final class DevRun {
             } else if (mobs) {
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "difficulty easy", "tp @s ~ ~20 ~ 0 10",
+                        "gamerule doMobSpawning false", "difficulty easy",
+                        // -PdevMirrorYaw=N: the mobs and mirror scenes turned N degrees (the held item at an angle in the glass)
+                        "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devMirrorYaw", 0) + " 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "summon minecraft:husk ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
                         "summon minecraft:villager ~ ~ ~-4 {NoAI:1b,PersistenceRequired:1b}",
@@ -2994,6 +2996,34 @@ public final class DevRun {
     private static double storeFlySum;
     private static int storeFlySeconds;
 
+    /** The config's farStore before a check's "store off" leg turned it off; null outside one. */
+    private static Boolean farStoreBefore;
+
+    /**
+     * A check's far store "off" leg (false) and the store on again (true). FarChecks.force(false) alone only drops the
+     * run's forcing, and farStore has been on by default since 3.0.0, so the store stayed on: the config's farStore goes
+     * off for the leg too (Forge saves it to the file) and gets its value back with the store, or at the run's end.
+     */
+    static void farStoreLeg(boolean on, int cacheMbOrZero) {
+        if (!on) {
+            if (farStoreBefore == null) {
+                farStoreBefore = Config.FAR_STORE.get();
+            }
+            Config.FAR_STORE.set(false);
+        } else {
+            restoreFarStoreConfig();
+        }
+        FarChecks.force(on, cacheMbOrZero);
+    }
+
+    /** The config's farStore as it was before a "store off" leg, if one is still on (at the run's end). */
+    static void restoreFarStoreConfig() {
+        if (farStoreBefore != null) {
+            Config.FAR_STORE.set(farStoreBefore);
+            farStoreBefore = null;
+        }
+    }
+
     /**
      * Phases: 1 (and 10) wait until the store has settled; 11 waits for the maps and stats; 12 has the store off for 2
      * seconds, then on again; 13 moves to the flight's start at render distance 5 and waits 5 seconds; 14 flies.
@@ -3064,14 +3094,14 @@ public final class DevRun {
         } else if (phase == 11) {
             if (storeMapsLeft == 0 || t >= 1200) {
                 // The switch off at runtime: capture stops and the store is let go
-                FarChecks.force(false, FAR_STORE_CACHE);
+                farStoreLeg(false, FAR_STORE_CACHE);
                 phase = 12;
                 phaseTick = ticks;
             }
         } else if (phase == 12) {
             if (t == 40) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store turned off: {}", FarStore.status());
-                FarChecks.force(true, FAR_STORE_CACHE);
+                farStoreLeg(true, FAR_STORE_CACHE);
             } else if (t == 80) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store on again: {}", FarStore.status());
                 if (FAR_RENDER > 0) {
@@ -3661,7 +3691,7 @@ public final class DevRun {
             if (t == 100) {
                 flightFrames = null;
                 flightGpu = null;
-                FarChecks.force(false, FAR_STORE_CACHE);
+                farStoreLeg(false, FAR_STORE_CACHE);
             } else if (t == 200) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store off for the flight back: {}", FarStore.status());
                 startFlightWindow(false);
@@ -3670,6 +3700,9 @@ public final class DevRun {
             }
         } else if (phase == 56) {
             if (t == 1) {
+                // The config's farStore as it was, here rather than as the game stops (the store comes back on with it
+                // if it was on, so it doesn't restart in the last frame)
+                restoreFarStoreConfig();
                 mc.player.connection.sendCommand("tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH);
             } else if (t >= 100) {
                 finish(mc);
@@ -4792,6 +4825,7 @@ public final class DevRun {
         if (!shadersOn) {
             setShaders(mc, true);
         }
+        restoreFarStoreConfig();
         if (System.getProperty("shaderscompanion.devDh") != null) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: Distant Horizons range {}", farDhRange());
         }

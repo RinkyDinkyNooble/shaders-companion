@@ -3,6 +3,7 @@
 ## 3.0.4 (unreleased)
 
 - Fixed: with Forge's early loading window turned off (`earlyWindowControl = false` in `config/fml.toml`), the far terrain and the mod's ambient occlusion for ABZA Shader stayed off, even on graphics cards that support them. They now work there too, and `/shaderscompanion status` says why when the far terrain can't draw.
+- Fixed: guns from TaCZ 1.2 were missing from reflections. A gun held by you, another player or a mob, a dropped gun and a gun in an item frame now show in reflections in water and glass, as TaCZ 1.1's guns always did.
 
 ## 3.0.3 (2026-11-29)
 

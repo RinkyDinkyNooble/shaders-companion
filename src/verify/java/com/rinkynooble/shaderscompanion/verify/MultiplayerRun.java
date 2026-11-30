@@ -170,11 +170,11 @@ public final class MultiplayerRun {
         if (STORE_OFF_AT > 0 && ticks == STORE_OFF_AT * 20) {
             // -PdevServerStoreOff=N: the far store off N seconds in, on again 20 seconds later
             ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: far store off");
-            FarChecks.force(false, 0);
+            DevRun.farStoreLeg(false, 0);
         }
         if (STORE_OFF_AT > 0 && ticks == (STORE_OFF_AT + 20) * 20) {
             ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: far store on");
-            FarChecks.force(true, 0);
+            DevRun.farStoreLeg(true, 0);
         }
         if (RESET_AT > 0 && ticks == RESET_AT * 20) {
             ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: far reset");
@@ -200,6 +200,7 @@ public final class MultiplayerRun {
         }
         if (ticks == SERVER_WAIT * 20 + 200) {
             ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: done");
+            DevRun.restoreFarStoreConfig();
             mc.stop();
         }
     }

@@ -215,11 +215,12 @@ minecraft {
             // -PdevDoorwallBlock=<block>: the doorwall scene's walls, floor and ceiling (minecraft:iron_block for metal).
             // -PdevRainFloor=a;b;c: the raincover scene without its roof, its floor in bands of those blocks (left to right).
             // -PdevSway=D: the default scene's view turns D degrees either way every frame, the cube's sections logged each second.
+            // -PdevMirrorYaw=N: the mobs and mirror scenes turned N degrees (the held item at an angle in the glass).
             // -PdevRow=a;b;c: the materials scene places single blocks of those states instead of its vanilla row;
             // -PdevProbe=mekanism,superbwarfare: it also writes the inference's evidence for every block of those mods
             // to research/materials-probe.tsv.
             ['devCamX', 'devCamY', 'devCamZ', 'devShallow', 'devNightVision', 'devImport', 'devImportAt', 'devCorridorFloor', 'devCorridorLamp', 'devCorridorSmall', 'devCorridorEnd',
-             'devRow', 'devProbe', 'devDoorwallBlock', 'devRainFloor', 'devSway'].each { name ->
+             'devRow', 'devProbe', 'devDoorwallBlock', 'devRainFloor', 'devSway', 'devMirrorYaw'].each { name ->
                 if (project.hasProperty(name)) {
                     property "shaderscompanion.${name}", project.property(name)
                 }
@@ -236,8 +237,8 @@ minecraft {
             if (project.hasProperty('devGlass')) {
                 property 'shaderscompanion.devGlass', 'true'
             }
-            // -PdevTacz: TaCZ loaded (see dependencies); the mirror scene then holds a gun and wears armour, and every
-            // render type the entity capture is asked for is logged.
+            // -PdevTacz: TaCZ loaded (see dependencies; -PdevTacz=1.2 for TaCZ 1.2.0-hotfix); the mirror scene then holds a
+            // gun and wears armour, and every render type the entity capture is asked for is logged.
             if (project.hasProperty('devTacz')) {
                 property 'shaderscompanion.devTacz', 'true'
                 property 'shaderscompanion.logTypes', 'true'
@@ -395,7 +396,19 @@ mixin {
 repositories {
     // Oculus and Embeddium are read from libs/ (see README).
     flatDir { dir 'libs' }
+    // TaCZ 1.2 for Forge 1.20.1 (TaczGunVboMixin), from the Modrinth maven: maven.modrinth:<project>:<version id>. Not
+    // exclusiveContent: ForgeGradle serves the remapped copy under the same group from its own repository.
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
 }
+
+// -PdevTacz=1.2: the dev run loads TaCZ 1.2.0-hotfix (see the dependencies) instead of 1.1.8.
+var devTacz12 = project.hasProperty('devTacz') && project.property('devTacz').toString() == '1.2'
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
@@ -409,8 +422,11 @@ dependencies {
     // -PdevDh.
     verifyCompileOnly files("libs/distanthorizons-${distanthorizons_version}.jar")
     // TaCZ is optional too: compiled against so the mixin processor finds its first-person gun renderer
-    // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz.
+    // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz. 1.1.8 (the
+    // ABZA modpack's) for the first-person mixins, then 1.2.0-hotfix for TaczGunVboMixin's static gun mesh renderer,
+    // which 1.1.8 doesn't have (the other classes resolve to 1.1.8's, which comes first).
     compileOnly fg.deobf("local:tacz:1.1.8")
+    compileOnly fg.deobf("maven.modrinth:timeless-and-classics-zero:${tacz12_version}") { transitive = false }
     if (project.hasProperty('devDh')) {
         runtimeOnly fg.deobf("local:distanthorizons:${distanthorizons_version}")
     }
@@ -443,7 +459,7 @@ dependencies {
     // library as it is. Kotlin for Forge goes in run/mods. HANDOFF "Build and test" says where each jar comes from.
     if (project.hasProperty('devSbw')) {
         runtimeOnly fg.deobf("local:superbwarfare:0.8.9.2")
-        runtimeOnly fg.deobf("local:simplebedrockmodel:2.5.1")
+        runtimeOnly fg.deobf("local:simplebedrockmodel:${devTacz12 ? '2.6.3' : '2.5.1'}")
         runtimeOnly fg.deobf("local:geckolib:4.8.4")
         runtimeOnly fg.deobf("local:curios:5.14.1")
         runtimeOnly fg.deobf("local:clothconfig:11.1.136")
@@ -464,10 +480,13 @@ dependencies {
     }
     // TaCZ is loaded in dev runs only with -PdevTacz: its jar without the nested ones, SimpleBedrockModel remapped (the
     // version the instance resolves), its script and maths libraries as they are. MixinExtras comes with Forge.
+    // -PdevTacz=1.2: TaCZ 1.2.0-hotfix for Forge 1.20.1 instead (libs/tacz-forge-1.2.0-hotfix.jar, the Modrinth file without
+    // its nested jars, and libs/simplebedrockmodel-2.6.3.jar, the one nested in it; its other nested libraries are
+    // the same files as 1.1.8's).
     if (project.hasProperty('devTacz')) {
-        runtimeOnly fg.deobf("local:tacz:1.1.8")
+        runtimeOnly fg.deobf(devTacz12 ? "local:tacz-forge:1.2.0-hotfix" : "local:tacz:1.1.8")
         if (!project.hasProperty('devSbw')) {
-            runtimeOnly fg.deobf("local:simplebedrockmodel:2.5.1")
+            runtimeOnly fg.deobf("local:simplebedrockmodel:${devTacz12 ? '2.6.3' : '2.5.1'}")
         }
         minecraftLibrary files('libs/luaj-core-3.0.8.jar', 'libs/luaj-jse-3.0.8.jar', 'libs/commons-math3-3.6.1.jar', 'libs/bcel-6.6.1.jar')
         // -PdevTaczAccel: the user's TaCZ:Accel addon (libs/taczaccel-1.3.2.jar) and the Quantified API it needs

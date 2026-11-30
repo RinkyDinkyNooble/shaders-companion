@@ -19,7 +19,8 @@
     "RenderBuffersMixin",
     "ShadowCullingMixin",
     "TaczArmMixin",
-    "TaczFirstPersonMixin"
+    "TaczFirstPersonMixin",
+    "TaczGunVboMixin"
   ],
   "injectors": {
     "defaultRequire": 0
