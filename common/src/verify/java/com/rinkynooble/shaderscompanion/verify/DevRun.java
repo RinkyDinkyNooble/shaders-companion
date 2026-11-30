@@ -4766,6 +4766,21 @@ public final class DevRun {
         if (System.getProperty("shaderscompanion.devDh") != null) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: Distant Horizons range {}", farDhRange());
         }
+        if (Boolean.getBoolean("shaderscompanion.devCommands")) {
+            // Which of the mod's handlers the patched game classes hold (a mixin that never applied leaves none)
+            StringBuilder handlers = new StringBuilder();
+            for (Class<?> type : new Class<?>[]{net.minecraft.client.renderer.fog.FogRenderer.class, net.minecraft.client.renderer.GameRenderer.class,
+                    net.minecraft.client.multiplayer.ClientLevel.class}) {
+                handlers.append(type.getSimpleName()).append(':');
+                for (java.lang.reflect.Method method : type.getDeclaredMethods()) {
+                    if (method.getName().contains("shaderscompanion$")) {
+                        handlers.append(' ').append(method.getName());
+                    }
+                }
+                handlers.append("; ");
+            }
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, the mod's handlers in the game's classes: {}", handlers);
+        }
         if (Boolean.getBoolean("shaderscompanion.devCommands") && mc.player != null) {
             // -PdevCommands: the client commands as a player types them (the loader's client command handling picks them
             // out of the chat); their replies go to the chat, which the log keeps as [CHAT] lines

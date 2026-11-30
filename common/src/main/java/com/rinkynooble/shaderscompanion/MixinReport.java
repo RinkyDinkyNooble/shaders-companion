@@ -41,7 +41,9 @@ public final class MixinReport {
             "Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;",
             "Lcom/llamalad7/mixinextras/injector/ModifyExpressionValue;",
             "Lcom/llamalad7/mixinextras/injector/ModifyReceiver;",
-            "Lcom/llamalad7/mixinextras/injector/WrapWithCondition;");
+            "Lcom/llamalad7/mixinextras/injector/WrapWithCondition;",
+            // MixinExtras puts this in place of the injector's own annotation on a handler with sugar (@Local and the like)
+            "Lcom/llamalad7/mixinextras/sugar/impl/SugarWrapper;");
 
     private MixinReport() {
     }
