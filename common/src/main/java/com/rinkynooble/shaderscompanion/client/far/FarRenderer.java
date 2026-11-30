@@ -15,7 +15,6 @@ import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
-import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -126,8 +125,6 @@ public final class FarRenderer {
     private static final String[] OVERLAY_UNIFORMS = {"u_InverseProjection", "u_ScreenSize", "u_Alone", "u_UseScene", "u_SunDir", "u_Daylight", "u_FarRange", "u_FogColor", "u_FogStart"};
     /** The overlay's texture units: the two layers' albedo and data, the far depth, the scene's depth. */
     private static final int OVERLAY_UNITS = 6;
-    /** The sky light factor at night (Minecraft's Timelines.NIGHT_SKY_LIGHT_FACTOR); 1 at noon. */
-    private static final float NIGHT_SKY_LIGHT = 0.24F;
 
     private static FarGpuBuffers buffers;
     static int vao;
@@ -961,16 +958,9 @@ public final class FarRenderer {
             GL20C.glUniform1i(u[2], alone ? 1 : 0);
             GL20C.glUniform1i(u[3], sceneDepth != 0 ? 1 : 0);
             // The sun moves in the x-y plane: up at noon, east (+x) at sunrise
-            // (1.21.11's sun angle is an environment attribute in degrees, 0 at noon: the 1.21.1 level's sun angle in radians)
-            float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-            var attributes = mc.gameRenderer.getMainCamera().attributeProbe();
-            float sunAngle = mc.level == null ? 0.0f : attributes.getValue(EnvironmentAttributes.SUN_ANGLE, partial) * Mth.DEG_TO_RAD;
+            float sunAngle = Frame.sunAngle();
             GL20C.glUniform3f(u[4], -Mth.sin(sunAngle), Mth.cos(sunAngle), 0.0f);
-            // Daylight from 0 at night to 1 at noon, dimmed by rain and thunder: the sky light factor goes from 0.24 at night
-            // to 1, which maps onto the 1.21.1 sky darkening's (darken - 0.2) / 0.8 exactly, weather included
-            float daylight = mc.level == null ? 1.0f
-                    : Mth.clamp((attributes.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, partial) - NIGHT_SKY_LIGHT) / (1.0f - NIGHT_SKY_LIGHT), 0.0f, 1.0f);
-            GL20C.glUniform1f(u[5], daylight);
+            GL20C.glUniform1f(u[5], Frame.daylight());
             GL20C.glUniform1f(u[6], overlayRange);
             // The vanilla fog colour of this frame (FogRenderer: time of day, weather, biome, sunsets)
             float[] fogColor = Frame.fogColor();
