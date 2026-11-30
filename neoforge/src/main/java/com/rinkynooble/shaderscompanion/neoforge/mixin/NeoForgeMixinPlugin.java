@@ -8,7 +8,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** The NeoForge-only mixins (TaCZ's guns, a NeoForge mod on 1.21.1): applied only when TaCZ is installed, logged as they apply. */
+/** The NeoForge-only mixins (TaCZ's guns, a NeoForge mod on 1.21.1; every mixin named Tacz...): applied only when TaCZ is installed, logged as they apply. */
 public final class NeoForgeMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
@@ -21,7 +21,7 @@ public final class NeoForgeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith(".TaczFirstPersonMixin") || mixinClassName.endsWith(".TaczArmMixin")) {
+        if (mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1).startsWith("Tacz")) {
             LoadingModList mods = LoadingModList.get();
             return mods != null && mods.getModFileById("tacz") != null;
         }

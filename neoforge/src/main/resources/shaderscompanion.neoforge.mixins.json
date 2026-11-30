@@ -6,7 +6,8 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "TaczArmMixin",
-    "TaczFirstPersonMixin"
+    "TaczFirstPersonMixin",
+    "TaczGunVboMixin"
   ],
   "injectors": {
     "defaultRequire": 0
