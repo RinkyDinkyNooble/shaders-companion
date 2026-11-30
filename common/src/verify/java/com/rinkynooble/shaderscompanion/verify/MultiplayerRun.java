@@ -102,7 +102,7 @@ public final class MultiplayerRun {
         } else {
             mc.schedule(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion wire check: opening {}", WIRE_WORLD);
-                mc.createWorldOpenFlows().openWorld(WIRE_WORLD, () -> mc.setScreen(new TitleScreen()));
+                mc.createWorldOpenFlows().openWorld(WIRE_WORLD, () -> DevMc.setScreen(new TitleScreen()));
             });
         }
         return replacement;
@@ -114,7 +114,7 @@ public final class MultiplayerRun {
         }
         Minecraft mc = Minecraft.getInstance();
         if (!SERVER.isEmpty() && !connecting) {
-            if (mc.screen instanceof TitleScreen && ++titleTicks == 40) {
+            if (DevMc.screen() instanceof TitleScreen && ++titleTicks == 40) {
                 connecting = true;
                 ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: joining {}", SERVER);
                 ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(SERVER), new ServerData("dev server", SERVER, ServerData.Type.OTHER), false, null);
@@ -124,12 +124,12 @@ public final class MultiplayerRun {
         if (mc.player == null || mc.level == null) {
             return;
         }
-        if (!WIRE && mc.player.isDeadOrDying() && mc.screen instanceof net.minecraft.client.gui.screens.DeathScreen && ticks - respawnedAt > 40) {
+        if (!WIRE && mc.player.isDeadOrDying() && DevMc.screen() instanceof net.minecraft.client.gui.screens.DeathScreen && ticks - respawnedAt > 40) {
             respawnedAt = ticks;
             // A dead player gets nothing (the server pauses its far terrain until the respawn): respawned at once
             ShadersCompanion.LOGGER.info("Shaders Companion multiplayer run: respawning");
             mc.player.respawn();
-            mc.setScreen(null);
+            DevMc.setScreen(null);
         }
         ticks++;
         if (WIRE) {

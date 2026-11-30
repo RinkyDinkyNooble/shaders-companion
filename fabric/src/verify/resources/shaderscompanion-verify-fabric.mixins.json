@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "DevGameRendererMixin",
-    "DevMinecraftMixin"
+    "DevScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

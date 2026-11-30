@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /** Dev runs only: a screen is opening (NeoForge's screen opening event), and the multiplayer check may replace it. */
 @Mixin(Minecraft.class)
-public abstract class DevMinecraftMixin {
+public abstract class DevScreenMixin {
     @ModifyVariable(method = "setScreen", at = @At("HEAD"), argsOnly = true)
     private Screen shaderscompanion$screenOpening(Screen screen) {
         DevRun.onScreenOpening(screen);

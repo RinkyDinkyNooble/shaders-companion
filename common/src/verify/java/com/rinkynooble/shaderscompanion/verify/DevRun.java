@@ -332,10 +332,16 @@ public final class DevRun {
     private static long lastFrameStart;
     private static boolean frameStarted;
 
+    /** Ticks in the world off OpenGL (the Vulkan check). */
+    private static int offTicks;
+
     private DevRun() {
     }
 
     public static void onScreenOpening(net.minecraft.client.gui.screens.Screen screen) {
+        if (screen != null && !worldRequested) {
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run: screen {}", screen.getClass().getName());
+        }
         if (Boolean.getBoolean("shaderscompanion.devQuit") && screen instanceof TitleScreen) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run at the title screen: {}", String.join(" | ", DebugOverlay.statusLines()));
             Minecraft.getInstance().schedule(() -> Minecraft.getInstance().stop());
@@ -398,7 +404,7 @@ public final class DevRun {
             // The far scene's world from an earlier run: loaded, with Distant Horizons' database
             mc.schedule(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: loading world {}", WORLD);
-                mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
+                mc.createWorldOpenFlows().openWorld(WORLD, () -> DevMc.setScreen(new TitleScreen()));
             });
             return;
         }
@@ -425,7 +431,7 @@ public final class DevRun {
     }
 
     public static void onRenderTick(boolean frameStart) {
-        if (DUMP_FRAMES <= 0 || phase < 0) {
+        if (DUMP_FRAMES <= 0 || phase < 0 || !com.rinkynooble.shaderscompanion.client.Backend.openGl()) {
             return;
         }
         if (frameQueries[0] == 0) {
@@ -484,6 +490,22 @@ public final class DevRun {
         if (++ticks % 200 == 0) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: {}", String.join(" | ", DebugOverlay.statusLines()));
         }
+        if (!com.rinkynooble.shaderscompanion.client.Backend.openGl() && com.rinkynooble.shaderscompanion.client.Backend.known()) {
+            // Off OpenGL (26.2 and later on Vulkan) the mod draws nothing: ten seconds in the world, the status, a
+            // screenshot with the debug view's status lines, then quit
+            if (mc.player == null) {
+                return;
+            }
+            if (++offTicks == 200) {
+                DebugOverlay.setVisible(true);
+            } else if (offTicks == 240) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run off OpenGL: {}", String.join(" | ", DebugOverlay.statusLines()));
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-offgl.png", Mc.mainRenderTarget(), 1, message -> { });
+            } else if (offTicks == 260) {
+                mc.stop();
+            }
+            return;
+        }
         if (stopAt >= 0) {
             // M4: finish waits for the glass walls' removal
             if (ticks >= stopAt) {
@@ -493,7 +515,7 @@ public final class DevRun {
             return;
         }
         if (SHOW_HAND && phase >= 1) {
-            mc.options.hideGui = false;
+            DevMc.hideGui(false);
         }
         if (Boolean.getBoolean("shaderscompanion.devTaczAim") && phase >= 1) {
             // -PdevTaczAim: TaCZ's aim key held from the scene on (aiming down the sights)
@@ -666,7 +688,7 @@ public final class DevRun {
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
             if (pool) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set noon", "weather clear", "gamerule advance_time false",
                         "tp @s ~ ~30 ~ 0 " + PITCH,
@@ -680,7 +702,7 @@ public final class DevRun {
             } else if (showroom) {
                 // Every block state of a mod (-PdevNamespace, mdm by default) on a white floor, 2 blocks apart, the camera
                 // -PdevLift (20) blocks above the middle
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 mc.player.getAbilities().flying = true;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
@@ -703,7 +725,7 @@ public final class DevRun {
                     var world = server.overworld();
                     for (int x = -side - 2; x <= side + 2; x++) {
                         for (int z = -side - 2; z <= side + 2; z++) {
-                            world.setBlock(origin.offset(x, -1, z), Blocks.WHITE_CONCRETE.defaultBlockState(), 2 | 16);
+                            world.setBlock(origin.offset(x, -1, z), DevMc.WHITE_CONCRETE().defaultBlockState(), 2 | 16);
                         }
                     }
                     for (int i = 0; i < states.size(); i++) {
@@ -734,7 +756,7 @@ public final class DevRun {
                         }
                     });
                 }
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
@@ -760,7 +782,7 @@ public final class DevRun {
             } else if (hand) {
                 // A white floor and a white wall 2 blocks ahead with a quartz block and a slab against it, on foot, a held item
                 // (a TaCZ gun with -PdevTacz); with -PdevShowHand -PdevStrafe the item sways over the wall and floor
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
@@ -795,7 +817,7 @@ public final class DevRun {
             } else if (far) {
                 // A high vantage over mountains and sea (FAR_X/Y/Z, FAR_YAW: found by -PdevFarSearch), standing on a barrier;
                 // -PdevRain: rain from the start (M3c; the far store check leaves phase 1 at once, before the scenes' rain)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000),
                         Boolean.getBoolean("shaderscompanion.devRain") ? "weather rain" : "weather clear",
                         // Round B: -PdevCycle lets the time run (the far shadow map's redraws as the sun moves)
@@ -846,7 +868,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the far scene (DH {}, range {} blocks)", dhLoaded() ? "loaded" : "not loaded",
                         dhLoaded() ? farDhRange() : 0);
             } else if (ocean) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false"}) {
                     mc.player.connection.sendCommand(command);
                 }
@@ -896,7 +918,7 @@ public final class DevRun {
                             for (int dz = -2; dz <= 2; dz++) {
                                 if (Math.max(Math.abs(dx), Math.abs(dz)) == 2) {
                                     for (int dy = 64; dy <= 67; dy++) {
-                                        server.overworld().setBlock(new BlockPos(at.getX() + dx, dy + lift, at.getZ() + dz), Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState(), 3);
+                                        server.overworld().setBlock(new BlockPos(at.getX() + dx, dy + lift, at.getZ() + dz), DevMc.LIGHT_GRAY_STAINED_GLASS().defaultBlockState(), 3);
                                     }
                                 }
                             }
@@ -914,7 +936,7 @@ public final class DevRun {
             } else if (rainCover) {
                 // A smooth stone floor on the nearest deep ocean (it rains there, with -PdevRain), its left half under a
                 // glass roof (plain glass near, light grey stained glass far), its right half open
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "gamerule advance_time false",
                         "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
@@ -942,7 +964,7 @@ public final class DevRun {
                             server.overworld().setBlock(new BlockPos(at.getX() + dx, 64, at.getZ() + dz), floor, 3);
                             if (dx >= 1 && !bands) {
                                 server.overworld().setBlock(new BlockPos(at.getX() + dx, 69, at.getZ() + dz),
-                                        (dz < 8 ? Blocks.GLASS : Blocks.LIGHT_GRAY_STAINED_GLASS).defaultBlockState(), 3);
+                                        (dz < 8 ? Blocks.GLASS : DevMc.LIGHT_GRAY_STAINED_GLASS()).defaultBlockState(), 3);
                             }
                         }
                     }
@@ -975,7 +997,7 @@ public final class DevRun {
                 if (Boolean.getBoolean("shaderscompanion.devEntityMaterials")) {
                     // -PdevEntityMaterials: the husk in iron and gold armour with an iron sword, a minecart, a dropped gold
                     // block and (with -PdevSbw) a Superb Warfare speedboat in front, for the pack's Entity materials
-                    mc.options.hideGui = true;
+                    DevMc.hideGui(true);
                     for (String command : new String[]{
                             "item replace entity @e[type=minecraft:husk,limit=1,sort=nearest] armor.head with minecraft:iron_helmet",
                             "item replace entity @e[type=minecraft:husk,limit=1,sort=nearest] armor.chest with minecraft:iron_chestplate",
@@ -987,7 +1009,7 @@ public final class DevRun {
                     }
                 }
                 if (mirror) {
-                    mc.options.hideGui = true;
+                    DevMc.hideGui(true);
                     mc.player.connection.sendCommand("fill ~-7 ~ ~3 ~7 ~4 ~3 minecraft:black_stained_glass");
                     if (Boolean.getBoolean("shaderscompanion.devTacz")) {
                         // A TaCZ gun in hand and armour on, seen in the glass
@@ -1004,7 +1026,7 @@ public final class DevRun {
                 }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: summoned the mobs");
             } else if (match) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 // -PdevMetal: metal, gem and quartz in place of the bricks, logs, wool, leaves and cobblestone, and a chest
                 boolean metal = Boolean.getBoolean("shaderscompanion.devMetal");
                 for (String command : new String[]{
@@ -1023,7 +1045,7 @@ public final class DevRun {
             } else if (materials) {
                 // A row of blocks the material system gives classes (and plain stone between them) on a smooth stone
                 // floor in the morning sun, seen at an angle so smooth and metal faces catch the sky and the sun
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 String[] row = {"minecraft:iron_block", "minecraft:gold_block", "minecraft:copper_block", "minecraft:exposed_copper",
                         "minecraft:netherite_block", "minecraft:diamond_block", "minecraft:glass", "minecraft:ice", "minecraft:slime_block",
                         "minecraft:polished_andesite", "minecraft:quartz_block", "minecraft:white_glazed_terracotta", "minecraft:white_concrete",
@@ -1064,7 +1086,7 @@ public final class DevRun {
                 // A dense block of towers at y 150 around a street: stone brick walls with light grey stained glass
                 // windows, chests, furnaces and signs inside, villagers on the street, and a black glass wall on the
                 // street's east side, for the mod's costs where a lot is drawn
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
@@ -1074,7 +1096,7 @@ public final class DevRun {
                 server.execute(() -> {
                     var level = server.overworld();
                     var wall = Blocks.STONE_BRICKS.defaultBlockState();
-                    var window = Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState();
+                    var window = DevMc.LIGHT_GRAY_STAINED_GLASS().defaultBlockState();
                     for (int x = -48; x <= 48; x++) {
                         for (int z = -48; z <= 64; z++) {
                             level.setBlock(base.offset(x, -1, z), Blocks.SMOOTH_STONE.defaultBlockState(), 2);
@@ -1112,7 +1134,7 @@ public final class DevRun {
                     }
                     for (int y = 0; y <= 6; y++) {
                         for (int z = -4; z <= 16; z++) {
-                            level.setBlock(base.offset(5, y, z), Blocks.BLACK_STAINED_GLASS.defaultBlockState(), 2);
+                            level.setBlock(base.offset(5, y, z), DevMc.BLACK_STAINED_GLASS().defaultBlockState(), 2);
                         }
                     }
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run: built {} towers", towers);
@@ -1129,7 +1151,7 @@ public final class DevRun {
             } else if (facade) {
                 // A plaza at y 150 with a light grey stained glass facade 24 wide and 30 high -PdevFacadeDist blocks ahead
                 // (+Z, 50 by default), and white towers with glowstone windows behind the camera for it to reflect
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear",
                         "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
@@ -1161,7 +1183,7 @@ public final class DevRun {
                                     for (int z = 0; z < 6; z++) {
                                         boolean window = y % 3 == 1 && (x == 2 || x == 3) && z == 0;
                                         level.setBlock(base.offset(tx + x, y, distance + 76 + z), window ? Blocks.GLOWSTONE.defaultBlockState()
-                                                : (y / 6) % 2 == 0 ? Blocks.WHITE_CONCRETE.defaultBlockState() : Blocks.RED_CONCRETE.defaultBlockState(), 2);
+                                                : (y / 6) % 2 == 0 ? DevMc.WHITE_CONCRETE().defaultBlockState() : DevMc.RED_CONCRETE().defaultBlockState(), 2);
                                     }
                                 }
                             }
@@ -1171,7 +1193,7 @@ public final class DevRun {
                         int size = Integer.getInteger("shaderscompanion.devFacadeSize", 0);
                         for (int x = size > 0 ? -size : -12; x <= (size > 0 ? 0 : 12); x++) {
                             for (int y = size > 0 ? 4 : 0; y < (size > 0 ? 4 + size : 30); y++) {
-                                level.setBlock(base.offset(x, y, distance), Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState(), 2);
+                                level.setBlock(base.offset(x, y, distance), DevMc.LIGHT_GRAY_STAINED_GLASS().defaultBlockState(), 2);
                             }
                         }
                     }
@@ -1181,7 +1203,7 @@ public final class DevRun {
                             for (int x = 0; x < 6; x++) {
                                 for (int z = 0; z < 6; z++) {
                                     boolean window = y % 3 == 1 && (x == 2 || x == 3) && z == 5;
-                                    level.setBlock(base.offset(tx + x, y, -30 + z), window ? Blocks.GLOWSTONE.defaultBlockState() : Blocks.WHITE_CONCRETE.defaultBlockState(), 2);
+                                    level.setBlock(base.offset(tx + x, y, -30 + z), window ? Blocks.GLOWSTONE.defaultBlockState() : DevMc.WHITE_CONCRETE().defaultBlockState(), 2);
                                 }
                             }
                         }
@@ -1196,7 +1218,7 @@ public final class DevRun {
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the {} scene, {} blocks ahead", SCENE, distance);
             } else if (street) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 4000), "weather clear",
                         "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
@@ -1209,7 +1231,7 @@ public final class DevRun {
                     var air = Blocks.AIR.defaultBlockState();
                     for (int x = -30; x <= 14; x++) {
                         for (int z = -12; z <= 60; z++) {
-                            level.setBlock(base.offset(x, -1, z), x >= -8 && x <= 0 ? Blocks.GRAY_CONCRETE.defaultBlockState() : Blocks.SMOOTH_STONE.defaultBlockState(), 2);
+                            level.setBlock(base.offset(x, -1, z), x >= -8 && x <= 0 ? DevMc.GRAY_CONCRETE().defaultBlockState() : Blocks.SMOOTH_STONE.defaultBlockState(), 2);
                             for (int y = 0; y < 34; y++) {
                                 level.setBlock(base.offset(x, y, z), air, 2);
                             }
@@ -1221,24 +1243,24 @@ public final class DevRun {
                             boolean pillar = Math.floorMod(z, 5) == 0;
                             if (y == 7) {
                                 for (int x = 2; x <= 10; x++) {
-                                    level.setBlock(base.offset(x, y, z), Blocks.GRAY_CONCRETE.defaultBlockState(), 2);
+                                    level.setBlock(base.offset(x, y, z), DevMc.GRAY_CONCRETE().defaultBlockState(), 2);
                                 }
                                 continue;
                             }
                             if (pillar && !Boolean.getBoolean("shaderscompanion.devShallow")) {
-                                level.setBlock(base.offset(2, y, z), Blocks.GRAY_CONCRETE.defaultBlockState(), 2);
+                                level.setBlock(base.offset(2, y, z), DevMc.GRAY_CONCRETE().defaultBlockState(), 2);
                             }
-                            level.setBlock(base.offset(3, y, z), pillar ? Blocks.GRAY_CONCRETE.defaultBlockState()
-                                    : y == 0 ? Blocks.WHITE_CONCRETE.defaultBlockState() : Blocks.LIGHT_GRAY_STAINED_GLASS.defaultBlockState(), 2);
+                            level.setBlock(base.offset(3, y, z), pillar ? DevMc.GRAY_CONCRETE().defaultBlockState()
+                                    : y == 0 ? DevMc.WHITE_CONCRETE().defaultBlockState() : DevMc.LIGHT_GRAY_STAINED_GLASS().defaultBlockState(), 2);
                             level.setBlock(base.offset(10, y, z), Blocks.BRICKS.defaultBlockState(), 2);
                             if (y == 6) {
                                 for (int x = 4; x <= 9; x++) {
-                                    level.setBlock(base.offset(x, y, z), Math.floorMod(z, 3) == 0 && x % 2 == 0 ? Blocks.GLOWSTONE.defaultBlockState() : Blocks.WHITE_CONCRETE.defaultBlockState(), 2);
+                                    level.setBlock(base.offset(x, y, z), Math.floorMod(z, 3) == 0 && x % 2 == 0 ? Blocks.GLOWSTONE.defaultBlockState() : DevMc.WHITE_CONCRETE().defaultBlockState(), 2);
                                 }
                             }
                         }
                         level.setBlock(base.offset(5, 0, z), Math.floorMod(z, 4) == 0 ? Blocks.POTTED_POPPY.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
-                        level.setBlock(base.offset(9, 1, z), Math.floorMod(z, 2) == 0 ? Blocks.RED_TERRACOTTA.defaultBlockState() : Blocks.BRICKS.defaultBlockState(), 2);
+                        level.setBlock(base.offset(9, 1, z), Math.floorMod(z, 2) == 0 ? DevMc.RED_TERRACOTTA().defaultBlockState() : Blocks.BRICKS.defaultBlockState(), 2);
                     }
                     if (!System.getProperty("shaderscompanion.devImport", "").isEmpty()) {
                         // -PdevImport: blocks from a scan of the user's world ("dx dy dz state" per line), from -PdevImportAt
@@ -1255,13 +1277,13 @@ public final class DevRun {
                                 boolean face = x == -12;
                                 boolean lamp = face && y % 4 == 2 && Math.floorMod(z, 4) == 1 && !balcony;
                                 var state = lamp ? Blocks.SEA_LANTERN.defaultBlockState()
-                                        : (y / 2) % 2 == 0 ? Blocks.RED_CONCRETE.defaultBlockState() : Blocks.WHITE_CONCRETE.defaultBlockState();
+                                        : (y / 2) % 2 == 0 ? DevMc.RED_CONCRETE().defaultBlockState() : DevMc.WHITE_CONCRETE().defaultBlockState();
                                 if (x > -12) {
-                                    state = y >= 12 && row == 0 ? Blocks.GRAY_CONCRETE.defaultBlockState()
-                                            : y >= 12 && row == 1 && x == -10 ? Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState() : air;
+                                    state = y >= 12 && row == 0 ? DevMc.GRAY_CONCRETE().defaultBlockState()
+                                            : y >= 12 && row == 1 && x == -10 ? DevMc.LIGHT_BLUE_STAINED_GLASS().defaultBlockState() : air;
                                 } else if (balcony && x > -14) {
                                     state = row == 3 && x == -13 && Math.floorMod(z, 3) == 0 ? Blocks.GLOWSTONE.defaultBlockState()
-                                            : row == 3 ? Blocks.WHITE_CONCRETE.defaultBlockState() : air;
+                                            : row == 3 ? DevMc.WHITE_CONCRETE().defaultBlockState() : air;
                                 }
                                 level.setBlock(base.offset(x, y, z), state, 2);
                             }
@@ -1294,7 +1316,7 @@ public final class DevRun {
             } else if (glassBox) {
                 // A lit room (white walls, a dark floor, glowstone in the ceiling) with a hollow box of light grey stained
                 // glass ahead, a white shelf of quartz with dark openings beside the camera and a red "painting" behind the box
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 15),
@@ -1314,7 +1336,7 @@ public final class DevRun {
                 // Standing in a three-sided enclosure of light grey stained glass (open behind and above) in a street: a
                 // red building ahead, white concrete behind, bricks and stone bricks to the sides. The glass reflects the
                 // buildings around, not the sky (the cube sees only the enclosure's glass around the camera)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 5),
@@ -1331,7 +1353,7 @@ public final class DevRun {
                 // walls and ceiling (the iron material class), a quartz floor, light grey stained glass skylights flush
                 // in the ceiling, shop windows set in an iron wall on the right, a mezzanine with a glass railing on the
                 // left and sea lantern strips in the ceiling. Looking along the hall and up at the ceiling
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", -20),
@@ -1354,7 +1376,7 @@ public final class DevRun {
                 // screen and what isn't): a white concrete room at night lit by one lantern on the floor, a black stained
                 // glass wall on the right reflecting the quartz wardrobe, wool dresser and chest on the left and oak and
                 // red wool furniture behind the camera
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s " + (Math.floor(mc.player.getX()) + 0.5) + " " + (Math.floor(mc.player.getY()) + 20) + " " + (Math.floor(mc.player.getZ()) + 0.5) + " "
@@ -1373,7 +1395,7 @@ public final class DevRun {
                 // A closed white wool room at night lit by one lantern on the floor 4 blocks ahead, with light grey
                 // stained glass to its right, behind it and above it and wool to its left: faces pointing at the lantern
                 // must not glow (the user's lamp beside a glass slab, 2026-11-21)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 20),
@@ -1401,7 +1423,7 @@ public final class DevRun {
             } else if (corridor) {
                 // The user's corridor (2026-11-21): light panels in a dark ceiling over a light grey tile floor, grey walls
                 // and brick partitions, closed in at night; the camera looks along it (+Z)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 boolean blockz = Boolean.getBoolean("shaderscompanion.devBlockz");
                 String floor = System.getProperty("shaderscompanion.devCorridorFloor", blockz ? "betterblockz:cray_blockz_0" : "minecraft:smooth_stone");
                 String wall = blockz ? "betterblockz:mint_blockz_8" : "minecraft:gray_concrete";
@@ -1442,7 +1464,7 @@ public final class DevRun {
                 // oak stairs on the left (+X) half, their flat backs to the room and their open steps to the sunlit
                 // outside, and sandstone on the right: smooth lighting must not light the floor, ceiling and side wall
                 // along the stairs with the daylight outside (-PdevToggle=config.lightLeakFix)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
@@ -1458,7 +1480,7 @@ public final class DevRun {
                 // spruce door on the left (+X) half, the outside behind them lit by the sun and by a lantern beside the
                 // doors (-PdevTime=18000 for night), and a closed spruce trapdoor in the ceiling on the right: the room
                 // must stay as dark as with a solid wall (-PdevToggle=config.lightLeakFix). -PdevDoorsOpen opens them.
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 String open = Boolean.getBoolean("shaderscompanion.devDoorsOpen") ? "true" : "false";
                 // -PdevDoorwallBlock=minecraft:iron_block: metal walls, floor and ceiling (reflections of the room near the doors)
                 String walls = System.getProperty("shaderscompanion.devDoorwallBlock", "minecraft:smooth_sandstone");
@@ -1486,7 +1508,7 @@ public final class DevRun {
                 // A white room lit by the sky through a hole in its ceiling behind the camera, a low table of light grey
                 // stained glass ahead and a wall of it at the far end, a red building across the street outside: the
                 // glass reflects the room, never the sky
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 20) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
@@ -1500,7 +1522,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the skyroom scene");
             } else if (turn) {
                 // A water pool below and a black glass wall 3 blocks to the west (yaw 90); the view starts level, looking south (yaw 0)
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -90 0",
@@ -1513,7 +1535,7 @@ public final class DevRun {
             } else if (overlay) {
                 // Superb Warfare's vehicle container (needs -PdevSbw) 4 blocks ahead with a crowbar in hand, which draws its
                 // green placement box, beside a white wall and a grass lawn
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 12),
@@ -1527,7 +1549,7 @@ public final class DevRun {
             } else if (reflectPool) {
                 // A black glass wall ahead and, behind the camera, a pool (2 deep over coloured wool, 6 deep in its far
                 // half) and a stone pillar standing in it: the pool shows only in the glass, for water in reflections
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear", "gamerule advance_time false",
                         "gamerule spawn_mobs false", "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 8),
@@ -1541,7 +1563,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the reflectpool scene");
             } else if (aquarium) {
                 // Water 7 deep over coloured wool, half of it seen through a light grey stained glass wall
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 35),
@@ -1581,7 +1603,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the boat scene");
             } else if (meadow) {
                 // A lawn of grass with patches of tall grass, large ferns and flowers around the camera
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear",
                         "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
@@ -1650,7 +1672,7 @@ public final class DevRun {
             } else if (lodMirror) {
                 // A black glass wall ahead, high above the land, so the glass shows the land behind the camera out to
                 // Distant Horizons' LODs
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 int lift = Integer.getInteger("shaderscompanion.devLift", 30);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 9000), "weather clear",
@@ -1670,13 +1692,13 @@ public final class DevRun {
                     for (int s = -9; s <= 9; s++) {
                         for (int y = -8; y <= 5; y++) {
                             BlockPos p = new BlockPos((int) Math.floor(eye.getX() + 0.5 + dx * 4 + dz * s), eye.getY() + y, (int) Math.floor(eye.getZ() + 0.5 + dz * 4 - dx * s));
-                            level.setBlock(p, Blocks.BLACK_STAINED_GLASS.defaultBlockState(), 2 | 16);
+                            level.setBlock(p, DevMc.BLACK_STAINED_GLASS().defaultBlockState(), 2 | 16);
                         }
                     }
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the lodmirror scene");
             } else if (move) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -35 8",
@@ -1692,7 +1714,7 @@ public final class DevRun {
                 }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the move scene");
             } else if (bright) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set 18000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 25",
@@ -1705,7 +1727,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the bright scene");
             } else if (exposure) {
                 // A lit block of town at night, seen from above: white buildings with glowstone, a lime lawn with sea lanterns
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear",
                         "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule spawn_mobs false",
@@ -1721,7 +1743,7 @@ public final class DevRun {
                 }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the exposure scene");
             } else if (shadows) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 for (String command : new String[]{
                         "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 8",
@@ -1738,7 +1760,7 @@ public final class DevRun {
                 }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the shadows scene");
             } else if (corner || grass) {
-                mc.options.hideGui = true;
+                DevMc.hideGui(true);
                 String[] commands = corner ? new String[]{
                         "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -60 0",
@@ -2485,8 +2507,8 @@ public final class DevRun {
                 for (int y = at.getY() - 3; y <= at.getY() + 6; y++) {
                     BlockPos pos = trunkOffset(at, y, ahead, side, forwardX, forwardZ);
                     var state = level.getBlockState(pos);
-                    if (place ? state.isAir() : state.is(Blocks.BLACK_STAINED_GLASS)) {
-                        level.setBlock(pos, (place ? Blocks.BLACK_STAINED_GLASS : Blocks.AIR).defaultBlockState(), 2);
+                    if (place ? state.isAir() : state.is(DevMc.BLACK_STAINED_GLASS())) {
+                        level.setBlock(pos, (place ? DevMc.BLACK_STAINED_GLASS() : Blocks.AIR).defaultBlockState(), 2);
                         changed++;
                     }
                 }
@@ -2716,7 +2738,7 @@ public final class DevRun {
     }
 
     private static void buildShore(net.minecraft.server.level.ServerLevel level, BlockPos at, int lift) {
-        var wall = Blocks.WHITE_CONCRETE.defaultBlockState();
+        var wall = DevMc.WHITE_CONCRETE().defaultBlockState();
         var light = Blocks.GLOWSTONE.defaultBlockState();
         for (int x = -70; x <= 70; x++) {
             for (int z = 90; z <= 104; z++) {
@@ -2746,7 +2768,7 @@ public final class DevRun {
         // (-PdevNoFacade leaves it out, so the water is mirrored)
         for (int y = 63; y <= (Boolean.getBoolean("shaderscompanion.devNoFacade") ? 62 : 70 + lift); y++) {
             for (int z = -8; z <= 8; z++) {
-                level.setBlock(at.offset(3, y - at.getY(), z), Blocks.BLACK_STAINED_GLASS.defaultBlockState(), 2);
+                level.setBlock(at.offset(3, y - at.getY(), z), DevMc.BLACK_STAINED_GLASS().defaultBlockState(), 2);
             }
         }
         ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the shore at {}", at);
@@ -3225,13 +3247,13 @@ public final class DevRun {
                 phaseTick = ticks;
                 mc.schedule(() -> {
                     mc.disconnectFromWorld(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE);
-                    mc.setScreen(new TitleScreen());
+                    DevMc.setScreen(new TitleScreen());
                 });
             }
         } else if (phase == 31) {
             if (t == 100) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store at the title screen: {}", FarStore.status());
-                mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
+                mc.createWorldOpenFlows().openWorld(WORLD, () -> DevMc.setScreen(new TitleScreen()));
                 phase = 32;
                 phaseTick = ticks;
             }
