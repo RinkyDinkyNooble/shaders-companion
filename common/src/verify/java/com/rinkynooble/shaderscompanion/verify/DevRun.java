@@ -774,9 +774,10 @@ public final class DevRun {
                         "setblock ~ ~1 ~1 " + (System.getProperty("shaderscompanion.devOutlineBlock", "").contains("|")
                                 ? System.getProperty("shaderscompanion.devOutlineBlock").split("[|]")[1] : "minecraft:air"),
                         Boolean.getBoolean("shaderscompanion.devTacz")
-                                ? "item replace entity @s weapon.mainhand with tacz:modern_kinetic_gun{GunId:\"" + System.getProperty("shaderscompanion.devTaczGun", "tacz:ak47") + "\""
+                                // TaCZ 1.21.1 keeps its NBT in the item's custom data
+                                ? "item replace entity @s weapon.mainhand with tacz:modern_kinetic_gun[minecraft:custom_data={GunId:\"" + System.getProperty("shaderscompanion.devTaczGun", "tacz:ak47") + "\""
                                         + (System.getProperty("shaderscompanion.devTaczSight", "").isEmpty() ? ""
-                                        : ",AttachmentSCOPE:{id:\"tacz:attachment\",Count:1b,tag:{AttachmentId:\"" + System.getProperty("shaderscompanion.devTaczSight") + "\"}}") + "}"
+                                        : ",AttachmentSCOPE:{id:\"tacz:attachment\",count:1,components:{\"minecraft:custom_data\":{AttachmentId:\"" + System.getProperty("shaderscompanion.devTaczSight") + "\"}}}") + "}]"
                                 : "item replace entity @s weapon.mainhand with " + System.getProperty("shaderscompanion.devHold", "minecraft:iron_sword"),
                         "item replace entity @s weapon.offhand with " + System.getProperty("shaderscompanion.devHold2", "minecraft:air")}) {
                     mc.player.connection.sendCommand(command);
@@ -963,7 +964,9 @@ public final class DevRun {
             } else if (mobs) {
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "difficulty easy", "tp @s ~ ~20 ~ 0 10",
+                        "gamerule doMobSpawning false", "difficulty easy",
+                        // -PdevMirrorYaw=N: the mobs and mirror scenes turned N degrees (the held item at an angle in the glass)
+                        "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devMirrorYaw", 0) + " 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "summon minecraft:husk ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
                         "summon minecraft:villager ~ ~ ~-4 {NoAI:1b,PersistenceRequired:1b}",
@@ -993,7 +996,7 @@ public final class DevRun {
                     if (Boolean.getBoolean("shaderscompanion.devTacz")) {
                         // A TaCZ gun in hand and armour on, seen in the glass
                         for (String command : new String[]{
-                                "item replace entity @s weapon.mainhand with tacz:modern_kinetic_gun{GunId:\"tacz:ak47\"}",
+                                "item replace entity @s weapon.mainhand with tacz:modern_kinetic_gun[minecraft:custom_data={GunId:\"tacz:ak47\"}]",
                                 "item replace entity @s armor.chest with minecraft:diamond_chestplate",
                                 "item replace entity @s armor.head with minecraft:iron_helmet",
                                 "item replace entity @s armor.legs with minecraft:golden_leggings"}) {
@@ -1684,8 +1687,8 @@ public final class DevRun {
                         "fill ~-14 ~-1 ~-16 ~16 ~-1 ~10 minecraft:smooth_stone", "fill ~-14 ~ ~-16 ~16 ~8 ~10 minecraft:air",
                         "fill ~-10 ~ ~6 ~6 ~4 ~6 minecraft:black_stained_glass",
                         "fill ~-10 ~-1 ~2 ~12 ~-1 ~4 minecraft:grass_block",
-                        "setblock ~1 ~ ~3 minecraft:grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:grass",
-                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:grass",
+                        "setblock ~1 ~ ~3 minecraft:short_grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:short_grass",
+                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:short_grass",
                         "fill ~9 ~ ~-2 ~9 ~4 ~-2 minecraft:bricks", "fill ~-4 ~ ~-6 ~-4 ~3 ~-6 minecraft:oak_log",
                         "fill ~4 ~ ~-9 ~4 ~4 ~-9 minecraft:red_wool",
                         "summon minecraft:husk ~2 ~ ~-4 {NoAI:1b,PersistenceRequired:1b}"}) {
@@ -1749,7 +1752,7 @@ public final class DevRun {
                         "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
                         "tp @s ~ ~20 ~ 0 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:grass_block", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
-                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:grass",
+                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:short_grass",
                         "fill ~-7 ~ ~3 ~7 ~4 ~3 minecraft:black_stained_glass"};
                 for (String command : commands) {
                     mc.player.connection.sendCommand(command);
@@ -1806,13 +1809,23 @@ public final class DevRun {
             // writes it to its config file: put the file back afterwards): the mod's check (FarCoexistence, by reflection) must
             // see it and draw the screen's far terrain again
             boolean dhOff = FAR_DRAW && dhLoaded();
+            // Ports, checked later: -PdevFarDhOffTicks (600, 30 s) of it, the frames with far terrain GL calls counted from 5 s
+            // in (the mod meshes and uploads first) and a shot at the end
+            int offTicks = Integer.getInteger("shaderscompanion.devFarDhOffTicks", 600);
             if (dhOff && ticks - phaseTick == 1) {
                 DhProbe.setRendering(false);
-            } else if (dhOff && ticks - phaseTick == 200) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons' rendering turned off: Far terrain: {}", FarTerrain.terrainStatus());
+            } else if (dhOff && ticks - phaseTick == 100) {
+                dhGlFramesFrom = FarRenderer.glFramesForChecks();
+            } else if (dhOff && ticks - phaseTick == offTicks) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons' rendering turned off: frames whose hook made far terrain GL calls "
+                                + "since 5 s in: {} (of {} s); Far terrain: {} | Far store: {}", FarRenderer.glFramesForChecks() - dhGlFramesFrom, (offTicks - 100) / 20,
+                        FarTerrain.terrainStatus(), FarStore.status());
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in the views with Distant Horizons' rendering off: {}", viewsLine());
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dhoff.png",
+                        mc.getMainRenderTarget(), message -> { });
                 DhProbe.clearRendering();
             }
-            if (ticks - phaseTick >= (dhOff ? 240 : 40)) {
+            if (ticks - phaseTick >= (dhOff ? offTicks + 40 : 40)) {
                 finish(mc);
             }
         } else if (phase == 1 && far && !farSettled(mc)) {
@@ -4110,6 +4123,14 @@ public final class DevRun {
     private static final boolean FAR_VIEW_DUMP = Boolean.getBoolean("shaderscompanion.devFarViewDump");
     private static BlockPos glassAt;
     private static int stopAt = -1;
+    /**
+     * Ports, checked later: -PdevCommandList="far stats;far mode companion;wait:200;lod map 2" runs those client commands
+     * (without the leading /shaderscompanion) one every -PdevCommandGap ticks (100) when the scene ends, before the game
+     * stops; "wait:N" waits N ticks more. The replies are the log's [CHAT] lines.
+     */
+    private static final String[] COMMAND_LIST = System.getProperty("shaderscompanion.devCommandList", "").isBlank() ? new String[0]
+            : System.getProperty("shaderscompanion.devCommandList").split(";");
+    private static int commandIndex;
     private static float glassYaw;
     /**
      * Fix round 2: -PdevFarNearBlocks puts a smooth quartz platform (9 x 9, the feet's block row below the held camera)
@@ -4753,6 +4774,19 @@ public final class DevRun {
             server.execute(() -> glassWalls(server.overworld(), at, yaw, false));
             glassAt = null;
             stopAt = ticks + 40;
+            return;
+        }
+        if (commandIndex < COMMAND_LIST.length && mc.player != null) {
+            String command = COMMAND_LIST[commandIndex++].trim();
+            int gap = Integer.getInteger("shaderscompanion.devCommandGap", 100);
+            if (command.startsWith("wait:")) {
+                gap = Integer.parseInt(command.substring(5));
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: waiting {} ticks | {}", gap, String.join(" | ", DebugOverlay.statusLines()));
+            } else if (!command.isEmpty()) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: /shaderscompanion {}", command);
+                mc.player.connection.sendCommand("shaderscompanion " + command);
+            }
+            stopAt = ticks + gap;
             return;
         }
         if (renderBefore >= 0) {

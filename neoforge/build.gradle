@@ -38,6 +38,10 @@ dependencies {
     if (project.hasProperty('devDh')) {
         devMods "maven.modrinth:distanthorizons:${distanthorizons_version}"
     }
+    // -PdevTacz: TaCZ's official NeoForge 1.21.1 build in the dev client (its two mixins apply only with it)
+    if (project.hasProperty('devTacz')) {
+        devMods "maven.modrinth:timeless-and-classics-zero:${tacz_version}"
+    }
 }
 
 // Every -PdevX=value (or -PdevX alone, as "true") reaches the dev client as the system property shaderscompanion.devX
