@@ -214,11 +214,12 @@ minecraft {
             // -PdevCorridorFloor, -PdevCorridorLamp, -PdevCorridorSmall=true, -PdevCorridorEnd: the corridor scene's blocks.
             // -PdevDoorwallBlock=<block>: the doorwall scene's walls, floor and ceiling (minecraft:iron_block for metal).
             // -PdevRainFloor=a;b;c: the raincover scene without its roof, its floor in bands of those blocks (left to right).
+            // -PdevSway=D: the default scene's view turns D degrees either way every frame, the cube's sections logged each second.
             // -PdevRow=a;b;c: the materials scene places single blocks of those states instead of its vanilla row;
             // -PdevProbe=mekanism,superbwarfare: it also writes the inference's evidence for every block of those mods
             // to research/materials-probe.tsv.
             ['devCamX', 'devCamY', 'devCamZ', 'devShallow', 'devNightVision', 'devImport', 'devImportAt', 'devCorridorFloor', 'devCorridorLamp', 'devCorridorSmall', 'devCorridorEnd',
-             'devRow', 'devProbe', 'devDoorwallBlock', 'devRainFloor'].each { name ->
+             'devRow', 'devProbe', 'devDoorwallBlock', 'devRainFloor', 'devSway'].each { name ->
                 if (project.hasProperty(name)) {
                     property "shaderscompanion.${name}", project.property(name)
                 }

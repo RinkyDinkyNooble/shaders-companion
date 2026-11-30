@@ -24,7 +24,6 @@ import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
@@ -460,7 +459,7 @@ public final class Lattice {
 
     /** Zeroes a whole texture: every texel unknown (the caller restores the 3D binding). */
     private static void clear(int texture, int format, int components) {
-        if (GL.getCapabilities().OpenGL44 || GL.getCapabilities().GL_ARB_clear_texture) {
+        if (Gl.hasClearTexImage()) {
             GL44C.glClearTexImage(texture, 0, format, GL11C.GL_UNSIGNED_INT, (IntBuffer) null);
             return;
         }

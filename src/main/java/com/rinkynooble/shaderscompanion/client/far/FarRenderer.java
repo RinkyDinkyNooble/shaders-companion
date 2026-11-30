@@ -205,8 +205,9 @@ public final class FarRenderer {
         if (!checked) {
             checked = true;
             GLCapabilities caps = GL.getCapabilities();
-            if (!caps.OpenGL43) {
+            if (!Gl.hasGl43()) {
                 problem = "needs OpenGL 4.3";
+                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: off, it needs OpenGL 4.3 or its extensions (the context reports {})", Gl.versionString());
                 return available = false;
             }
             arbClipControl = !caps.OpenGL45 && caps.GL_ARB_clip_control;
@@ -819,7 +820,7 @@ public final class FarRenderer {
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, buffers.instanceIds);
             GL20C.glEnableVertexAttribArray(0);
             GL30C.glVertexAttribIPointer(0, 1, GL11C.GL_INT, 4, 0L);
-            GL33C.glVertexAttribDivisor(0, 1);
+            Gl.vertexAttribDivisor(0, 1);
             vaoInstanceIds = buffers.instanceIdsGeneration + 1;
         }
     }

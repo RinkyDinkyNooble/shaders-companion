@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.4 (unreleased)
+
+- Fixed: with Forge's early loading window turned off (`earlyWindowControl = false` in `config/fml.toml`), the far terrain and the mod's ambient occlusion for ABZA Shader stayed off, even on graphics cards that support them. They now work there too, and `/shaderscompanion status` says why when the far terrain can't draw.
+
 ## 3.0.3 (2026-11-29)
 
 - Comes with ABZA Shader 3.0.2: rain puddles now form on metal blocks too. With the Auto-PBR Material Engine on, blocks it gives a metal look (many decorative modded blocks among them) stayed dry in the rain while the grass beside them got puddles.

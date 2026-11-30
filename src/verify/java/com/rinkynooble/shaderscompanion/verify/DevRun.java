@@ -39,7 +39,9 @@ import org.lwjgl.opengl.GL33C;
  * <ul>
  * <li>default: lifts the player (-PdevLift, 60 blocks), shows the debug overlay, waits until the cube has been drawn N
  * more times, saves the cube and a screenshot, quits. From above, the up face must be empty sky, the down face a map
- * of the ground and the side faces horizons.</li>
+ * of the ground and the side faces horizons. -PdevSway=D turns the view D degrees either way of south every frame,
+ * once a second (a view that changes every frame, as while turning the mouse), logs the chunk sections within the
+ * cube's range by build state ahead and behind every second, and saves after -PdevWait ticks instead (3.0.4).</li>
  * <li>-PdevScene=hand: on foot on a white floor before a white wall 2 blocks ahead (with a quartz block and a slab), a
  * held item (a TaCZ AK-47 with -PdevTacz, else an iron sword); with -PdevShowHand the hand and HUD stay drawn, and
  * -PdevStrafe -PdevBurst=N -PdevToggle=... walks left during each burst so the item sways over the wall and floor (for
@@ -250,6 +252,8 @@ public final class DevRun {
     private static final boolean STRAFE = Boolean.getBoolean("shaderscompanion.devStrafe");
     /** -PdevShowHand: the hand, held item and HUD stay drawn once the scene is built (scenes hide them by default). */
     private static final boolean SHOW_HAND = Boolean.getBoolean("shaderscompanion.devShowHand");
+    /** -PdevSway=D: the default scene's view turns D degrees either way every frame (see the class comment). */
+    private static final float SWAY = Float.parseFloat(System.getProperty("shaderscompanion.devSway", "0"));
     private static float panBaseYaw = Float.NaN;
     private static net.minecraft.world.phys.Vec3 panBasePos;
     /** Ticks a round waits after the pack reloads before its timed ticks. */
@@ -456,6 +460,13 @@ public final class DevRun {
                 framesTimed++;
             }
             lastFrameStart = now;
+            Minecraft mc = Minecraft.getInstance();
+            if (SWAY != 0.0F && SCENE.isEmpty() && phase == 1 && mc.player != null) {
+                // -PdevSway: a new yaw every frame (the camera takes the local player's yaw as it is, not between ticks)
+                float yaw = SWAY * (float) Math.sin(now / 1.0E9 * 2.0 * Math.PI);
+                mc.player.setYRot(yaw);
+                mc.player.yRotO = yaw;
+            }
             GL33C.glQueryCounter(frameQueries[slot * 2], GL33C.GL_TIMESTAMP);
             frameStarted = true;
             PassProfiler.beginFrame();
@@ -625,6 +636,7 @@ public final class DevRun {
         boolean materials = SCENE.equals("materials");
         boolean rainCover = SCENE.equals("raincover");
         boolean far = FAR;
+        boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
             // The far scene's view held still (the window takes mouse input while it has the focus); M4: -PdevYaw with
             // -PdevFarGlass, to look at a glass wall, and in a held camera's toggle rounds (until M4 they looked east, the
@@ -2086,9 +2098,17 @@ public final class DevRun {
             }
         } else if (phase == 1 && shadows && ticks - phaseTick < WAIT_TICKS + 50) {
             // The last pose settles before the usual shots
+        } else if (phase == 1 && sway && ticks - phaseTick < WAIT_TICKS) {
+            if ((ticks - phaseTick) % 20 == 0) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, sway tick {}: {}", ticks - phaseTick,
+                        com.rinkynooble.shaderscompanion.client.CubeSectionsProbe.describe(mc));
+            }
         } else if (phase == 1 && grass && ticks - phaseTick == WAIT_TICKS - 6) {
             Screenshot.grab(mc.gameDirectory, "shaderscompanion-grass-" + System.currentTimeMillis() + "-on-early.png", mc.getMainRenderTarget(), message -> { });
-        } else if (phase == 1 && (far || (pool || hand || mobs || corner || grass || ocean || match || materials || shadows || aquarium || overlay || turn || city || reflectPool || facade || glassBox || street || stairWall || doorWall || store || lampGlass || bedroom || corridor ? ticks - phaseTick >= WAIT_TICKS : CubeView.framesDrawn() >= START_FRAME + DUMP_FRAMES))) {
+        } else if (phase == 1 && (far || (pool || hand || mobs || corner || grass || ocean || match || materials || shadows || aquarium || overlay || turn || city || reflectPool || facade || glassBox || street || stairWall || doorWall || store || lampGlass || bedroom || corridor || sway ? ticks - phaseTick >= WAIT_TICKS : CubeView.framesDrawn() >= START_FRAME + DUMP_FRAMES))) {
+            if (sway) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, sway at the dump: {}", com.rinkynooble.shaderscompanion.client.CubeSectionsProbe.describe(mc));
+            }
             // The usual shots: timed scenes after WAIT_TICKS (turn is listed only to hold them back; its own branch above
             // takes over at WAIT_TICKS), the others once the mod has drawn DUMP_FRAMES frames
             if (noShaders) {
