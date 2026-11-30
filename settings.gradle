@@ -8,10 +8,25 @@ pluginManagement {
 
 rootProject.name = 'shaderscompanion'
 
-// common: the code both loaders share (most of the mod, its mixins into Iris, Sodium and vanilla included), compiled
-// against vanilla only as a check. Each loader compiles the common sources again itself with its own, so the Fabric
-// build writes the intermediary refmap for them.
-include 'common', 'neoforge'
-if (!providers.gradleProperty('noFabric').isPresent()) {
-    include 'fabric'
+// Shaders Companion for Minecraft 26.1.x, 26.2 and 26.3, on NeoForge and Fabric (the Fabric jars also serve Quilt).
+// One project per Minecraft line and loader (:mc26_1:fabric, :mc26_1:neoforge, :mc26_2:fabric and so on), each in
+// versions/<line>/<loader>, configured by the root build.gradle. Each compiles the shared code (common/src/main), its
+// line's shims (common/src/v26_1, v26_2 or v26_3) and its loader's code against that line's Minecraft, Iris and Sodium;
+// versions/<line>/gradle.properties holds the line's versions. -Pmc=26.1 (or 26.2, 26.3; several with commas) leaves the
+// other lines out, -PnoFabric and -PnoNeoForge a loader: quicker builds and dev runs.
+def lines = ['26.1', '26.2', '26.3']
+def only = providers.gradleProperty('mc').orNull
+def loaders = []
+if (!providers.gradleProperty('noNeoForge').isPresent()) loaders << 'neoforge'
+if (!providers.gradleProperty('noFabric').isPresent()) loaders << 'fabric'
+lines.each { line ->
+    if (only != null && !only.split(',').collect { it.trim() }.contains(line)) {
+        return
+    }
+    def lineProject = ':mc' + line.replace('.', '_')
+    loaders.each { loader ->
+        include "${lineProject}:${loader}"
+        project("${lineProject}:${loader}").projectDir = file("versions/${line}/${loader}")
+    }
+    project(lineProject).projectDir = file("versions/${line}")
 }

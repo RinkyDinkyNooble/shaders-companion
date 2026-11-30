@@ -284,7 +284,7 @@ public final class FarNet {
                 z += unzigzag(buf.readVarInt());
                 range(x, -1_900_000, 1_900_000);
                 range(z, -1_900_000, 1_900_000);
-                chunks[i] = net.minecraft.world.level.ChunkPos.asLong(x, z);
+                chunks[i] = net.minecraft.world.level.ChunkPos.pack(x, z);
                 stamps[i] = buf.readInt();
             }
             return new Offer(epoch, id, chunks, stamps);

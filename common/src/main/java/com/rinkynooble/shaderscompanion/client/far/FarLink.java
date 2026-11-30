@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.far.ColumnWire;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
@@ -172,8 +173,8 @@ public final class FarLink implements FarNet.ClientSide {
     /** Each client tick: forgets a hello of a level gone, replies once the store runs, sends what waits. */
     public static void tick(Minecraft mc) {
         if (mc.player != null) {
-            playerChunkX = mc.player.chunkPosition().x;
-            playerChunkZ = mc.player.chunkPosition().z;
+            playerChunkX = mc.player.chunkPosition().x();
+            playerChunkZ = mc.player.chunkPosition().z();
         }
         if (helloLevel != null && helloLevel != mc.level) {
             hello = null;
@@ -205,7 +206,7 @@ public final class FarLink implements FarNet.ClientSide {
                     stoppedAt = now;
                     declined = "stopped: " + stop.reason();
                     if (!stop.reason().equals("the far store is off")) {
-                        mc.gui.getChat().addMessage(Component.literal("Shaders Companion: no more far terrain from this server (" + stop.reason() + ")")
+                        Mc.chat(Component.literal("Shaders Companion: no more far terrain from this server (" + stop.reason() + ")")
                                 .withStyle(ChatFormatting.GRAY));
                     }
                 }
@@ -266,7 +267,7 @@ public final class FarLink implements FarNet.ClientSide {
         Component deny = Component.literal("[turn it off for this server]").withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA)
                 .withClickEvent(new ClickEvent.RunCommand("/shaderscompanion far server deny"))
                 .withHoverEvent(new HoverEvent.ShowText(Component.literal("/shaderscompanion far server deny"))));
-        mc.gui.getChat().addMessage(Component.literal(String.format("Shaders Companion: this server shares its far terrain. The world's saved chunks within %d blocks "
+        Mc.chat(Component.literal(String.format("Shaders Companion: this server shares its far terrain. The world's saved chunks within %d blocks "
                 + "of you come in the background (at most %d MB on disk for this server). ", radius * 16, Config.FAR_SERVER_DISK_MB.get())).withStyle(ChatFormatting.GRAY)
                 .append(deny));
     }

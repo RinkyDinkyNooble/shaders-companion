@@ -1,14 +1,13 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import java.lang.reflect.Field;
-import java.util.ArrayDeque;
-import java.util.Map;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer;
-import net.caffeinemc.mods.sodium.client.render.chunk.TaskQueueType;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.SortBehavior;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
@@ -22,6 +21,9 @@ final class SodiumAccess {
     private static final Field REGIONS = field(RenderSectionManager.class, "regions");
     private static final Field CHUNK_RENDERER = field(RenderSectionManager.class, "chunkRenderer");
     private static final Field TASK_LISTS = field(RenderSectionManager.class, "taskLists");
+    private static final Field TASK_BASE_X = field(DeferredTaskList.class, "baseOffsetX");
+    private static final Field TASK_BASE_Z = field(DeferredTaskList.class, "baseOffsetZ");
+    private static final Field REGION_SECTIONS = field(RenderRegion.class, "sections");
     private static final Field SORT_BEHAVIOR = field(RenderSectionManager.class, "sortBehavior");
     private static final Field VERTEX_TYPE = field(ShaderChunkRenderer.class, "vertexType");
 
@@ -60,9 +62,25 @@ final class SodiumAccess {
         return SORT_BEHAVIOR.get(sections) != SortBehavior.OFF;
     }
 
-    /** The visibility pass's build queues, which this frame's chunk update submits from. */
-    @SuppressWarnings("unchecked")
-    static Map<TaskQueueType, ArrayDeque<RenderSection>> taskLists(RenderSectionManager sections) throws IllegalAccessException {
-        return (Map<TaskQueueType, ArrayDeque<RenderSection>>) TASK_LISTS.get(sections);
+    /**
+     * The culler's build list, which this frame's chunk update submits from (Sodium 0.9: a heap of packed section
+     * positions, null before the first cull).
+     */
+    static DeferredTaskList taskLists(RenderSectionManager sections) throws IllegalAccessException {
+        return (DeferredTaskList) TASK_LISTS.get(sections);
+    }
+
+    /** The section coordinates a build list's packed positions count from (x and z; y counts from -128). */
+    static int baseOffsetX(DeferredTaskList list) throws IllegalAccessException {
+        return TASK_BASE_X.getInt(list);
+    }
+
+    static int baseOffsetZ(DeferredTaskList list) throws IllegalAccessException {
+        return TASK_BASE_Z.getInt(list);
+    }
+
+    /** A region's sections by local index (Sodium 0.9 keeps no getter for them; null where none is loaded). */
+    static RenderSection[] sections(RenderRegion region) throws IllegalAccessException {
+        return (RenderSection[]) REGION_SECTIONS.get(region);
     }
 }

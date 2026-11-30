@@ -227,7 +227,7 @@ public final class DoorLight {
                     markAround(rebuild, door);
                 }
                 for (long section : rebuild) {
-                    mc.levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
+                    Mc.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
                 }
             }
             level = wanted;
@@ -263,7 +263,7 @@ public final class DoorLight {
     /** Every loaded section near the camera, when the fix starts in a world already loaded. */
     private static void scanLoaded(Minecraft mc) {
         int radius = mc.options.getEffectiveRenderDistance() + 1;
-        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : mc.gameRenderer.getMainCamera().blockPosition());
+        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : Mc.camera().blockPosition());
         for (int x = centre.x() - radius; x <= centre.x() + radius; x++) {
             for (int z = centre.z() - radius; z <= centre.z() + radius; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
@@ -405,7 +405,7 @@ public final class DoorLight {
         }
         publish(merged, sections, allDoors);
         for (long section : rebuild) {
-            mc.levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
+            Mc.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
         }
         changed.clear();
         firstChange = lastChange = -1;
@@ -603,7 +603,7 @@ public final class DoorLight {
                     continue;
                 }
                 BlockState state = level.getBlockState(to.set(next));
-                int lightBlock = state.getLightBlock();
+                int lightBlock = state.getLightDampening();
                 // As the light engine does: full sky light falls straight down through blocks that don't dim it
                 int nextValue = layer == LightLayer.SKY && direction == Direction.DOWN && value == 15 && lightBlock == 0
                         ? 15 : value - Math.max(1, lightBlock);

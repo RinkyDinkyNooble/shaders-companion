@@ -150,7 +150,7 @@ final class FarCapture {
     }
 
     private Column column(int x, int z) {
-        long key = ChunkPos.asLong(x, z);
+        long key = ChunkPos.pack(x, z);
         Column column = columns.get(key);
         if (column == null) {
             column = new Column(x, z, sections);
@@ -183,7 +183,7 @@ final class FarCapture {
 
     /** A chunk unloads: its dirty sections are copied now, the last copy the client will see (within the frame's allowance). */
     void chunkUnloaded(LevelChunk chunk) {
-        Column column = columns.remove(ChunkPos.asLong(chunk.getPos().x, chunk.getPos().z));
+        Column column = columns.remove(ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z()));
         if (column == null) {
             return;
         }
@@ -315,7 +315,7 @@ final class FarCapture {
         column.removed = true;
         pendingSections -= column.dirtyCount;
         column.dirtyCount = 0;
-        columns.remove(ChunkPos.asLong(column.x, column.z));
+        columns.remove(ChunkPos.pack(column.x, column.z));
     }
 
     private void capture(LevelChunk chunk, int index) {

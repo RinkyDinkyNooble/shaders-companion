@@ -134,7 +134,7 @@ final class FarFeed {
 
     /** A column arrived (worker thread): stored when it was asked for and reads cleanly. */
     void column(FarNodes store, FarNet.Column column, long now) {
-        long pos = ChunkPos.asLong(column.x(), column.z());
+        long pos = ChunkPos.pack(column.x(), column.z());
         int askedStamp = wanted.get(pos);
         if (askedStamp == Integer.MIN_VALUE) {
             unasked++;

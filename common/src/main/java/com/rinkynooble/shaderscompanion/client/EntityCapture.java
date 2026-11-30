@@ -1,8 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -15,7 +13,6 @@ import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -26,7 +23,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -46,7 +43,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
  * how far they moved. Drawing through the renderers is most of the mod's processor time in crowded places; a copy
  * costs a few microseconds. Kept vertices also stand in for a mob the time budget leaves out.
  */
-final class EntityCapture implements MultiBufferSource {
+final class EntityCapture {
     /** Bytes per vertex: position float3, colour ubyte4, texture float2, light ushort2, normal byte4, id ushort2. */
     static final int STRIDE = 36;
     static final int KIND_OPAQUE = 0;
@@ -344,17 +341,19 @@ final class EntityCapture implements MultiBufferSource {
                 continue;
             }
             for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
-                RenderSection section = region.getSection(index);
-                if (section == null) {
+                // Sodium 0.9 keeps a section's block entities on its region, by the section's local index
+                BlockEntity[] culled = region.getCulledBlockEntities(index);
+                BlockEntity[] global = region.getGlobalBlockEntities(index);
+                if (culled == null && global == null) {
                     continue;
                 }
-                double sx = (section.getChunkX() << 4) - origin.x;
-                double sz = (section.getChunkZ() << 4) - origin.z;
+                double sx = ((region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4) - origin.x;
+                double sz = ((region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4) - origin.z;
                 if (CubeView.nearestDistanceSq(sx, 0.0, sz, sx + 16.0, 0.0, sz + 16.0) > maxDistanceSq) {
                     continue;
                 }
-                this.addBlockEntities(section.getCulledBlockEntities(), origin, seen, maxDistanceSq);
-                this.addBlockEntities(section.getGlobalBlockEntities(), origin, seen, maxDistanceSq);
+                this.addBlockEntities(culled, origin, seen, maxDistanceSq);
+                this.addBlockEntities(global, origin, seen, maxDistanceSq);
             }
         }
         if (this.blockCandidates.isEmpty()) {
@@ -384,7 +383,7 @@ final class EntityCapture implements MultiBufferSource {
                     this.blockEntitiesDrawn++;
                     this.keep(blockEntity, marks, x, y, z);
                 } catch (Throwable t) {
-                    this.fail(marks, blockEntity.getType(), "block entity " + BlockEntityType.getKey(blockEntity.getType()), t);
+                    this.fail(marks, blockEntity.getType(), "block entity " + BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()), t);
                 }
             }
         }
@@ -486,7 +485,6 @@ final class EntityCapture implements MultiBufferSource {
         return batches;
     }
 
-    @Override
     public VertexConsumer getBuffer(RenderType asked) {
         RenderType type = RenderTypeTextures.unwrap(asked);
         Sink sink = this.sinks.get(type);
@@ -521,7 +519,7 @@ final class EntityCapture implements MultiBufferSource {
     /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
     private static TypeInfo resolve(RenderType type) {
         try {
-            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS || !RenderTypeTextures.available()) {
+            if (!EntityDraw.entityQuads(type) || !RenderTypeTextures.available()) {
                 return SKIP;
             }
             String name = RenderTypeTextures.name(type);

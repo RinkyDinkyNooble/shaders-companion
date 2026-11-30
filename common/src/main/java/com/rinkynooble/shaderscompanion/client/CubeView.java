@@ -3,14 +3,13 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.nio.FloatBuffer;
-import java.util.ArrayDeque;
-import java.util.Map;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkUpdateTypes;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
-import net.caffeinemc.mods.sodium.client.render.chunk.TaskQueueType;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.DeferredTaskList;
+import net.caffeinemc.mods.sodium.client.util.MathUtil;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -457,10 +456,10 @@ public final class CubeView {
     /**
      * Sodium builds only the sections its main view or Iris's shadow pass has seen, so terrain behind the player may
      * have no mesh. Queues the unbuilt sections within the cube's range for building, the way Sodium's own visibility
-     * pass does (the same queues by the same rule, within their size limits); this frame's chunk update then submits
-     * them. The 1.20.1 build queues them in its frame hook, which works there because Embeddium 0.3.31 submits its
-     * build lists before its visibility pass replaces them; Sodium 0.8 replaces them first whenever the view changed,
-     * so here they are queued at the start of Sodium's chunk update, after that frame's visibility pass.
+     * pass does; this frame's chunk update then submits them. The 1.20.1 build queues them in its frame hook, which
+     * works there because Embeddium 0.3.31 submits its build lists before its visibility pass replaces them; Sodium 0.8
+     * and 0.9 replace them first, so here they are queued at the start of Sodium's chunk update, after that frame's
+     * visibility pass.
      */
     /** This frame's build request (CubeView drew), taken by {@link #beforeChunkUpdate}: the camera and the cube's range. */
     private static Vec3 buildCamera;
@@ -484,13 +483,32 @@ public final class CubeView {
         }
     }
 
+    /** The build list the cube's sections were last added to, and the sections added to it (packed positions). */
+    private static Object queuedList;
+    private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet queuedInList = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+
+    /**
+     * Sodium 0.9's culler hands the chunk update one build list for the frame (a heap of packed section positions,
+     * lowest first, replaced whenever a cull finishes), which this frame's update drains within its budget. The cube's
+     * unbuilt sections within its range go in with the priority Sodium gives a section of the same kind in view (its
+     * build kind, the distance, the in-view bias), each once per list.
+     */
     private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
             throws IllegalAccessException {
-        Map<TaskQueueType, ArrayDeque<RenderSection>> queues = SodiumAccess.taskLists(sections);
-        if (queues == null) {
+        DeferredTaskList list = SodiumAccess.taskLists(sections);
+        if (list == null) {
             return;
         }
-        TaskQueueType importantQueue = SodiumClientMod.options().performance.chunkBuildDeferMode.getImportantRebuildQueueType();
+        if (list != queuedList) {
+            queuedList = list;
+            queuedInList.clear();
+        }
+        int baseX = SodiumAccess.baseOffsetX(list);
+        int baseZ = SodiumAccess.baseOffsetZ(list);
+        int cameraX = (int) Math.floor(camera.x);
+        int cameraY = (int) Math.floor(camera.y);
+        int cameraZ = (int) Math.floor(camera.z);
+        float invMaxDistance = 3.0F / Math.max(16.0F, maxDistance);
         double maxDistanceSq = (double) maxDistance * maxDistance;
         int queued = 0;
         for (RenderRegion region : regions.getLoadedRegions()) {
@@ -500,9 +518,8 @@ public final class CubeView {
             if (nearestDistanceSq(rx, ry, rz, rx + 128.0, ry + 64.0, rz + 128.0) > maxDistanceSq) {
                 continue;
             }
-            for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
-                RenderSection section = region.getSection(index);
-                if (section == null || section.isDisposed() || section.getRunningJob() != null) {
+            for (RenderSection section : SodiumAccess.sections(region)) {
+                if (section == null || section.isDisposed()) {
                     continue;
                 }
                 int type = section.getPendingUpdate();
@@ -515,12 +532,24 @@ public final class CubeView {
                 if (nearestDistanceSq(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0) > maxDistanceSq) {
                     continue;
                 }
-                TaskQueueType queueType = ChunkUpdateTypes.getQueueType(type, importantQueue, importantQueue);
-                ArrayDeque<RenderSection> queue = queues.get(queueType);
-                if (queue != null && queue.size() < queueType.queueSizeLimit() && !queue.contains(section)) {
-                    queue.add(section);
-                    queued++;
+                int localX = section.getChunkX() - baseX;
+                int localY = section.getChunkY() + 128;
+                int localZ = section.getChunkZ() - baseZ;
+                if ((localX | localY | localZ) < 0 || localX > 1023 || localY > 1023 || localZ > 1023) {
+                    continue;
                 }
+                long position = (long) localX << 20 | (long) localY << 10 | localZ;
+                if (!queuedInList.add(position)) {
+                    continue;
+                }
+                // TaskCollectingTree.getSectionPriority for a section in view, without its waiting-time term
+                int dx = section.getCenterX() - cameraX;
+                int dy = section.getCenterY() - cameraY;
+                int dz = section.getCenterZ() - cameraZ;
+                float distance = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                float priority = ChunkUpdateTypes.getPriorityValue(type) + distance * invMaxDistance + Math.max(distance, 50.0F) * 0.012F - 3.0F;
+                list.enqueue((long) MathUtil.floatToComparableInt(priority) << 32 | position);
+                queued++;
             }
         }
         sectionsQueued = queued;

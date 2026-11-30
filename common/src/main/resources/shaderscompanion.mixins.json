@@ -3,8 +3,7 @@
   "minVersion": "0.8.5",
   "package": "com.rinkynooble.shaderscompanion.mixin",
   "plugin": "com.rinkynooble.shaderscompanion.mixin.MixinPlugin",
-  "compatibilityLevel": "JAVA_21",
-  "refmap": "shaderscompanion.refmap.json",
+  "compatibilityLevel": "JAVA_25",
   "mixins": [
     "ChunkMapMixin"
   ],
@@ -23,7 +22,7 @@
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "ModelManagerMixin",
-    "RenderBuffersMixin",
+    "CaptureBuffersMixin",
     "RenderSetupAccessor",
     "RenderTypeAccessor",
     "SpriteContentsAccessor",

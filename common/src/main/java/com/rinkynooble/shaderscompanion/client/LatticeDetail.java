@@ -7,11 +7,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
@@ -161,23 +161,24 @@ final class LatticeDetail {
     }
 
     /**
-     * The model's quads in block coordinates (each 4 corners, x y z), leaving out translucent parts; null when the model
-     * has no render types (the caller falls back to the block's outline boxes).
+     * The model's quads in block coordinates (each 4 corners, x y z), leaving out translucent ones; null when the model
+     * has no parts (the caller falls back to the block's outline boxes).
      */
     private static float[][] modelQuads(BlockState state, ClientLevel level, BlockPos pos) {
-        BlockStateModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+        BlockStateModel model = ClientPlatform.blockModel(state);
         random.setSeed(42L);
-        List<ChunkSectionLayer> layers = ClientPlatform.INSTANCE.blockLayers(model, state, random, level, pos);
+        List<BlockStateModelPart> parts = new ArrayList<>(2);
+        ClientPlatform.INSTANCE.collectParts(model, state, random, level, pos, parts);
+        if (parts.isEmpty()) {
+            return null;
+        }
         List<float[]> out = new ArrayList<>();
-        boolean any = false;
-        for (ChunkSectionLayer layer : layers) {
-            any = true;
-            if (layer == ChunkSectionLayer.TRANSLUCENT) {
-                continue;
-            }
+        for (BlockStateModelPart part : parts) {
             for (Direction side : SIDES) {
-                random.setSeed(42L);
-                for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, side, random, level, pos, layer)) {
+                for (BakedQuad quad : part.getQuads(side)) {
+                    if (quad.materialInfo().layer() == ChunkSectionLayer.TRANSLUCENT) {
+                        continue;
+                    }
                     float[] corners = new float[12];
                     for (int v = 0; v < 4; v++) {
                         org.joml.Vector3fc corner = quad.position(v);
@@ -188,9 +189,6 @@ final class LatticeDetail {
                     out.add(corners);
                 }
             }
-        }
-        if (!any) {
-            return null;
         }
         return out.toArray(new float[0][]);
     }

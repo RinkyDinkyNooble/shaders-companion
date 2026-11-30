@@ -108,7 +108,7 @@ public final class SavedChunks {
             return Long.MIN_VALUE;
         }
         try {
-            return ChunkPos.asLong(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+            return ChunkPos.pack(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
         } catch (NumberFormatException e) {
             return Long.MIN_VALUE;
         }
@@ -149,7 +149,7 @@ public final class SavedChunks {
                 if (header.getInt(i * 4) == 0 || Math.abs(cx - centerX) > radius || Math.abs(cz - centerZ) > radius) {
                     continue;
                 }
-                sink.accept(ChunkPos.asLong(cx, cz), header.getInt(4096 + i * 4));
+                sink.accept(ChunkPos.pack(cx, cz), header.getInt(4096 + i * 4));
             }
         }
     }
@@ -165,7 +165,7 @@ public final class SavedChunks {
 
     /** Asks the server's IO worker for a chunk's saved copy (any thread). */
     public CompletableFuture<Optional<CompoundTag>> read(long chunk) {
-        return chunkMap.read(new ChunkPos(chunk));
+        return chunkMap.read(ChunkPos.unpack(chunk));
     }
 
     /**
@@ -178,7 +178,7 @@ public final class SavedChunks {
         }
         // As ChunkMap's own upgrade on load (private there): the data fixers with the level's dimension and generator as context
         return chunkMap.upgradeChunkTag(tag.copy(), -1,
-                ChunkMap.getChunkDataFixContextTag(level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()));
+                ChunkMap.getChunkDataFixContextTag(level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()), dataVersion);
     }
 
     /** Whether a saved chunk (brought up to date) is complete and lit. */
@@ -290,7 +290,7 @@ public final class SavedChunks {
             int within = (int) (key & 15);
             int cx = gx * 4 + (within >> 2 & 1) * 2 + (within & 1);
             int cz = gz * 4 + (within >> 3 & 1) * 2 + (within >> 1 & 1);
-            order[i] = ChunkPos.asLong(cx, cz);
+            order[i] = ChunkPos.pack(cx, cz);
         }
         return order;
     }

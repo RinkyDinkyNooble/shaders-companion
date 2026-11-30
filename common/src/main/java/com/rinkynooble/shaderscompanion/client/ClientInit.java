@@ -24,9 +24,28 @@ public final class ClientInit {
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
     }
 
-    /** Once the game has started (its texture manager exists), on the render thread. */
+    private static boolean setupPending;
+
+    /**
+     * Once the game has started (its texture manager exists), on the render thread. Off OpenGL nothing is made
+     * ({@link Backend}); before the GPU device exists the setup waits for the first frame.
+     */
     public static void clientSetup() {
-        CubeTextures.register();
+        if (!Backend.known()) {
+            setupPending = true;
+            return;
+        }
+        setupPending = false;
+        if (Backend.openGl()) {
+            CubeTextures.register();
+        }
+    }
+
+    /** From the frame hook: the setup, if it had to wait for the GPU device. */
+    static void setupIfPending() {
+        if (setupPending) {
+            clientSetup();
+        }
     }
 
     /** The integrated server saves a chunk (its thread): the far store's auto import reads it later. */
@@ -57,15 +76,15 @@ public final class ClientInit {
     /** A chunk arrived in the client's level. */
     public static void chunkLoaded(Level level, ChunkAccess chunk) {
         if (level.isClientSide()) {
-            Lattice.markChunk(chunk.getPos().x, chunk.getPos().z);
-            FarStore.chunkLoaded(level, chunk.getPos().x, chunk.getPos().z);
+            Lattice.markChunk(chunk.getPos().x(), chunk.getPos().z());
+            FarStore.chunkLoaded(level, chunk.getPos().x(), chunk.getPos().z());
         }
     }
 
     /** A chunk left the client's level. */
     public static void chunkUnloaded(Level level, ChunkAccess chunk) {
         if (level.isClientSide()) {
-            Lattice.markChunk(chunk.getPos().x, chunk.getPos().z);
+            Lattice.markChunk(chunk.getPos().x(), chunk.getPos().z());
             if (chunk instanceof LevelChunk levelChunk) {
                 FarStore.chunkUnloaded(level, levelChunk);
             }

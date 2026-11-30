@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.mixin;
 
 import com.rinkynooble.shaderscompanion.client.CubeView;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
+import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = RenderSectionManager.class, remap = false)
 public abstract class SodiumChunkUpdateMixin {
     @Inject(method = "updateChunks", at = @At("HEAD"))
-    private void shaderscompanion$queueCubeSections(boolean updateImmediately, CallbackInfo ci) {
+    private void shaderscompanion$queueCubeSections(Viewport viewport, boolean updateImmediately, CallbackInfo ci) {
         if (!ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
             CubeView.beforeChunkUpdate((RenderSectionManager) (Object) this);
         }

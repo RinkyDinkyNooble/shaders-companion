@@ -617,7 +617,7 @@ final class MirrorPlaneSearch {
         if (known == null) {
             boolean value;
             try {
-                value = ClientPlatform.INSTANCE.blockLayers(mc.getBlockRenderer().getBlockModel(state), state, RANDOM, null, null).contains(ChunkSectionLayer.TRANSLUCENT);
+                value = ClientPlatform.INSTANCE.blockLayers(ClientPlatform.blockModel(state), state, RANDOM, null, null).contains(ChunkSectionLayer.TRANSLUCENT);
             } catch (RuntimeException e) {
                 value = false;
             }

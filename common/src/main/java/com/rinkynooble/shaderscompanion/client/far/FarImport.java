@@ -110,8 +110,8 @@ final class FarImport {
         int n = 0;
         for (int cz = centerZ - radius; cz <= centerZ + radius; cz++) {
             for (int cx = centerX - radius; cx <= centerX + radius; cx++) {
-                if (regions.contains(ChunkPos.asLong(cx >> 5, cz >> 5))) {
-                    chunks[n++] = ChunkPos.asLong(cx, cz);
+                if (regions.contains(ChunkPos.pack(cx >> 5, cz >> 5))) {
+                    chunks[n++] = ChunkPos.pack(cx, cz);
                 }
             }
         }

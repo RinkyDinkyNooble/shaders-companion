@@ -3,7 +3,6 @@ package com.rinkynooble.shaderscompanion.client;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.function.IntSupplier;
-import com.mojang.blaze3d.opengl.GlStateManager;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL14C;
@@ -115,7 +114,7 @@ final class CompanionTexture implements IntSupplier {
     /** The GL texture name, for the mod's own use (not counted as a request). */
     int glId() {
         if (this.id == -1) {
-            this.id = GlStateManager._genTexture();
+            this.id = Gl.genTexture();
         }
         int id = this.id;
         if (!this.created) {
@@ -133,7 +132,7 @@ final class CompanionTexture implements IntSupplier {
     /** Deletes the GL texture; the next use makes a new one. */
     void releaseId() {
         if (this.id != -1) {
-            GlStateManager._deleteTexture(this.id);
+            Gl.deleteTexture(this.id);
             this.id = -1;
         }
         this.created = false;

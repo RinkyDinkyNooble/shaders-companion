@@ -2,8 +2,7 @@
   "required": true,
   "minVersion": "0.8.5",
   "package": "com.rinkynooble.shaderscompanion.fabric.verify.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "refmap": "shaderscompanion-verify.refmap.json",
+  "compatibilityLevel": "JAVA_25",
   "client": [
     "DevGameRendererMixin",
     "DevMinecraftMixin"

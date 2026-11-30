@@ -11,15 +11,17 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
-import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
@@ -291,7 +293,7 @@ public final class StateColors {
             info[id] = 0;
             return;
         }
-        BlockStateModel model = mc.getBlockRenderer().getBlockModel(state);
+        BlockStateModel model = ClientPlatform.blockModel(state);
         @SuppressWarnings("unchecked")
         List<BakedQuad>[] byFace = new List[6];
         List<BakedQuad> all = new ArrayList<>();
@@ -334,9 +336,9 @@ public final class StateColors {
                         continue;
                     }
                     float[] s = quadRegion(quad);
-                    double[] sum = quad.isTinted() ? tinted : plain;
-                    if (quad.isTinted() && tintIndex < 0) {
-                        tintIndex = quad.tintIndex();
+                    double[] sum = quad.materialInfo().isTinted() ? tinted : plain;
+                    if (quad.materialInfo().isTinted() && tintIndex < 0) {
+                        tintIndex = quad.materialInfo().tintIndex();
                     }
                     sum[0] += s[0] * area;
                     sum[1] += s[1] * area;
@@ -426,11 +428,16 @@ public final class StateColors {
     }
 
     private static int probe(Minecraft mc, BlockState state, int tintIndex) {
+        // Since 26.1 a block's tints are sources per tint index (none: -1, as the old getColor answered)
+        BlockTintSource source = mc.getBlockColors().getTintSource(state, tintIndex);
+        if (source == null) {
+            return -1;
+        }
         try {
-            return mc.getBlockColors().getColor(state, PROBE, BlockPos.ZERO, tintIndex);
+            return source.colorInWorld(state, PROBE, BlockPos.ZERO);
         } catch (RuntimeException e) {
             try {
-                return mc.getBlockColors().getColor(state, null, null, tintIndex);
+                return source.color(state);
             } catch (RuntimeException e2) {
                 return -1;
             }
@@ -459,7 +466,7 @@ public final class StateColors {
 
     /** The sprite pixels a quad's UVs cover. */
     private static float[] quadRegion(BakedQuad quad) {
-        TextureAtlasSprite sprite = quad.sprite();
+        TextureAtlasSprite sprite = quad.materialInfo().sprite();
         float uMin = Float.MAX_VALUE;
         float uMax = -Float.MAX_VALUE;
         float vMin = Float.MAX_VALUE;
@@ -554,8 +561,8 @@ public final class StateColors {
     /** A stand-in world for tint providers: each biome colour resolver answers with its marker. */
     private static final BlockAndTintGetter PROBE = new BlockAndTintGetter() {
         @Override
-        public float getShade(Direction direction, boolean shade) {
-            return 1.0F;
+        public CardinalLighting cardinalLighting() {
+            return CardinalLighting.DEFAULT;
         }
 
         @Override

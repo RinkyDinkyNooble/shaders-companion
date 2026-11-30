@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
@@ -411,7 +412,7 @@ public final class FarRenderer {
         }
         int mode = FarTerrain.drawMode();
         FarResidency.View v = FarTerrain.frameView();
-        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        RenderTarget main = Mc.mainRenderTarget();
         if (mode == FarTerrain.MODE_NONE || !FarTerrain.gpuOn() || buffers == null || paused || v == null || main.width <= 0 || main.height <= 0) {
             notDrawn();
             return;
@@ -887,7 +888,7 @@ public final class FarRenderer {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        RenderTarget main = mc.getMainRenderTarget();
+        RenderTarget main = Mc.mainRenderTarget();
         if (main.width != layerWidth || main.height != layerHeight) {
             return;
         }

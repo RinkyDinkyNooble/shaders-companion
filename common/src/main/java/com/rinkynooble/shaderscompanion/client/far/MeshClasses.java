@@ -68,15 +68,16 @@ final class MeshClasses {
         boolean translucent = c == FarMesher.WATER;
         if (!tinted && c != FarMesher.AIR) {
             try {
-                // A tint provider answers without a world (vanilla's give their default colours); none answers -1
-                tinted = net.minecraft.client.Minecraft.getInstance().getBlockColors().getColor(state, null, null, 0) != -1;
+                // A tint source answers without a world (vanilla's give their default colours); none, or -1, is untinted
+                net.minecraft.client.color.block.BlockTintSource source = net.minecraft.client.Minecraft.getInstance().getBlockColors().getTintSource(state, 0);
+                tinted = source != null && source.color(state) != -1;
             } catch (RuntimeException e) {
                 tinted = true;
             }
             try {
                 // Drawn in the translucent pass (stained glass, ice, slime): the far terrain's second pass too
                 translucent = com.rinkynooble.shaderscompanion.platform.ClientPlatform.INSTANCE.blockLayers(
-                                net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state), state, net.minecraft.util.RandomSource.create(42L), null, null)
+                                com.rinkynooble.shaderscompanion.platform.ClientPlatform.blockModel(state), state, net.minecraft.util.RandomSource.create(42L), null, null)
                         .contains(net.minecraft.client.renderer.chunk.ChunkSectionLayer.TRANSLUCENT);
             } catch (RuntimeException e) {
                 translucent = false;

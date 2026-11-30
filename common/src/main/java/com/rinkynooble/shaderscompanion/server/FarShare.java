@@ -189,7 +189,7 @@ public final class FarShare implements FarNet.ServerSide {
         if (server == null || sessions.isEmpty() || !ShareConfig.UPDATES.get() || chunk.getPersistedStatus() != ChunkStatus.FULL || !server.isSameThread()) {
             return;
         }
-        long pos = chunk.getPos().toLong();
+        long pos = chunk.getPos().pack();
         int now = (int) (System.currentTimeMillis() / 1000L);
         int viewDistance = server.getPlayerList().getViewDistance();
         for (ShareSession session : sessions.values()) {

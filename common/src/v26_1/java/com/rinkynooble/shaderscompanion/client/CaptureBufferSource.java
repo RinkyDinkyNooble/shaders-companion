@@ -7,7 +7,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
 /**
- * What Minecraft's main buffer source ({@code renderBuffers().bufferSource()}) hands out while the mod draws an entity
+ * Minecraft 26.1: what Minecraft's main buffer source ({@code renderBuffers().bufferSource()}) hands out while the mod draws an entity
  * or block entity into its views: some renderers ignore the buffer source they are given and draw into the main one
  * (TaCZ's gun models do), which would put their geometry into the main view instead of the reflection. Every buffer
  * asked for comes from the capture, and flushing does nothing. Set by {@link #redirect} around each capture.
@@ -20,7 +20,7 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     private static CaptureBufferSource instance;
     /** The instance while a capture runs, else null. */
     private static CaptureBufferSource current;
-    private MultiBufferSource target;
+    private EntityCapture target;
 
     private CaptureBufferSource() {
         super(new ByteBufferBuilder(256), new java.util.LinkedHashMap<>());
@@ -43,9 +43,9 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     }
 
     /** Sends the main buffer source's buffers to {@code target} until the returned redirect is closed. */
-    static Redirect redirect(MultiBufferSource target) {
+    static Redirect redirect(EntityCapture target) {
         CaptureBufferSource capture = instance();
-        MultiBufferSource previousTarget = capture.target;
+        EntityCapture previousTarget = capture.target;
         CaptureBufferSource previousCurrent = current;
         capture.target = target;
         current = capture;
@@ -62,7 +62,7 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
 
     @Override
     public VertexConsumer getBuffer(RenderType type) {
-        MultiBufferSource capture = this.target;
+        EntityCapture capture = this.target;
         return capture != null ? capture.getBuffer(type) : mainBuffers().getBuffer(type);
     }
 

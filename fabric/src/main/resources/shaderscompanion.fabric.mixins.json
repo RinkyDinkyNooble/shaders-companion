@@ -3,8 +3,7 @@
   "minVersion": "0.8.5",
   "package": "com.rinkynooble.shaderscompanion.fabric.mixin",
   "plugin": "com.rinkynooble.shaderscompanion.fabric.mixin.FabricMixinPlugin",
-  "compatibilityLevel": "JAVA_21",
-  "refmap": "shaderscompanion.refmap.json",
+  "compatibilityLevel": "JAVA_25",
   "client": [
     "FabricMinecraftMixin"
   ],

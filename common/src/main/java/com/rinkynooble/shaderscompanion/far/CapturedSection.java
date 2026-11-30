@@ -73,8 +73,8 @@ public final class CapturedSection {
 
     /** Copies a loaded chunk's section (the main thread of the chunk's level). */
     public static CapturedSection capture(Level level, LevelChunk chunk, int sectionIndex, int generation) {
-        int x = chunk.getPos().x;
-        int z = chunk.getPos().z;
+        int x = chunk.getPos().x();
+        int z = chunk.getPos().z();
         int y = level.getSectionYFromSectionIndex(sectionIndex);
         LevelChunkSection section = chunk.getSection(sectionIndex);
         PalettedContainer<BlockState> states = section.hasOnlyAir() ? null : section.getStates().copy();

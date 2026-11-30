@@ -14,7 +14,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -211,7 +211,8 @@ public final class DebugOverlay {
     public static String[] statusLines() {
         String gpu = GpuTimer.nanos < 0 ? "n/a" : String.format("%.2f ms", GpuTimer.nanos / 1.0e6);
         return new String[]{
-                "Shaders Companion: " + (CubeView.hookCalled ? CubeView.status : "frame hook not running (another mod may block it)"),
+                "Shaders Companion: " + (!Backend.openGl() ? "off: " + Backend.why()
+                        : CubeView.hookCalled ? CubeView.status : "frame hook not running (another mod may block it)"),
                 String.format("Faces %d px, %d per frame; CPU %.2f ms (entities %.2f, mirror view %.2f + plane search %.2f), GPU %s", CubeView.faceSize,
                         Config.FACES_PER_FRAME.get(), CubeView.cpuNanos / 1.0e6, (CubeView.playerNanos + CubeView.collectNanos) / 1.0e6, CubeView.mirrorNanos / 1.0e6,
                         MirrorView.cpuNanos / 1.0e6, gpu),
@@ -235,11 +236,15 @@ public final class DebugOverlay {
         };
     }
 
-    /** The debug view, drawn over the game's HUD (NeoForge's GUI layer, Fabric's HUD callback). */
-    public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    /**
+     * The debug view, drawn over the game's HUD (NeoForge's GUI layer, Fabric's HUD callback; since 26.1 the GUI is
+     * extracted first and drawn later). Off OpenGL only its status lines (the textures need GL).
+     */
+    public static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         if (!visible) {
             return;
         }
+        boolean gl = Backend.openGl();
         Minecraft mc = Minecraft.getInstance();
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
@@ -250,28 +255,28 @@ public final class DebugOverlay {
         int x0 = 4;
         int y0 = 4;
         graphics.fill(x0 - 2, y0 - 2, x0 + face * 3 + 2, y0 + face * 2 + 2, 0xC0101010);
-        if (textureWidth > 0 && OverlayTexture.CUBE_PREVIEW.copyFrom(CubeTextures.PREVIEW)) {
+        if (gl && textureWidth > 0 && OverlayTexture.CUBE_PREVIEW.copyFrom(CubeTextures.PREVIEW)) {
             // GL textures start at the bottom row, the GUI at the top, so the image is drawn flipped.
             graphics.blit(OverlayTexture.CUBE_PREVIEW.id, x0, y0, x0 + face * 3, y0 + face * 2, 0.0F, 1.0F, 1.0F, 0.0F);
         }
         for (int i = 0; i < 6; i++) {
             int column = i % 3;
             int row = 1 - i / 3;
-            graphics.drawString(font, CubeView.FACE_NAMES[i], x0 + column * face + 3, y0 + row * face + 3, 0xFFFFFF00, true);
+            graphics.text(font, CubeView.FACE_NAMES[i], x0 + column * face + 3, y0 + row * face + 3, 0xFFFFFF00, true);
         }
         int mirrorWidth = CubeTextures.MIRROR_ALBEDO.width();
         int mirrorHeight = CubeTextures.MIRROR_ALBEDO.height();
-        if (MirrorView.active() && mirrorWidth > 1 && OverlayTexture.MIRROR.copyFrom(CubeTextures.MIRROR_ALBEDO)) {
+        if (gl && MirrorView.active() && mirrorWidth > 1 && OverlayTexture.MIRROR.copyFrom(CubeTextures.MIRROR_ALBEDO)) {
             int w = face * 3 / 2;
             int h = Math.max(1, w * mirrorHeight / mirrorWidth);
             int x1 = x0 + face * 3 + 8;
             graphics.fill(x1 - 2, y0 - 2, x1 + w + 2, y0 + h + 2, 0xC0101010);
             graphics.blit(OverlayTexture.MIRROR.id, x1, y0, x1 + w, y0 + h, 0.0F, 1.0F, 1.0F, 0.0F);
-            graphics.drawString(font, "mirror", x1 + 3, y0 + 3, 0xFFFFFF00, true);
+            graphics.text(font, "mirror", x1 + 3, y0 + 3, 0xFFFFFF00, true);
         }
         int y = y0 + face * 2 + 6;
         for (String line : statusLines()) {
-            graphics.drawString(font, line, x0, y, 0xFF000000 | ChatFormatting.WHITE.getColor(), true);
+            graphics.text(font, line, x0, y, 0xFFFFFFFF, true);
             y += font.lineHeight + 1;
         }
     }

@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** While the mod draws an entity into its views, the main buffer source is its capture (see CaptureBufferSource). */
 @Mixin(RenderBuffers.class)
-public abstract class RenderBuffersMixin {
+public abstract class CaptureBuffersMixin {
     @Inject(method = "bufferSource", at = @At("HEAD"), cancellable = true)
     private void shaderscompanion$captureBuffers(CallbackInfoReturnable<MultiBufferSource.BufferSource> cir) {
         MultiBufferSource.BufferSource capture = CaptureBufferSource.current();

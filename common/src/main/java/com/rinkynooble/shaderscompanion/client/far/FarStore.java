@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
@@ -222,7 +223,7 @@ public final class FarStore {
                 || level.getServer() != Minecraft.getInstance().getSingleplayerServer()) {
             return;
         }
-        long pos = chunk.getPos().toLong();
+        long pos = chunk.getPos().pack();
         int gen = autoGeneration;
         w.post(x -> x.autoSaved(pos, gen));
     }
@@ -289,13 +290,13 @@ public final class FarStore {
         FarWorker w = worker;
         String line;
         while ((line = w.messages.poll()) != null) {
-            mc.gui.getChat().addMessage(Component.literal(line));
+            Mc.chat(Component.literal(line));
         }
         FarImport.Progress progress = w.importProgress;
         long now = System.nanoTime();
         if (progress != null && progress.end() == null && now - lastImportChat >= 10_000_000_000L) {
             lastImportChat = now;
-            mc.gui.getChat().addMessage(Component.literal(String.format("Far store import: %d of %d chunks, %.0f a second", progress.done(), progress.total(),
+            Mc.chat(Component.literal(String.format("Far store import: %d of %d chunks, %.0f a second", progress.done(), progress.total(),
                     progress.perSecond())));
         }
     }
@@ -424,7 +425,7 @@ public final class FarStore {
     /** The map of a level around the camera, radius nodes of that level each way from the camera's node (the command). */
     public static CompletableFuture<String> mapAroundCamera(int level, int radius) {
         Minecraft mc = Minecraft.getInstance();
-        Camera camera = mc.gameRenderer.getMainCamera();
+        Camera camera = Mc.camera();
         int nodeBlocks = Node.SIZE << level;
         int nx = Math.floorDiv(Mth.floor(camera.position().x), nodeBlocks);
         int nz = Math.floorDiv(Mth.floor(camera.position().z), nodeBlocks);
@@ -459,7 +460,7 @@ public final class FarStore {
         if (level == null) {
             return "The far store's import found no saved dimension " + capture.level().dimension().identifier();
         }
-        FarImport next = new FarImport(level, mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
+        FarImport next = new FarImport(level, mc.player.chunkPosition().x(), mc.player.chunkPosition().z(), radius, generation, false);
         lastImportChat = System.nanoTime();
         worker.post(w -> w.startImport(next));
         return "Far store import of the saved chunks within " + next.radius + " chunks of you: starting";

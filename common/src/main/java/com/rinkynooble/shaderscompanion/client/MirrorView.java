@@ -98,7 +98,7 @@ final class MirrorView {
             }
             Vec3 cameraPos = camera.position();
             MirrorPlaneSearch.find(mc, camera, cameraPos, view, projection, slots);
-            var screen = mc.getMainRenderTarget();
+            var screen = Mc.mainRenderTarget();
             if (maxTextureSize == 0) {
                 maxTextureSize = GL11C.glGetInteger(GL11C.GL_MAX_TEXTURE_SIZE);
             }

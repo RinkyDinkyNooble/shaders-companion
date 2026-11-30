@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -34,7 +35,7 @@ final class LateDepthProbe {
     }
 
     static void run(Minecraft mc, String name) {
-        RenderTarget main = mc.getMainRenderTarget();
+        RenderTarget main = Mc.mainRenderTarget();
         int w = main.width;
         int h = main.height;
         FloatBuffer scene = MemoryUtil.memAllocFloat(w * h);

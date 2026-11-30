@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.opengl.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -19,7 +18,8 @@ import org.lwjgl.opengl.GL33C;
  * once that record is out of step with GL (another mod's direct GL call, a texture deleted while bound) a bind made
  * through it can silently do nothing: an upload then lands in another texture, or one of this mod's textures stays
  * bound where the game expects its own. Each bind here goes through GlStateManager, which keeps its record right, and
- * then to GL itself. Every other GL state call of the mod goes through here too, to GlStateManager.
+ * then to GL itself. Every other GL state call of the mod goes through here too, to GlStateManager. Since 26.1 the calls
+ * into GlStateManager are in {@link GlCalls}, one per Minecraft line (common/src/v26_x).
  */
 public final class Gl {
     private static Object[] textureRecords;
@@ -75,15 +75,10 @@ public final class Gl {
 
     // Minecraft's own textures as GL names (since 1.21.5 a texture or render target holds a GpuTexture, on OpenGL a GlTexture)
 
-    /** The GL name of a GpuTexture; 0 for none (or one closed, or not an OpenGL one). */
-    public static int textureId(com.mojang.blaze3d.textures.GpuTexture texture) {
-        return texture instanceof com.mojang.blaze3d.opengl.GlTexture gl && !gl.isClosed() ? gl.glId() : 0;
-    }
-
     /** The GL name of a texture in Minecraft's texture manager; 0 while it has none yet. */
     public static int textureId(net.minecraft.client.renderer.texture.AbstractTexture texture) {
         try {
-            return textureId(texture.getTexture());
+            return GlCalls.textureId(texture.getTexture());
         } catch (IllegalStateException e) {
             return 0;
         }
@@ -91,86 +86,95 @@ public final class Gl {
 
     /** The GL name of a render target's colour texture (0 for none). */
     public static int colorTextureId(com.mojang.blaze3d.pipeline.RenderTarget target) {
-        return textureId(target.getColorTexture());
+        return GlCalls.textureId(target.getColorTexture());
     }
 
     /** The GL name of a render target's depth texture (0 for none). */
     public static int depthTextureId(com.mojang.blaze3d.pipeline.RenderTarget target) {
-        return textureId(target.getDepthTexture());
+        return GlCalls.textureId(target.getDepthTexture());
     }
 
     // Minecraft's GL state calls, all through here (GlStateManager moved and changed in 1.21.5; one file to port)
 
     public static void bindVertexArray(int array) {
-        GlStateManager._glBindVertexArray(array);
+        GlCalls.bindVertexArray(array);
     }
 
     public static void bindBuffer(int target, int buffer) {
-        GlStateManager._glBindBuffer(target, buffer);
+        GlCalls.bindBuffer(target, buffer);
     }
 
     public static void pixelStore(int name, int value) {
-        GlStateManager._pixelStore(name, value);
+        GlCalls.pixelStore(name, value);
     }
 
     public static void viewport(int x, int y, int width, int height) {
-        GlStateManager._viewport(x, y, width, height);
+        GlCalls.viewport(x, y, width, height);
     }
 
     public static void scissorBox(int x, int y, int width, int height) {
-        GlStateManager._scissorBox(x, y, width, height);
+        GlCalls.scissorBox(x, y, width, height);
     }
 
     public static void texParameter(int target, int name, int value) {
-        GlStateManager._texParameter(target, name, value);
+        GlCalls.texParameter(target, name, value);
     }
 
     public static void depthFunc(int func) {
-        GlStateManager._depthFunc(func);
+        GlCalls.depthFunc(func);
     }
 
     public static void depthMask(boolean mask) {
-        GlStateManager._depthMask(mask);
+        GlCalls.depthMask(mask);
     }
 
     public static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
-        GlStateManager._colorMask(red, green, blue, alpha);
+        GlCalls.colorMask((red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0));
+    }
+
+    /** A new GL texture name (through GlStateManager, which counts them). */
+    public static int genTexture() {
+        return GlCalls.genTexture();
+    }
+
+    public static void deleteTexture(int id) {
+        GlCalls.deleteTexture(id);
     }
 
     public static void enableBlend() {
-        GlStateManager._enableBlend();
+        GlCalls.enableBlend();
     }
 
     public static void disableBlend() {
-        GlStateManager._disableBlend();
+        GlCalls.disableBlend();
     }
 
     public static void blendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
-        GlStateManager._blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+        GlCalls.blendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
     }
 
     public static void enableDepthTest() {
-        GlStateManager._enableDepthTest();
+        GlCalls.enableDepthTest();
     }
 
     public static void disableDepthTest() {
-        GlStateManager._disableDepthTest();
+        GlCalls.disableDepthTest();
     }
 
     public static void enableCull() {
-        GlStateManager._enableCull();
+        GlCalls.enableCull();
     }
 
     public static void disableCull() {
-        GlStateManager._disableCull();
+        GlCalls.disableCull();
     }
 
     public static void enableScissorTest() {
-        GlStateManager._enableScissorTest();
+        GlCalls.enableScissorTest();
     }
 
     public static void disableScissorTest() {
-        GlStateManager._disableScissorTest();
+        GlCalls.disableScissorTest();
     }
 
     // Minecraft 1.21.5 and later keep no record of the stencil state: straight to GL
@@ -197,7 +201,7 @@ public final class Gl {
 
     /** Binds a 2D texture on the active unit. */
     public static void bindTexture(int id) {
-        GlStateManager._bindTexture(id);
+        GlCalls.bindTexture(id);
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id);
     }
 
@@ -207,17 +211,17 @@ public final class Gl {
     }
 
     public static void activeTexture(int unit) {
-        GlStateManager._activeTexture(unit);
+        GlCalls.activeTexture(unit);
         GL13C.glActiveTexture(unit);
     }
 
     public static void useProgram(int id) {
-        GlStateManager._glUseProgram(id);
+        GlCalls.useProgram(id);
         GL20C.glUseProgram(id);
     }
 
     public static void bindFramebuffer(int target, int id) {
-        GlStateManager._glBindFramebuffer(target, id);
+        GlCalls.bindFramebuffer(target, id);
         GL30C.glBindFramebuffer(target, id);
     }
 
@@ -251,14 +255,13 @@ public final class Gl {
 
     /**
      * The texture unit Minecraft's record says is active (GL_TEXTURE0 and up); -1 when the record can't be read. Since
-     * 1.21.5 GlStateManager has no getter for it, only its private field (activeTexture, the unit's index), whose name the
-     * class keeps in every mapping (it is one of the classes Mojang never obfuscates).
+     * 1.21.5 GlStateManager has no getter for it, only its private field (activeTexture, the unit's index).
      */
     private static int recordedActiveUnit() {
         if (!activeUnitLookedUp) {
             activeUnitLookedUp = true;
             try {
-                Field field = GlStateManager.class.getDeclaredField("activeTexture");
+                Field field = GlCalls.STATE_MANAGER.getDeclaredField("activeTexture");
                 field.setAccessible(true);
                 recordedActiveUnit = field;
             } catch (RuntimeException | ReflectiveOperationException e) {
@@ -280,21 +283,15 @@ public final class Gl {
         if (!recordsLookedUp) {
             recordsLookedUp = true;
             try {
-                // GlStateManager's one static array: its texture units' records (TEXTURES)
-                Field textures = null;
-                for (Field field : GlStateManager.class.getDeclaredFields()) {
-                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.getType().isArray()) {
-                        textures = field;
-                    }
-                }
+                // GlStateManager's texture units' records (26.x is unobfuscated: the name holds on both loaders)
+                Field textures = GlCalls.STATE_MANAGER.getDeclaredField("TEXTURES");
                 textures.setAccessible(true);
                 Object array = textures.get(null);
                 Object[] records = new Object[Array.getLength(array)];
                 for (int i = 0; i < records.length; i++) {
                     records[i] = Array.get(array, i);
                 }
-                // A texture unit's record holds one int, its bound texture. Both found by their shape: the record's names
-                // are Mojang's on NeoForge and Fabric's intermediary ones on Fabric
+                // A texture unit's record holds one int, its bound texture
                 Field binding = null;
                 for (Field field : records[0].getClass().getDeclaredFields()) {
                     if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.getType() == int.class) {

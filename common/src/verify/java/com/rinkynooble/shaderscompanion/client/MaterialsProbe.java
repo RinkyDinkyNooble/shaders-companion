@@ -69,7 +69,7 @@ public final class MaterialsProbe {
                 full = false;
                 noCollision = false;
             }
-            String tags = state.getTags().map(tag -> tag.location().toString()).sorted().collect(Collectors.joining(" "));
+            String tags = state.tags().map(tag -> tag.location().toString()).sorted().collect(Collectors.joining(" "));
             List<String> mineable = new ArrayList<>();
             List<String> level = new ArrayList<>();
             for (String tag : tags.split(" ")) {

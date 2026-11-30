@@ -151,11 +151,11 @@ final class ShareSession {
     }
 
     int chunkX() {
-        return player.chunkPosition().x;
+        return player.chunkPosition().x();
     }
 
     int chunkZ() {
-        return player.chunkPosition().z;
+        return player.chunkPosition().z();
     }
 
     /**

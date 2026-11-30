@@ -142,7 +142,7 @@ public final class MultiplayerRun {
                 Thread thread = new Thread(() -> {
                     String line;
                     try {
-                        line = wireCheck(new SavedChunks(level), expect, at.x, at.z);
+                        line = wireCheck(new SavedChunks(level), expect, at.x(), at.z());
                     } catch (Throwable t) {
                         line = "failed: " + t;
                         ShadersCompanion.LOGGER.error("Shaders Companion wire check failed", t);

@@ -201,7 +201,7 @@ final class FarDisk {
             for (int i = 0; i < 8; i++) {
                 if (region.hashes[s * 8 + i] != 0) {
                     sectionsOnDisk++;
-                    exploredOnDisk.add(ChunkPos.asLong(2 * nx + (i & 1), 2 * nz + (i >> 2 & 1)));
+                    exploredOnDisk.add(ChunkPos.pack(2 * nx + (i & 1), 2 * nz + (i >> 2 & 1)));
                 }
             }
         }

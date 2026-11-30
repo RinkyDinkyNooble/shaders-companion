@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import java.nio.file.Path;
@@ -125,7 +126,7 @@ public final class FarTerrain {
         if (camera.entity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
             return;
         }
-        if (mc.gui.getBossOverlay().shouldCreateWorldFog() || fog.environmentalEnd < fog.renderDistanceEnd) {
+        if (Mc.bossFog() || fog.environmentalEnd < fog.renderDistanceEnd) {
             return;
         }
         float range = farRange();
@@ -470,7 +471,7 @@ public final class FarTerrain {
 
     /** The mesh map around the camera, radius nodes of that level each way (the command). */
     public static CompletableFuture<String[]> meshMapAroundCamera(int level, int radius) {
-        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        Camera camera = Mc.camera();
         int nodeBlocks = Node.SIZE << level;
         int nx = Math.floorDiv(Mth.floor(camera.position().x), nodeBlocks);
         int nz = Math.floorDiv(Mth.floor(camera.position().z), nodeBlocks);

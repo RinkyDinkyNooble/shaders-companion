@@ -15,8 +15,7 @@ import net.minecraft.resources.Identifier;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
-import net.fabricmc.loader.api.VersionParsingException;
-import net.fabricmc.loader.api.metadata.version.VersionPredicate;
+import net.fabricmc.loader.api.metadata.ModDependency;
 
 /**
  * Fabric's client entry point: Fabric API's client events wired to the shared client handlers ({@link ClientInit}); a
@@ -26,8 +25,8 @@ import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 public final class ShadersCompanionFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        requireOnClient("iris", "Iris", ">=1.10.8");
-        requireOnClient("sodium", "Sodium", ">=0.8.14");
+        requireOnClient("iris", "Iris");
+        requireOnClient("sodium", "Sodium");
         ClientPlayNetworking.registerGlobalReceiver(FarNet.TYPE, (payload, context) -> FarNet.toClient(payload));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientInit.clientSetup());
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"), DebugOverlay::render);
@@ -38,16 +37,21 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
         ClientChunkEvents.CHUNK_UNLOAD.register(ClientInit::chunkUnloaded);
     }
 
-    private static void requireOnClient(String id, String name, String range) {
+    /**
+     * Stops the game when a mod the client needs is missing or older than this jar's fabric.mod.json recommends (the
+     * build writes each Minecraft line's Iris and Sodium there).
+     */
+    private static void requireOnClient(String id, String name) {
         ModContainer mod = FabricLoader.getInstance().getModContainer(id).orElse(null);
-        boolean ok;
-        try {
-            ok = mod != null && VersionPredicate.parse(range).test(mod.getMetadata().getVersion());
-        } catch (VersionParsingException e) {
-            ok = mod != null;
-        }
+        ModDependency wanted = FabricLoader.getInstance().getModContainer(ShadersCompanion.MOD_ID).stream()
+                .flatMap(self -> self.getMetadata().getDependencies().stream())
+                .filter(dependency -> dependency.getKind() == ModDependency.Kind.RECOMMENDS && dependency.getModId().equals(id))
+                .findFirst().orElse(null);
+        boolean ok = mod != null && (wanted == null || wanted.matches(mod.getMetadata().getVersion()));
         if (!ok) {
-            throw new IllegalStateException("Shaders Companion needs " + name + " " + range.substring(2) + " or newer on the client"
+            String range = wanted == null ? "" : " " + wanted.getVersionRequirements().stream().map(Object::toString)
+                    .collect(java.util.stream.Collectors.joining(" or "));
+            throw new IllegalStateException("Shaders Companion needs " + name + range + " on the client"
                     + (mod == null ? " (not installed)" : " (found " + mod.getMetadata().getVersion().getFriendlyString() + ")"));
         }
     }

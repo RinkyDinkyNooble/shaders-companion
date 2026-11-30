@@ -4,12 +4,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 /**
  * What the frame hook knows of this frame that Minecraft no longer keeps where the mod could read it: since 1.21.5 the
  * projection and the fog colour live in GPU buffers, so the hook copies them from the world render's arguments
- * (GameRendererMixin) before anything of the mod draws. Also the sun and the daylight the far terrain's debug view is
+ * ({@link FrameHook}) before anything of the mod draws. Also the sun and the daylight the far terrain's debug view is
  * lit by, which 1.21.11 keeps as environment attributes. Render thread only.
  */
 public final class Frame {
@@ -25,7 +27,7 @@ public final class Frame {
     }
 
     /** From the frame hook, before the mod's drawing. */
-    public static void set(Matrix4f frameProjection, Vector4f frameFogColor) {
+    public static void set(Matrix4fc frameProjection, Vector4fc frameFogColor) {
         projection.set(frameProjection);
         fogColor.set(frameFogColor);
     }
@@ -45,7 +47,7 @@ public final class Frame {
             return 0.0F;
         }
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-        return mc.gameRenderer.getMainCamera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, partial) * Mth.DEG_TO_RAD;
+        return Mc.camera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, partial) * Mth.DEG_TO_RAD;
     }
 
     /**
@@ -58,7 +60,7 @@ public final class Frame {
             return 1.0F;
         }
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-        float factor = mc.gameRenderer.getMainCamera().attributeProbe().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, partial);
+        float factor = Mc.camera().attributeProbe().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, partial);
         return Mth.clamp((factor - NIGHT_SKY_LIGHT) / (1.0F - NIGHT_SKY_LIGHT), 0.0F, 1.0F);
     }
 

@@ -28,7 +28,7 @@ public final class LightLeaks {
         if (wanted != active) {
             active = wanted;
             if (mc.level != null) {
-                mc.levelRenderer.allChanged();
+                Mc.allChanged();
             }
         }
     }

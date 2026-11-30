@@ -6,7 +6,7 @@ import com.rinkynooble.shaderscompanion.client.LightLeaks;
 import net.caffeinemc.mods.sodium.client.model.light.data.LightDataAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -121,7 +121,7 @@ public abstract class AoFaceDataMixin {
         // light engine's data
         BlockAndTintGetter world = shaderscompanion$cache.getLevel();
         if (shaderscompanion$extraLoss < 0) {
-            shaderscompanion$extraLoss = Math.max(0, world.getBlockState(shaderscompanion$cell).getLightBlock() - 1);
+            shaderscompanion$extraLoss = Math.max(0, world.getBlockState(shaderscompanion$cell).getLightDampening() - 1);
         }
         int reach = steps + shaderscompanion$extraLoss;
         if (block <= reach && sky <= reach

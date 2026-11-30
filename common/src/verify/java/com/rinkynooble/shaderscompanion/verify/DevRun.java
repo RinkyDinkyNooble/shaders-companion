@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import com.rinkynooble.shaderscompanion.client.Mc;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.CubeDump;
@@ -19,7 +20,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.block.Blocks;
@@ -415,11 +415,10 @@ public final class DevRun {
         }
         mc.schedule(() -> {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: creating world {}", WORLD);
-            // Spawn radius 0: the player starts on the world's spawn point, not up to 10 blocks off it at random, so
-            // every run builds its scene in the same place and shots of two runs can be compared pixel by pixel
-            GameRules rules = new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures());
-            rules.set(GameRules.RESPAWN_RADIUS, 0, null);
-            LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
+            // Since 26.1 a new world's game rules aren't part of its settings, so the spawn radius stays the default (the
+            // player starts up to 10 blocks off the spawn point; the scenes are built around the player)
+            LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false), true,
+                    WorldDataConfiguration.DEFAULT);
             mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(20261108L, false, false), WorldPresets::createNormalWorldDimensions,
                     new TitleScreen());
         });
@@ -553,7 +552,7 @@ public final class DevRun {
             }
             if (mc.player != null && Boolean.getBoolean("shaderscompanion.devLateShots") && lateTicks % 40 == 0) {
                 Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-late-%s-t%04d.png", System.getProperty("shaderscompanion.devTag", "run"), lateTicks),
-                        mc.getMainRenderTarget(), 1, message -> { });
+                        Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, shaders off {} ticks: Far terrain: {}", lateTicks, FarTerrain.terrainStatus());
             }
             // -PdevShadersLate: shaders come on once the world has run that long without them (with -PdevLateQuit the game
@@ -565,7 +564,7 @@ public final class DevRun {
             }
             if (mc.player != null && ++lateTicks >= SHADERS_LATE) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-late-" + System.getProperty("shaderscompanion.devTag", "run") + "-before.png",
-                        mc.getMainRenderTarget(), 1, message -> { });
+                        Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: turning shaders on after {} ticks: {}", lateTicks,
                         String.join(" | ", DebugOverlay.statusLines()));
                 setShaders(mc, true);
@@ -669,7 +668,7 @@ public final class DevRun {
             if (pool) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false",
+                        "time set noon", "weather clear", "gamerule advance_time false",
                         "tp @s ~ ~30 ~ 0 " + PITCH,
                         "fill ~-14 ~-5 ~-14 ~14 ~-4 ~14 minecraft:stone",
                         "fill ~-13 ~-4 ~-13 ~13 ~-4 ~13 minecraft:water",
@@ -685,8 +684,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = true;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false"}) {
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -739,8 +738,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ 0 " + PITCH,
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ 0 " + PITCH,
                         "fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 minecraft:white_concrete", "fill ~-6 ~ ~-6 ~6 ~5 ~6 minecraft:air",
                         "fill ~-5 ~ ~3 ~5 ~4 ~3 minecraft:smooth_sandstone",
                         "fill ~-5 ~ ~-2 ~-5 ~4 ~3 minecraft:smooth_sandstone", "fill ~5 ~ ~-2 ~5 ~4 ~3 minecraft:smooth_sandstone",
@@ -765,8 +764,8 @@ public final class DevRun {
                 mc.player.getAbilities().flying = false;
                 mc.player.onUpdateAbilities();
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + PITCH,
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + PITCH,
                         "fill ~-14 ~-1 ~-6 ~14 ~-1 ~6 minecraft:white_concrete", "fill ~-14 ~ ~-6 ~14 ~5 ~6 minecraft:air",
                         "fill ~-14 ~ ~2 ~14 ~4 ~2 minecraft:white_concrete",
                         "setblock ~1 ~ ~1 minecraft:quartz_block", "setblock ~-1 ~ ~1 minecraft:smooth_quartz_slab",
@@ -800,7 +799,7 @@ public final class DevRun {
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000),
                         Boolean.getBoolean("shaderscompanion.devRain") ? "weather rain" : "weather clear",
                         // Round B: -PdevCycle lets the time run (the far shadow map's redraws as the sun moves)
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doWeatherCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule advance_weather false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -848,7 +847,7 @@ public final class DevRun {
                         dhLoaded() ? farDhRange() : 0);
             } else if (ocean) {
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false"}) {
+                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -916,8 +915,8 @@ public final class DevRun {
                 // A smooth stone floor on the nearest deep ocean (it rains there, with -PdevRain), its left half under a
                 // glass roof (plain glass near, light grey stained glass far), its right half open
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "gamerule advance_time false",
+                        "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -962,8 +961,8 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the raincover scene");
             } else if (mobs) {
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "difficulty easy", "tp @s ~ ~20 ~ 0 10",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "difficulty easy", "tp @s ~ ~20 ~ 0 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "summon minecraft:husk ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
                         "summon minecraft:villager ~ ~ ~-4 {NoAI:1b,PersistenceRequired:1b}",
@@ -1009,7 +1008,7 @@ public final class DevRun {
                 // -PdevMetal: metal, gem and quartz in place of the bricks, logs, wool, leaves and cobblestone, and a chest
                 boolean metal = Boolean.getBoolean("shaderscompanion.devMetal");
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -35 12",
                         "fill ~-10 ~-1 ~-10 ~12 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~12 ~8 ~10 minecraft:air",
                         "fill ~-6 ~ ~6 ~3 ~4 ~6 minecraft:black_stained_glass",
@@ -1033,7 +1032,7 @@ public final class DevRun {
                 // on a stone floor, each row a step higher than the one in front, seen from just behind the first
                 String customRow = System.getProperty("shaderscompanion.devRow", "");
                 java.util.List<String> commands = new java.util.ArrayList<>(java.util.List.of(
-                        "time set 1000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 1000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         customRow.isEmpty() ? "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", -60) + " " + Integer.getInteger("shaderscompanion.devPitch", 25)
                                 : "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 25),
                         "fill ~-4 ~-1 ~-4 ~16 ~-1 ~20 minecraft:" + (customRow.isEmpty() ? "smooth_stone" : "stone"),
@@ -1066,7 +1065,7 @@ public final class DevRun {
                 // windows, chests, furnaces and signs inside, villagers on the street, and a black glass wall on the
                 // street's east side, for the mod's costs where a lot is drawn
                 mc.options.hideGui = true;
-                for (String command : new String[]{"time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1132,7 +1131,7 @@ public final class DevRun {
                 // (+Z, 50 by default), and white towers with glowstone windows behind the camera for it to reflect
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1199,7 +1198,7 @@ public final class DevRun {
             } else if (street) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 4000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1297,7 +1296,7 @@ public final class DevRun {
                 // glass ahead, a white shelf of quartz with dark openings beside the camera and a red "painting" behind the box
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-8 ~-1 ~-6 ~8 ~6 ~12 minecraft:white_concrete", "fill ~-7 ~ ~-5 ~7 ~5 ~11 minecraft:air",
                         "fill ~-7 ~-1 ~-5 ~7 ~-1 ~11 minecraft:dark_oak_planks",
@@ -1317,7 +1316,7 @@ public final class DevRun {
                 // buildings around, not the sky (the cube sees only the enclosure's glass around the camera)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 5),
                         "fill ~-12 ~-1 ~-12 ~12 ~-1 ~30 minecraft:smooth_stone", "fill ~-12 ~ ~-12 ~12 ~14 ~30 minecraft:air",
                         "fill ~-2 ~ ~-1 ~-2 ~2 ~3 minecraft:light_gray_stained_glass", "fill ~2 ~ ~-1 ~2 ~2 ~3 minecraft:light_gray_stained_glass",
@@ -1334,7 +1333,7 @@ public final class DevRun {
                 // left and sea lantern strips in the ceiling. Looking along the hall and up at the ceiling
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", -20),
                         "fill ~-14 ~-2 ~-6 ~14 ~10 ~32 minecraft:air",
                         "fill ~-13 ~-1 ~-5 ~13 ~9 ~31 minecraft:iron_block", "fill ~-12 ~ ~-4 ~12 ~8 ~30 minecraft:air",
@@ -1357,7 +1356,7 @@ public final class DevRun {
                 // red wool furniture behind the camera
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s " + (Math.floor(mc.player.getX()) + 0.5) + " " + (Math.floor(mc.player.getY()) + 20) + " " + (Math.floor(mc.player.getZ()) + 0.5) + " "
                                 + Integer.getInteger("shaderscompanion.devYaw", 25) + " " + Integer.getInteger("shaderscompanion.devPitch", 10),
                         "fill ~-6 ~-2 ~-6 ~6 ~6 ~10 minecraft:air",
@@ -1376,7 +1375,7 @@ public final class DevRun {
                 // must not glow (the user's lamp beside a glass slab, 2026-11-21)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 20),
                         "fill ~-7 ~-2 ~-3 ~7 ~7 ~10 minecraft:air",
                         "fill ~-6 ~-1 ~-2 ~6 ~5 ~8 minecraft:white_wool", "fill ~-5 ~ ~-1 ~5 ~4 ~7 minecraft:air",
@@ -1409,7 +1408,7 @@ public final class DevRun {
                 String ceiling = blockz ? "betterblockz:vect_blockz_4" : "minecraft:black_concrete";
                 String lamp = System.getProperty("shaderscompanion.devCorridorLamp", blockz ? "betterblockz:cyberlight_blockz_0" : "minecraft:sea_lantern");
                 java.util.List<String> commands = new java.util.ArrayList<>(java.util.List.of(
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s " + (Math.floor(mc.player.getX()) + 0.5) + " " + (Math.floor(mc.player.getY()) + 20) + " " + (Math.floor(mc.player.getZ()) + 0.5) + " "
                                 + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 10),
                         "fill ~-7 ~-2 ~-6 ~7 ~6 ~40 minecraft:air",
@@ -1445,7 +1444,7 @@ public final class DevRun {
                 // along the stairs with the daylight outside (-PdevToggle=config.lightLeakFix)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-7 ~-2 ~-6 ~7 ~7 ~10 minecraft:air",
                         "fill ~-5 ~-1 ~-4 ~5 ~5 ~6 minecraft:smooth_sandstone", "fill ~-4 ~ ~-3 ~4 ~4 ~5 minecraft:air",
@@ -1466,7 +1465,7 @@ public final class DevRun {
                 // -PdevDoorwallSolid: the wall block where the doors and the trapdoor would be (what the fix should match)
                 boolean solid = Boolean.getBoolean("shaderscompanion.devDoorwallSolid");
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-7 ~-2 ~-6 ~7 ~7 ~10 minecraft:air",
                         "fill ~-5 ~-1 ~-4 ~5 ~5 ~6 " + walls, "fill ~-4 ~ ~-3 ~4 ~4 ~5 minecraft:air",
@@ -1489,7 +1488,7 @@ public final class DevRun {
                 // glass reflects the room, never the sky
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ " + Integer.getInteger("shaderscompanion.devYaw", 20) + " " + Integer.getInteger("shaderscompanion.devPitch", 15),
                         "fill ~-8 ~-1 ~-6 ~8 ~6 ~12 minecraft:white_concrete", "fill ~-7 ~ ~-5 ~7 ~5 ~11 minecraft:air",
                         "fill ~-7 ~-1 ~-5 ~7 ~-1 ~11 minecraft:dark_oak_planks", "fill ~-7 ~6 ~-5 ~-4 ~6 ~-3 minecraft:air",
@@ -1503,7 +1502,7 @@ public final class DevRun {
                 // A water pool below and a black glass wall 3 blocks to the west (yaw 90); the view starts level, looking south (yaw 0)
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -90 0",
                         "fill ~-12 ~-2 ~-12 ~12 ~-2 ~12 minecraft:stone", "fill ~-11 ~-1 ~-11 ~11 ~-1 ~11 minecraft:water",
                         "fill ~-12 ~ ~-12 ~12 ~10 ~12 minecraft:air",
@@ -1516,7 +1515,7 @@ public final class DevRun {
                 // green placement box, beside a white wall and a grass lawn
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 12),
                         "fill ~-14 ~-1 ~-6 ~14 ~-1 ~20 minecraft:grass_block", "fill ~-14 ~ ~-6 ~14 ~10 ~20 minecraft:air",
                         "fill ~-14 ~ ~16 ~14 ~6 ~16 minecraft:white_concrete",
@@ -1530,8 +1529,8 @@ public final class DevRun {
                 // half) and a stone pillar standing in it: the pool shows only in the glass, for water in reflections
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear", "gamerule doDaylightCycle false",
-                        "gamerule doMobSpawning false", "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 8),
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 2000), "weather clear", "gamerule advance_time false",
+                        "gamerule spawn_mobs false", "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 8),
                         "fill ~-12 ~-8 ~-20 ~12 ~-1 ~6 minecraft:stone", "fill ~-12 ~ ~-20 ~12 ~8 ~8 minecraft:air",
                         "fill ~-10 ~-3 ~-18 ~10 ~-3 ~-2 minecraft:orange_wool", "fill ~-10 ~-3 ~-8 ~10 ~-3 ~-6 minecraft:lime_wool",
                         "fill ~-10 ~-7 ~-18 ~10 ~-7 ~-11 minecraft:magenta_wool", "fill ~-10 ~-6 ~-18 ~10 ~-4 ~-11 minecraft:water",
@@ -1544,7 +1543,7 @@ public final class DevRun {
                 // Water 7 deep over coloured wool, half of it seen through a light grey stained glass wall
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 35),
                         "fill ~-12 ~-10 ~-2 ~12 ~-2 ~20 minecraft:stone", "fill ~-11 ~-9 ~-1 ~11 ~-9 ~19 minecraft:orange_wool",
                         "fill ~-11 ~-9 ~5 ~11 ~-9 ~7 minecraft:magenta_wool", "fill ~-11 ~-9 ~11 ~11 ~-9 ~13 minecraft:lime_wool",
@@ -1555,7 +1554,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the aquarium scene");
             } else if (boat && Boolean.getBoolean("shaderscompanion.devRain")) {
                 // In the rain: on the nearest deep ocean (it doesn't rain where the world starts), the boat summoned later
-                for (String command : new String[]{"time set 9000", "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                for (String command : new String[]{"time set 9000", "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1571,7 +1570,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the boat scene on the ocean");
             } else if (boat) {
                 for (String command : new String[]{
-                        "time set 9000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 9000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 25),
                         "fill ~-14 ~-5 ~-6 ~14 ~-4 ~24 minecraft:stone", "fill ~-13 ~-3 ~-5 ~13 ~-3 ~23 minecraft:water",
                         "fill ~-14 ~-3 ~-6 ~14 ~-3 ~-6 minecraft:stone", "fill ~-14 ~-3 ~24 ~14 ~-3 ~24 minecraft:stone",
@@ -1584,7 +1583,7 @@ public final class DevRun {
                 // A lawn of grass with patches of tall grass, large ferns and flowers around the camera
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear",
-                        "gamerule doDaylightCycle false", "gamerule doMobSpawning false"}) {
+                        "gamerule advance_time false", "gamerule spawn_mobs false"}) {
                     mc.player.connection.sendCommand(command);
                 }
                 MinecraftServer server = mc.getSingleplayerServer();
@@ -1655,7 +1654,7 @@ public final class DevRun {
                 int lift = Integer.getInteger("shaderscompanion.devLift", 30);
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 9000), "weather clear",
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doMobSpawning false",
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule spawn_mobs false",
                         "tp @s ~ ~" + lift + " ~ " + Integer.getInteger("shaderscompanion.devYaw", 0) + " " + Integer.getInteger("shaderscompanion.devPitch", 6)}) {
                     mc.player.connection.sendCommand(command);
                 }
@@ -1679,7 +1678,7 @@ public final class DevRun {
             } else if (move) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -35 8",
                         "fill ~-14 ~-1 ~-16 ~16 ~-1 ~10 minecraft:smooth_stone", "fill ~-14 ~ ~-16 ~16 ~8 ~10 minecraft:air",
                         "fill ~-10 ~ ~6 ~6 ~4 ~6 minecraft:black_stained_glass",
@@ -1695,7 +1694,7 @@ public final class DevRun {
             } else if (bright) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 18000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 18000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 25",
                         "fill ~-20 ~-1 ~-20 ~20 ~-1 ~20 minecraft:white_concrete", "fill ~-20 ~ ~-20 ~20 ~9 ~20 minecraft:air",
                         "fill ~-20 ~-1 ~6 ~-1 ~-1 ~20 minecraft:grass_block", "fill ~1 ~-1 ~6 ~20 ~-1 ~20 minecraft:stone_bricks",
@@ -1709,7 +1708,7 @@ public final class DevRun {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
                         "time set " + Integer.getInteger("shaderscompanion.devTime", 18000), "weather clear",
-                        "gamerule doDaylightCycle " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule doMobSpawning false",
+                        "gamerule advance_time " + Boolean.getBoolean("shaderscompanion.devCycle"), "gamerule spawn_mobs false",
                         "fill ~-24 ~-1 ~-4 ~24 ~-1 ~40 minecraft:lime_concrete", "fill ~-24 ~ ~-4 ~24 ~14 ~40 minecraft:air",
                         "fill ~-24 ~-1 ~10 ~24 ~-1 ~11 minecraft:white_concrete", "fill ~-1 ~-1 ~-4 ~1 ~-1 ~40 minecraft:white_concrete",
                         "fill ~-20 ~-1 ~2 ~-20 ~-1 ~38 minecraft:sea_lantern", "fill ~20 ~-1 ~2 ~20 ~-1 ~38 minecraft:sea_lantern",
@@ -1724,7 +1723,7 @@ public final class DevRun {
             } else if (shadows) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
-                        "time set 2000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set 2000", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 8",
                         "fill ~-20 ~-1 ~-44 ~20 ~-1 ~10 minecraft:smooth_stone", "fill ~-20 ~ ~-44 ~20 ~9 ~10 minecraft:air",
                         "fill ~-7 ~ ~4 ~7 ~4 ~4 minecraft:black_stained_glass",
@@ -1741,12 +1740,12 @@ public final class DevRun {
             } else if (corner || grass) {
                 mc.options.hideGui = true;
                 String[] commands = corner ? new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ -60 0",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:smooth_stone", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "fill ~3 ~ ~3 ~6 ~5 ~6 minecraft:black_stained_glass"}
                         : new String[]{
-                        "time set noon", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
+                        "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:grass_block", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
                         "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:grass",
@@ -1783,7 +1782,7 @@ public final class DevRun {
             }
             if (farSettled(mc) && (!FAR_DRAW || ticks - phaseTick > 200)) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dh.png",
-                        mc.getMainRenderTarget(), 1, message -> { });
+                        Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene: Distant Horizons shot taken | {} | {}", vram(), farProbe(mc, true));
                 if (FAR_DRAW) {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons drawing: frames whose hook made far terrain GL calls "
@@ -1849,7 +1848,7 @@ public final class DevRun {
             mc.player.setYRot(yaw);
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, turn tick {} yaw {}: {}", t, yaw, mirrorStatus());
             if (t == 2 || t == 4 || t == 6) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-turn-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + t + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-turn-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + t + ".png", Mc.mainRenderTarget(), 1, message -> { });
             }
             if (t >= 180) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
@@ -1907,7 +1906,7 @@ public final class DevRun {
                     : s == 99 ? "pan3" : s == 106 ? "pan4" : s == 120 ? "after" : s == 160 ? "after-noentities"
                     : s == 200 ? "after-off" : s == 260 ? "after-on" : null;
             if (name != null) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-boat-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-boat-" + tag + "-" + name + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {} at {} (vehicle {}): {} | {}", tag, name, mc.player.position(),
                         mc.player.getVehicle(), String.join(" | ", DebugOverlay.statusLines()), LeftoverVertexProbe.summary());
             }
@@ -1933,11 +1932,11 @@ public final class DevRun {
                         ShadersCompanion.LOGGER.info("Shaders Companion dev run, dark spot at {} ({}): sky light {} -> {}{}", pos,
                                 mc.level.getBlockState(pos).getBlock(), before,
                                 engine.getLayerListener(net.minecraft.world.level.LightLayer.SKY).getLightValue(pos), layer == null ? " (no data layer)" : "");
-                        mc.levelRenderer.setSectionDirty(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+                        Mc.setSectionDirty(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
                     }
                 }
             } else if (t == 60) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-dark.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-dark.png", Mc.mainRenderTarget(), 1, message -> { });
             } else if (t == 62) {
                 for (int[] c : columns) {
                     for (int y = 0; y <= 1; y++) {
@@ -1950,11 +1949,11 @@ public final class DevRun {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, after relight at {}: sky light {}", pos,
                             engine.getLayerListener(net.minecraft.world.level.LightLayer.SKY).getLightValue(pos));
                     for (int y = 0; y <= 1; y++) {
-                        mc.levelRenderer.setSectionDirty(pos.getX() >> 4, (pos.getY() + y) >> 4, pos.getZ() >> 4);
+                        Mc.setSectionDirty(pos.getX() >> 4, (pos.getY() + y) >> 4, pos.getZ() >> 4);
                     }
                 }
             } else if (t == 130) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-fixed.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-fixed.png", Mc.mainRenderTarget(), 1, message -> { });
             } else if (t == 131) {
                 finish(mc);
             }
@@ -1997,7 +1996,7 @@ public final class DevRun {
                     mc.player.yRotO = yaw;
                 } else if (t % 20 == 19) {
                     Screenshot.grab(mc.gameDirectory, "shaderscompanion-meadow-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + time + "-y" + yaw + ".png",
-                            mc.getMainRenderTarget(), 1, message -> { });
+                            Mc.mainRenderTarget(), 1, message -> { });
                 }
             }
         } else if (phase == 1 && move) {
@@ -2013,7 +2012,7 @@ public final class DevRun {
             mc.options.keyUp.setDown(s >= 40 && s < 60);
             String name = s == 0 ? "still" : s == 14 ? "strafe1" : s == 20 ? "strafe2" : s == 52 ? "forward" : s == 130 ? "settled" : null;
             if (name != null) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-move-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-move-" + tag + "-" + name + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {} at {}: {}", tag, name, mc.player.position(), mirrorStatus());
             }
             if (s == 131) {
@@ -2026,7 +2025,7 @@ public final class DevRun {
             String tag = System.getProperty("shaderscompanion.devTag", "run");
             if (t == 0 || t == 80 || t == 300 || t == 380) {
                 String name = (t < 300 ? "night" : "day") + (t == 0 || t == 300 ? "-on" : "-off");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-bright-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-bright-" + tag + "-" + name + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {}: {}", tag, name, DebugOverlay.statusLines()[0]);
             } else if (t == 1 || t == 301) {
                 Config.ENABLED.set(false);
@@ -2045,9 +2044,9 @@ public final class DevRun {
             String tag = System.getProperty("shaderscompanion.devTag", "run");
             if (t >= 0 && t % every == 0) {
                 int shot = t / every;
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-exposure-" + tag + "-" + String.format("%02d", shot) + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-exposure-" + tag + "-" + String.format("%02d", shot) + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, exposure {} shot {}: day time {}, at {} (block light {}, sky light {})", tag, shot,
-                        mc.level.getDayTime() % 24000, mc.player.blockPosition(), mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mc.player.blockPosition()),
+                        mc.level.getOverworldClockTime() % 24000, mc.player.blockPosition(), mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mc.player.blockPosition()),
                         mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, mc.player.blockPosition()));
                 int step = Integer.getInteger("shaderscompanion.devStep", 0);
                 if (shot + 1 >= shots) {
@@ -2067,7 +2066,7 @@ public final class DevRun {
                 mc.player.setYRot(yaws[pose]);
                 mc.player.yRotO = yaws[pose];
                 if (left == 101 || left == 51 || left == 1) {
-                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-shadows-" + System.currentTimeMillis() + "-pose" + pose + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-shadows-" + System.currentTimeMillis() + "-pose" + pose + ".png", Mc.mainRenderTarget(), 1, message -> { });
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, pose {} (yaw {}): {}", pose, yaws[pose], mirrorStatus());
                 }
                 if (left == 1) {
@@ -2079,7 +2078,7 @@ public final class DevRun {
         } else if (phase == 1 && shadows && ticks - phaseTick < WAIT_TICKS + 50) {
             // The last pose settles before the usual shots
         } else if (phase == 1 && grass && ticks - phaseTick == WAIT_TICKS - 6) {
-            Screenshot.grab(mc.gameDirectory, "shaderscompanion-grass-" + System.currentTimeMillis() + "-on-early.png", mc.getMainRenderTarget(), 1, message -> { });
+            Screenshot.grab(mc.gameDirectory, "shaderscompanion-grass-" + System.currentTimeMillis() + "-on-early.png", Mc.mainRenderTarget(), 1, message -> { });
         } else if (phase == 1 && (far || (pool || hand || mobs || corner || grass || ocean || match || materials || shadows || aquarium || overlay || turn || city || reflectPool || facade || glassBox || street || stairWall || doorWall || store || lampGlass || bedroom || corridor ? ticks - phaseTick >= WAIT_TICKS : CubeView.framesDrawn() >= START_FRAME + DUMP_FRAMES))) {
             // The usual shots: timed scenes after WAIT_TICKS (turn is listed only to hold them back; its own branch above
             // takes over at WAIT_TICKS), the others once the mod has drawn DUMP_FRAMES frames
@@ -2089,7 +2088,7 @@ public final class DevRun {
                 if (overlay) {
                     logOverlayContainer(mc);
                 }
-                Screenshot.grab(mc.gameDirectory, prefix + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, prefix + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 finish(mc);
                 return;
             }
@@ -2118,7 +2117,7 @@ public final class DevRun {
                 if (overlay) {
                     logOverlayContainer(mc);
                 }
-                Screenshot.grab(mc.gameDirectory, prefix + (far ? "-far.png" : pool || hand || glass || ocean ? "-on.png" : "-main.png"), mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, prefix + (far ? "-far.png" : pool || hand || glass || ocean ? "-on.png" : "-main.png"), Mc.mainRenderTarget(), 1, message -> { });
             } catch (Exception e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion dev run: saving failed", e);
             }
@@ -2201,7 +2200,7 @@ public final class DevRun {
             // PAN degrees a tick)
             int shot = ticks - phaseTick - TOGGLE_SETTLE_TICKS - TIMING_TICKS;
             Screenshot.grab(mc.gameDirectory, prefix + "-" + TOGGLE + "-" + label + timingRound + (BURST > 1 ? "-b" + String.format("%03d", shot) : "") + ".png",
-                    mc.getMainRenderTarget(), 1, message -> { });
+                    Mc.mainRenderTarget(), 1, message -> { });
             if (SCENE.equals("doorwall") && shot == 0) {
                 logDoorwallLight(mc, label);
             }
@@ -2249,7 +2248,7 @@ public final class DevRun {
                 finish(mc);
             }
         } else if (phase == 2 && ticks - phaseTick >= 40) {
-            Screenshot.grab(mc.gameDirectory, prefix + "-off.png", mc.getMainRenderTarget(), 1, message -> { });
+            Screenshot.grab(mc.gameDirectory, prefix + "-off.png", Mc.mainRenderTarget(), 1, message -> { });
             ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod off: {}", frameTiming());
             Config.ENABLED.set(true);
             finish(mc);
@@ -2444,7 +2443,7 @@ public final class DevRun {
         ShadersCompanion.LOGGER.info("Shaders Companion dev run timing, far round {} ({}): {} | {} | {} | {}", timingRound, farLabel(spec), frameTiming(), vram(),
                 lines.length > 4 ? lines[1] + " | " + lines[3] + " | " + lines[4] : "", farProbe(mc, false));
         profileTitle = null;
-        Screenshot.grab(mc.gameDirectory, prefix + "-far" + timingRound + ".png", mc.getMainRenderTarget(), 1, message -> { });
+        Screenshot.grab(mc.gameDirectory, prefix + "-far" + timingRound + ".png", Mc.mainRenderTarget(), 1, message -> { });
         if (HEAP) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, heap in far round {} ({}): {}", timingRound, farLabel(spec), heapLine());
         }
@@ -2761,7 +2760,7 @@ public final class DevRun {
      * cells that hold the mirrored plane now. Rows from the top of the screen (row 0 is the bottom).
      */
     private static void logRayCoverage(Minecraft mc) {
-        net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
+        net.minecraft.client.Camera camera = Mc.camera();
         net.minecraft.world.phys.Vec3 eye = camera.position();
         org.joml.Vector3f look = new org.joml.Vector3f(camera.forwardVector());
         org.joml.Vector3f up = new org.joml.Vector3f(camera.upVector());
@@ -3137,7 +3136,7 @@ public final class DevRun {
         if (phase == 20) {
             if (t == 40) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset before: {} | {}", folderReport(world), FarStore.status());
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-before.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-before.png", Mc.mainRenderTarget(), 1, message -> { });
             } else if (t == 60) {
                 mc.player.connection.sendCommand("shaderscompanion far reset confirm");
             } else if (t == 80) {
@@ -3147,7 +3146,7 @@ public final class DevRun {
             } else if (t == 161 || t == 170 || t == 200) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset {} ticks after the confirm: {} | {}", t - 160, folderReport(world), FarStore.status());
             } else if (t == 220) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-empty.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-empty.png", Mc.mainRenderTarget(), 1, message -> { });
                 phase = 21;
                 phaseTick = ticks;
                 storeSettledTicks = 0;
@@ -3163,7 +3162,7 @@ public final class DevRun {
             if (resetSettledTicks >= 100 && t >= 400 && ready || t >= 6000) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset refilled ({} after {} s): {} | {}", t >= 6000 ? "not settled" : "settled", t / 20,
                         folderReport(world), status);
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-after.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-after.png", Mc.mainRenderTarget(), 1, message -> { });
                 storeMapsLeft = 1;
                 logWhenDone(FarStore.stats());
                 phase = 22;
@@ -3396,7 +3395,7 @@ public final class DevRun {
         if (renderer == null || mc.level == null) {
             return new int[3];
         }
-        var cam = mc.gameRenderer.getMainCamera().position();
+        var cam = Mc.camera().position();
         int radius = (mc.options.getEffectiveRenderDistance() - 1) * 16;
         double yaw = Math.toRadians(mc.player.getYRot());
         double fx = -Math.sin(yaw);
@@ -3506,7 +3505,7 @@ public final class DevRun {
             if (FAR_DRAW && (t == 60 || t == 200 || t == 399)) {
                 // M3c: what the screen shows while the chunks after the teleport load (holes inside the radius: M5)
                 Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-farflight-%s-teleport-%04d.png", System.getProperty("shaderscompanion.devTag", "run"), t),
-                        mc.getMainRenderTarget(), 1, message -> { });
+                        Mc.mainRenderTarget(), 1, message -> { });
                 int[] u = unbuiltColumns(mc);
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far flight teleport shot {} s: {} of {} columns inside the radius not built ({} ahead) | Far terrain: {}",
                         t / 20, u[1], u[0], u[2], FarTerrain.terrainStatus());
@@ -3565,7 +3564,7 @@ public final class DevRun {
                 flightUnbuilt.add(unbuiltColumns(mc));
                 if (t % 40 == 20 || t % 400 >= 200 && t % 400 < 204) {
                     Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-farflight-%s-%04d.png", System.getProperty("shaderscompanion.devTag", "run"), t),
-                            mc.getMainRenderTarget(), 1, message -> { });
+                            Mc.mainRenderTarget(), 1, message -> { });
                 }
                 if (t % 20 == 19) {
                     int s = flightUnbuilt.size();
@@ -3915,12 +3914,12 @@ public final class DevRun {
             if (t == 1) {
                 FarRenderer.aloneForChecks(true);
             } else if (t == 30) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + "-alone.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + "-alone.png", Mc.mainRenderTarget(), 1, message -> { });
                 FarRenderer.aloneForChecks(false);
             } else if (t == 60) {
                 // M3a: with the pack reading the far terrain this is the pack's frame (the debug view stays off)
                 boolean pack = forPack();
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + (pack ? "-pack.png" : "-over.png"), mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + (pack ? "-pack.png" : "-over.png"), Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain {} shot: Far terrain: {}", pack ? "pack" : "over", FarTerrain.terrainStatus());
                 if (pack) {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain info texture: {}", infoLine());
@@ -4069,7 +4068,7 @@ public final class DevRun {
             }
         } else if (phase == 87) {
             if (t == 60) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-off.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-off.png", Mc.mainRenderTarget(), 1, message -> { });
                 long[] memory = FarRenderer.memoryForChecks();
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain debug view off: its buffers {} MB | Far terrain: {} | {}", memory[2] >> 20,
                         FarTerrain.terrainStatus(), frameTiming());
@@ -4270,7 +4269,7 @@ public final class DevRun {
 
     private static void shiftShot(Minecraft mc, String name) {
         String tag = System.getProperty("shaderscompanion.devTag", "run");
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-farshift-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
+        Screenshot.grab(mc.gameDirectory, "shaderscompanion-farshift-" + tag + "-" + name + ".png", Mc.mainRenderTarget(), 1, message -> { });
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, far shift shot {} at {} {} {} (yaw {}, pitch {}): Far terrain: {}", name, String.format("%.2f", holdX),
                 String.format("%.2f", holdY), String.format("%.2f", holdZ), holdYaw, holdPitch, FarTerrain.terrainStatus());
     }
@@ -4482,7 +4481,7 @@ public final class DevRun {
             }
             if (t == 200) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + ".png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + ".png", Mc.mainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far dims: {} view {} at {} {} {} (yaw {}, pitch {}): frames with far terrain GL calls {} of the last 10 s; "
                                 + "info texture: {} | Far terrain: {} | {}", dim, dimView, String.format("%.1f", holdX), String.format("%.1f", holdY), String.format("%.1f", holdZ),
                         holdYaw, holdPitch, FarRenderer.glFramesForChecks() - dimGlFrom, infoLine(), FarTerrain.terrainStatus(), frameTiming());
@@ -4490,7 +4489,7 @@ public final class DevRun {
                 FarRenderer.aloneForChecks(true);
             } else if (t == 230) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + "-alone.png", mc.getMainRenderTarget(), 1,
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + "-alone.png", Mc.mainRenderTarget(), 1,
                         message -> { });
                 FarRenderer.aloneForChecks(false);
             } else if (t >= 250) {
@@ -4521,7 +4520,7 @@ public final class DevRun {
             }
             if (t >= 600) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-overworld.png", mc.getMainRenderTarget(), 1, message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-overworld.png", Mc.mainRenderTarget(), 1, message -> { });
                 FarChecks.draw(false);
                 phase = 87;
                 phaseTick = ticks;

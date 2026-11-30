@@ -521,7 +521,7 @@ final class FarNodes {
         long hash = hash();
         sectionsIngested++;
         if (section.live) {
-            liveColumns.add(ChunkPos.asLong(section.x, section.z));
+            liveColumns.add(ChunkPos.pack(section.x, section.z));
         }
         int nx = section.x >> 1;
         int ny = section.y >> 1;
@@ -571,7 +571,7 @@ final class FarNodes {
                 node.known += 4096;
                 sectionsStored++;
                 sessionNew++;
-                explored.add(ChunkPos.asLong(section.x, section.z));
+                explored.add(ChunkPos.pack(section.x, section.z));
             } else {
                 if (old == STALE) {
                     staleRestored++;

@@ -97,7 +97,7 @@ public final class RainCover {
             for (int slot = 0; slot < SLOTS && entering < ENTERING_PER_FRAME; slot++) {
                 int chunkX = minX + Math.floorMod(slot % CHUNKS - minX, CHUNKS);
                 int chunkZ = minZ + Math.floorMod(slot / CHUNKS - minZ, CHUNKS);
-                if (slotChunk[slot] != ChunkPos.asLong(chunkX, chunkZ)) {
+                if (slotChunk[slot] != ChunkPos.pack(chunkX, chunkZ)) {
                     read(slot, chunkX, chunkZ);
                     entering++;
                 }
@@ -153,7 +153,7 @@ public final class RainCover {
 
     /** Reads a chunk's rain heights into its slot and uploads the slot if anything changed (the texture is bound). */
     private static void read(int slot, int chunkX, int chunkZ) {
-        long key = ChunkPos.asLong(chunkX, chunkZ);
+        long key = ChunkPos.pack(chunkX, chunkZ);
         boolean changed = slotChunk[slot] != key;
         slotChunk[slot] = key;
         LevelChunk chunk = level.getChunkSource().getChunk(chunkX, chunkZ, false);
