@@ -43,6 +43,6 @@ public final class MixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-        ShadersCompanion.LOGGER.info("Shaders Companion: applied {} to {}", mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1), targetClassName);
+        com.rinkynooble.shaderscompanion.MixinReport.log(targetClassName, targetClass, mixinClassName, mixinInfo);
     }
 }

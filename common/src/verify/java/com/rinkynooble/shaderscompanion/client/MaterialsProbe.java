@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -53,7 +53,7 @@ public final class MaterialsProbe {
         List<String> lines = new ArrayList<>();
         lines.add("block\tsound\tfull\tnocollision\tlight\tblockentity\trendershape\tneedstool\tmineable\ttoollevel\tmapcolor\thardness\tinfer\tid\tclass\ttags");
         for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
-            ResourceLocation key = entry.getKey().location();
+            Identifier key = entry.getKey().identifier();
             if (!wanted.contains(key.getNamespace())) {
                 continue;
             }

@@ -3,50 +3,62 @@ package com.rinkynooble.shaderscompanion.neoforge;
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import org.jetbrains.annotations.Nullable;
 
-/** {@link ClientPlatform} on NeoForge: models with their model data and their own render types. */
+/**
+ * {@link ClientPlatform} on NeoForge: a model's parts as they are at a position (connected and data-driven models, from
+ * the block entity's model data the level hands out), each part in its own chunk layer.
+ */
 public final class NeoForgeClientPlatform implements ClientPlatform {
-    private static ModelData data(BakedModel model, BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
-        if (level == null || pos == null) {
-            return ModelData.EMPTY;
+    private static List<BlockModelPart> parts(BlockStateModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+        if (level != null && pos != null) {
+            try {
+                return model.collectParts(level, pos, state, random);
+            } catch (RuntimeException e) {
+                // A modded model that can't be asked from here: as it is alone
+            }
         }
-        try {
-            return model.getModelData(level, pos, state, ModelData.EMPTY);
-        } catch (RuntimeException e) {
-            return ModelData.EMPTY;
-        }
+        return model.collectParts(random);
     }
 
     @Override
-    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable BlockAndTintGetter level,
-                                      @Nullable BlockPos pos, @Nullable RenderType type) {
-        return model.getQuads(state, side, random, data(model, state, level, pos), type);
-    }
-
-    @Override
-    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
-        List<RenderType> types = new ArrayList<>(2);
-        for (RenderType type : model.getRenderTypes(state, random, data(model, state, level, pos))) {
-            types.add(type);
+    public List<BakedQuad> blockQuads(BlockStateModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable BlockAndTintGetter level,
+                                      @Nullable BlockPos pos, @Nullable ChunkSectionLayer layer) {
+        List<BakedQuad> quads = new ArrayList<>();
+        for (BlockModelPart part : parts(model, state, random, level, pos)) {
+            if (layer == null || part.getRenderType(state) == layer) {
+                quads.addAll(part.getQuads(side));
+            }
         }
-        return types;
+        return quads;
     }
 
     @Override
-    public TextureAtlasSprite particleIcon(BakedModel model) {
-        return model.getParticleIcon(ModelData.EMPTY);
+    public List<ChunkSectionLayer> blockLayers(BlockStateModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+        List<ChunkSectionLayer> layers = new ArrayList<>(2);
+        for (BlockModelPart part : parts(model, state, random, level, pos)) {
+            ChunkSectionLayer layer = part.getRenderType(state);
+            if (!layers.contains(layer)) {
+                layers.add(layer);
+            }
+        }
+        return layers;
+    }
+
+    @Override
+    public TextureAtlasSprite particleIcon(BlockStateModel model) {
+        return model.particleIcon();
     }
 
     @Override

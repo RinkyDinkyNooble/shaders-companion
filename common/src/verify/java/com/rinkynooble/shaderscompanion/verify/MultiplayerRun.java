@@ -86,7 +86,7 @@ public final class MultiplayerRun {
                     replacement = new TitleScreen();
                 } else {
                     // Nothing more to check: the run ends
-                    Minecraft.getInstance().tell(Minecraft.getInstance()::stop);
+                    Minecraft.getInstance().schedule(Minecraft.getInstance()::stop);
                 }
             }
         }
@@ -100,7 +100,7 @@ public final class MultiplayerRun {
             // while its screen ticks, and the start-up can still replace the first screen)
             FarChecks.force(true, 0);
         } else {
-            mc.tell(() -> {
+            mc.schedule(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion wire check: opening {}", WIRE_WORLD);
                 mc.createWorldOpenFlows().openWorld(WIRE_WORLD, () -> mc.setScreen(new TitleScreen()));
             });
@@ -136,8 +136,8 @@ public final class MultiplayerRun {
             if (ticks == 100 && !wireStarted) {
                 wireStarted = true;
                 ServerLevel level = mc.getSingleplayerServer().getLevel(mc.level.dimension());
-                ColumnWire.Expect expect = new ColumnWire.Expect(mc.level.getMinSection(), mc.level.getSectionsCount(),
-                        mc.level.registryAccess().registryOrThrow(Registries.BIOME).asHolderIdMap());
+                ColumnWire.Expect expect = new ColumnWire.Expect(mc.level.getMinSectionY(), mc.level.getSectionsCount(),
+                        mc.level.registryAccess().lookupOrThrow(Registries.BIOME).asHolderIdMap());
                 ChunkPos at = mc.player.chunkPosition();
                 Thread thread = new Thread(() -> {
                     String line;
@@ -148,7 +148,7 @@ public final class MultiplayerRun {
                         ShadersCompanion.LOGGER.error("Shaders Companion wire check failed", t);
                     }
                     ShadersCompanion.LOGGER.info("Shaders Companion wire check: {}", line);
-                    mc.tell(mc::stop);
+                    mc.schedule(mc::stop);
                 }, "Shaders Companion wire check");
                 thread.setDaemon(true);
                 thread.start();
@@ -223,7 +223,7 @@ public final class MultiplayerRun {
 
     private static boolean opaque(BlockState state) {
         try {
-            return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            return state.isSolidRender();
         } catch (RuntimeException e) {
             return false;
         }
@@ -305,10 +305,10 @@ public final class MultiplayerRun {
                         lightDiffs++;
                     }
                     BlockState sH = stateAt(sh[s], i);
-                    if (sA.getBlock().builtInRegistryHolder().key().location().getPath().endsWith("_ore")) {
+                    if (sA.getBlock().builtInRegistryHolder().key().identifier().getPath().endsWith("_ore")) {
                         oresBefore++;
                     }
-                    if (sH.getBlock().builtInRegistryHolder().key().location().getPath().endsWith("_ore")) {
+                    if (sH.getBlock().builtInRegistryHolder().key().identifier().getPath().endsWith("_ore")) {
                         oresAfter++;
                     }
                     // Enclosed: opaque, with six opaque neighbours (across the column's sides: opaque)

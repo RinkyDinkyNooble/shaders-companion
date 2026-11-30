@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.io.File;
@@ -74,11 +73,21 @@ public final class CubeDump {
     }
 
     private static void saveColor(CompanionTexture texture, File file) throws IOException {
-        Gl.bindTexture(texture.glId());
-        try (NativeImage image = new NativeImage(texture.width(), texture.height(), false)) {
-            image.downloadTexture(0, false);
-            image.flipY();
+        int width = texture.width();
+        int height = texture.height();
+        java.nio.IntBuffer pixels = MemoryUtil.memAllocInt(width * height);
+        try (NativeImage image = new NativeImage(width, height, false)) {
+            Gl.bindTexture(texture.glId());
+            // RGBA bytes, which read as one little-endian int are the image's ABGR; GL's rows start at the bottom
+            GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, pixels);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    image.setPixelABGR(x, height - 1 - y, pixels.get(y * width + x));
+                }
+            }
             image.writeToFile(file);
+        } finally {
+            MemoryUtil.memFree(pixels);
         }
     }
 
@@ -96,7 +105,7 @@ public final class CubeDump {
                 for (int x = 0; x < width; x++) {
                     float distance = data.get(y * width + x);
                     int grey = distance <= 0.0F ? 0 : 40 + (int) (215.0F * Math.min(1.0F, (float) Math.sqrt(distance / limit)));
-                    image.setPixelRGBA(x, height - 1 - y, 0xFF000000 | grey << 16 | grey << 8 | grey);
+                    image.setPixelABGR(x, height - 1 - y, 0xFF000000 | grey << 16 | grey << 8 | grey);
                 }
             }
             image.writeToFile(file);

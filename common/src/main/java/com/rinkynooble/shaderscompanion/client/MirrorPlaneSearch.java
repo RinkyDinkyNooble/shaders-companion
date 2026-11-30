@@ -8,7 +8,7 @@ import java.util.Map;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
@@ -428,7 +428,7 @@ final class MirrorPlaneSearch {
     }
 
     private static void castRays(Minecraft mc, Camera camera, Vec3 cameraPos, Matrix4f view, Matrix4f projection, int rays) {
-        Entity entity = camera.getEntity() != null ? camera.getEntity() : mc.player;
+        Entity entity = camera.entity() != null ? camera.entity() : mc.player;
         if (entity == null) {
             return;
         }
@@ -617,7 +617,7 @@ final class MirrorPlaneSearch {
         if (known == null) {
             boolean value;
             try {
-                value = ClientPlatform.INSTANCE.blockRenderTypes(mc.getBlockRenderer().getBlockModel(state), state, RANDOM, null, null).contains(RenderType.translucent());
+                value = ClientPlatform.INSTANCE.blockLayers(mc.getBlockRenderer().getBlockModel(state), state, RANDOM, null, null).contains(ChunkSectionLayer.TRANSLUCENT);
             } catch (RuntimeException e) {
                 value = false;
             }

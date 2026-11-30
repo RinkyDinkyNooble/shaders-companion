@@ -19,7 +19,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.block.Blocks;
@@ -338,7 +338,7 @@ public final class DevRun {
     public static void onScreenOpening(net.minecraft.client.gui.screens.Screen screen) {
         if (Boolean.getBoolean("shaderscompanion.devQuit") && screen instanceof TitleScreen) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run at the title screen: {}", String.join(" | ", DebugOverlay.statusLines()));
-            Minecraft.getInstance().tell(() -> Minecraft.getInstance().stop());
+            Minecraft.getInstance().schedule(() -> Minecraft.getInstance().stop());
             return;
         }
         if (DUMP_FRAMES <= 0 || worldRequested || !(screen instanceof TitleScreen)) {
@@ -396,7 +396,7 @@ public final class DevRun {
         }
         if (FAR && !FAR_FILL && mc.getLevelSource().levelExists(WORLD)) {
             // The far scene's world from an earlier run: loaded, with Distant Horizons' database
-            mc.tell(() -> {
+            mc.schedule(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: loading world {}", WORLD);
                 mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
             });
@@ -413,12 +413,12 @@ public final class DevRun {
                 }
             }
         }
-        mc.tell(() -> {
+        mc.schedule(() -> {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: creating world {}", WORLD);
             // Spawn radius 0: the player starts on the world's spawn point, not up to 10 blocks off it at random, so
             // every run builds its scene in the same place and shots of two runs can be compared pixel by pixel
-            GameRules rules = new GameRules();
-            rules.getRule(GameRules.RULE_SPAWN_RADIUS).set(0, null);
+            GameRules rules = new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures());
+            rules.set(GameRules.RESPAWN_RADIUS, 0, null);
             LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true, rules, WorldDataConfiguration.DEFAULT);
             mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(20261108L, false, false), WorldPresets::createNormalWorldDimensions,
                     new TitleScreen());
@@ -512,7 +512,7 @@ public final class DevRun {
             if (mc.player != null && resizeAt > 0 && (lateTicks == resizeAt || lateTicks == 2 * resizeAt)) {
                 boolean small = lateTicks == resizeAt;
                 String[] size = System.getProperty("shaderscompanion.devSize", "854x480").split("x");
-                org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), small ? 1024 : Integer.parseInt(size[0]), small ? 768 : Integer.parseInt(size[1]));
+                org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().handle(), small ? 1024 : Integer.parseInt(size[0]), small ? 768 : Integer.parseInt(size[1]));
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: window resized at {} ticks ({})", lateTicks, small ? "1024 x 768" : "back");
             }
             // -PdevLateAloneToggle: the far terrain alone (far show alone) on and off in turn every 40 ticks
@@ -553,7 +553,7 @@ public final class DevRun {
             }
             if (mc.player != null && Boolean.getBoolean("shaderscompanion.devLateShots") && lateTicks % 40 == 0) {
                 Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-late-%s-t%04d.png", System.getProperty("shaderscompanion.devTag", "run"), lateTicks),
-                        mc.getMainRenderTarget(), message -> { });
+                        mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, shaders off {} ticks: Far terrain: {}", lateTicks, FarTerrain.terrainStatus());
             }
             // -PdevShadersLate: shaders come on once the world has run that long without them (with -PdevLateQuit the game
@@ -565,7 +565,7 @@ public final class DevRun {
             }
             if (mc.player != null && ++lateTicks >= SHADERS_LATE) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-late-" + System.getProperty("shaderscompanion.devTag", "run") + "-before.png",
-                        mc.getMainRenderTarget(), message -> { });
+                        mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: turning shaders on after {} ticks: {}", lateTicks,
                         String.join(" | ", DebugOverlay.statusLines()));
                 setShaders(mc, true);
@@ -696,7 +696,7 @@ public final class DevRun {
                 server.execute(() -> {
                     java.util.List<net.minecraft.world.level.block.state.BlockState> states = new java.util.ArrayList<>();
                     for (var entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
-                        if (entry.getKey().location().getNamespace().equals(namespace)) {
+                        if (entry.getKey().identifier().getNamespace().equals(namespace)) {
                             states.addAll(entry.getValue().getStateDefinition().getPossibleStates());
                         }
                     }
@@ -711,7 +711,7 @@ public final class DevRun {
                         world.setBlock(origin.offset((i % side) * 2 - side, 0, (i / side) * 2 - side), states.get(i), 2 | 16);
                     }
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the showroom scene, {} block states of {}", states.size(), namespace);
-                    server.getPlayerList().getPlayers().get(0).teleportTo(world, origin.getX() + 0.5, origin.getY() + lift, origin.getZ() + 0.5, 0.0F, PITCH);
+                    server.getPlayerList().getPlayers().get(0).teleportTo(world, origin.getX() + 0.5, origin.getY() + lift, origin.getZ() + 0.5, java.util.Set.of(), 0.0F, PITCH, true);
                 });
             } else if (bathroom) {
                 // -PdevFurniture: a room open behind the camera (beige walls, white floor and ceiling), Modern Furniture
@@ -725,7 +725,7 @@ public final class DevRun {
                     server.execute(() -> {
                         java.util.List<net.minecraft.world.level.block.state.BlockState> states = new java.util.ArrayList<>();
                         for (var entry : net.minecraft.core.registries.BuiltInRegistries.BLOCK.entrySet()) {
-                            if (entry.getKey().location().getNamespace().equals(namespace)) {
+                            if (entry.getKey().identifier().getNamespace().equals(namespace)) {
                                 states.addAll(entry.getValue().getStateDefinition().getPossibleStates());
                             }
                         }
@@ -807,7 +807,7 @@ public final class DevRun {
                 if (FAR_SEARCH) {
                     server.execute(() -> {
                         farSearch(server);
-                        mc.tell(() -> finish(mc));
+                        mc.schedule(() -> finish(mc));
                     });
                 } else if (FAR_FILL) {
                     // Fresh terrain far from the spawn, looking +X, the way the flight goes
@@ -841,7 +841,7 @@ public final class DevRun {
                         if (chunkyRadius > 0) {
                             farChunky(chunkyRadius);
                         }
-                        mc.tell(() -> mc.player.connection.sendCommand("tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH));
+                        mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH));
                     });
                 }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the far scene (DH {}, range {} blocks)", dhLoaded() ? "loaded" : "not loaded",
@@ -886,7 +886,7 @@ public final class DevRun {
                         importCamera = "tp @s " + (at.getX() + Double.parseDouble(System.getProperty("shaderscompanion.devCamX", "0.5")))
                                 + " " + System.getProperty("shaderscompanion.devCamY", "64") + " " + (at.getZ() + Double.parseDouble(System.getProperty("shaderscompanion.devCamZ", "0.5")))
                                 + " " + finalYaw + " " + pitch;
-                        mc.tell(() -> mc.player.connection.sendCommand(importCamera));
+                        mc.schedule(() -> mc.player.connection.sendCommand(importCamera));
                         return;
                     }
                     // Placed by the server, which loads the chunk (a setblock command fails while it isn't loaded)
@@ -909,7 +909,7 @@ public final class DevRun {
                     if (Boolean.getBoolean("shaderscompanion.devTrunk")) {
                         buildTrunk(server.overworld(), at, lift, finalYaw);
                     }
-                    mc.tell(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " " + (64 + lift) + " " + (at.getZ() + 0.5) + " " + finalYaw + " " + pitch));
+                    mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " " + (64 + lift) + " " + (at.getZ() + 0.5) + " " + finalYaw + " " + pitch));
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the ocean scene");
             } else if (rainCover) {
@@ -956,7 +956,7 @@ public final class DevRun {
                         }
                     }
                     server.overworld().setBlock(new BlockPos(at.getX(), 66, at.getZ() - 4), Blocks.BARRIER.defaultBlockState(), 3);
-                    mc.tell(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " 67 " + (at.getZ() - 3.5) + " 0 "
+                    mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " 67 " + (at.getZ() - 3.5) + " 0 "
                             + Integer.getInteger("shaderscompanion.devPitch", 20)));
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the raincover scene");
@@ -1117,7 +1117,7 @@ public final class DevRun {
                         }
                     }
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run: built {} towers", towers);
-                    mc.tell(() -> {
+                    mc.schedule(() -> {
                         mc.player.connection.sendCommand("tp @s " + (base.getX() + 0.5) + " " + base.getY() + " " + (base.getZ() + 0.5) + " 20 5");
                         for (int i = 0; i < 60; i++) {
                             int vx = (i % 4) * 3 - 5;
@@ -1187,7 +1187,7 @@ public final class DevRun {
                             }
                         }
                     }
-                    mc.tell(() -> {
+                    mc.schedule(() -> {
                         // Flying again: landing in the ticks before (the build) turned it off
                         mc.player.getAbilities().flying = true;
                         mc.player.onUpdateAbilities();
@@ -1268,7 +1268,7 @@ public final class DevRun {
                             }
                         }
                     }
-                    mc.tell(() -> {
+                    mc.schedule(() -> {
                         mc.player.getAbilities().flying = true;
                         mc.player.onUpdateAbilities();
                         if (Boolean.getBoolean("shaderscompanion.devBlocks")) {
@@ -1565,7 +1565,7 @@ public final class DevRun {
                     BlockPos at = found == null ? from : found.getFirst();
                     server.overworld().setBlock(new BlockPos(at.getX(), 64, at.getZ()), Blocks.BARRIER.defaultBlockState(), 3);
                     boatSummon = "summon " + BOAT + " " + (at.getX() + 3.5) + " 63 " + (at.getZ() + 7.5) + " {Energy:100000}";
-                    mc.tell(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " 65 " + (at.getZ() + 0.5) + " 0 "
+                    mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " 65 " + (at.getZ() + 0.5) + " 0 "
                             + Integer.getInteger("shaderscompanion.devPitch", 25)));
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the boat scene on the ocean");
@@ -1644,7 +1644,7 @@ public final class DevRun {
                             level.setBlock(at.offset(-8, y, 3), Blocks.OAK_LOG.defaultBlockState(), 2 | 16);
                         }
                     }
-                    mc.tell(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " " + (at.getY() + 0.2) + " " + (at.getZ() + 0.5) + " 0 "
+                    mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + (at.getX() + 0.5) + " " + (at.getY() + 0.2) + " " + (at.getZ() + 0.5) + " 0 "
                             + Integer.getInteger("shaderscompanion.devPitch", 35)));
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the meadow scene");
@@ -1783,7 +1783,7 @@ public final class DevRun {
             }
             if (farSettled(mc) && (!FAR_DRAW || ticks - phaseTick > 200)) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dh.png",
-                        mc.getMainRenderTarget(), message -> { });
+                        mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene: Distant Horizons shot taken | {} | {}", vram(), farProbe(mc, true));
                 if (FAR_DRAW) {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons drawing: frames whose hook made far terrain GL calls "
@@ -1849,7 +1849,7 @@ public final class DevRun {
             mc.player.setYRot(yaw);
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, turn tick {} yaw {}: {}", t, yaw, mirrorStatus());
             if (t == 2 || t == 4 || t == 6) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-turn-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + t + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-turn-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + t + ".png", mc.getMainRenderTarget(), 1, message -> { });
             }
             if (t >= 180) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
@@ -1907,7 +1907,7 @@ public final class DevRun {
                     : s == 99 ? "pan3" : s == 106 ? "pan4" : s == 120 ? "after" : s == 160 ? "after-noentities"
                     : s == 200 ? "after-off" : s == 260 ? "after-on" : null;
             if (name != null) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-boat-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-boat-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {} at {} (vehicle {}): {} | {}", tag, name, mc.player.position(),
                         mc.player.getVehicle(), String.join(" | ", DebugOverlay.statusLines()), LeftoverVertexProbe.summary());
             }
@@ -1937,7 +1937,7 @@ public final class DevRun {
                     }
                 }
             } else if (t == 60) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-dark.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-dark.png", mc.getMainRenderTarget(), 1, message -> { });
             } else if (t == 62) {
                 for (int[] c : columns) {
                     for (int y = 0; y <= 1; y++) {
@@ -1954,7 +1954,7 @@ public final class DevRun {
                     }
                 }
             } else if (t == 130) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-fixed.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-darkspot-" + tag + "-fixed.png", mc.getMainRenderTarget(), 1, message -> { });
             } else if (t == 131) {
                 finish(mc);
             }
@@ -1997,7 +1997,7 @@ public final class DevRun {
                     mc.player.yRotO = yaw;
                 } else if (t % 20 == 19) {
                     Screenshot.grab(mc.gameDirectory, "shaderscompanion-meadow-" + System.getProperty("shaderscompanion.devTag", "run") + "-t" + time + "-y" + yaw + ".png",
-                            mc.getMainRenderTarget(), message -> { });
+                            mc.getMainRenderTarget(), 1, message -> { });
                 }
             }
         } else if (phase == 1 && move) {
@@ -2013,7 +2013,7 @@ public final class DevRun {
             mc.options.keyUp.setDown(s >= 40 && s < 60);
             String name = s == 0 ? "still" : s == 14 ? "strafe1" : s == 20 ? "strafe2" : s == 52 ? "forward" : s == 130 ? "settled" : null;
             if (name != null) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-move-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-move-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {} at {}: {}", tag, name, mc.player.position(), mirrorStatus());
             }
             if (s == 131) {
@@ -2026,7 +2026,7 @@ public final class DevRun {
             String tag = System.getProperty("shaderscompanion.devTag", "run");
             if (t == 0 || t == 80 || t == 300 || t == 380) {
                 String name = (t < 300 ? "night" : "day") + (t == 0 || t == 300 ? "-on" : "-off");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-bright-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-bright-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, {} {}: {}", tag, name, DebugOverlay.statusLines()[0]);
             } else if (t == 1 || t == 301) {
                 Config.ENABLED.set(false);
@@ -2045,7 +2045,7 @@ public final class DevRun {
             String tag = System.getProperty("shaderscompanion.devTag", "run");
             if (t >= 0 && t % every == 0) {
                 int shot = t / every;
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-exposure-" + tag + "-" + String.format("%02d", shot) + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-exposure-" + tag + "-" + String.format("%02d", shot) + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, exposure {} shot {}: day time {}, at {} (block light {}, sky light {})", tag, shot,
                         mc.level.getDayTime() % 24000, mc.player.blockPosition(), mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, mc.player.blockPosition()),
                         mc.level.getBrightness(net.minecraft.world.level.LightLayer.SKY, mc.player.blockPosition()));
@@ -2067,7 +2067,7 @@ public final class DevRun {
                 mc.player.setYRot(yaws[pose]);
                 mc.player.yRotO = yaws[pose];
                 if (left == 101 || left == 51 || left == 1) {
-                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-shadows-" + System.currentTimeMillis() + "-pose" + pose + ".png", mc.getMainRenderTarget(), message -> { });
+                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-shadows-" + System.currentTimeMillis() + "-pose" + pose + ".png", mc.getMainRenderTarget(), 1, message -> { });
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, pose {} (yaw {}): {}", pose, yaws[pose], mirrorStatus());
                 }
                 if (left == 1) {
@@ -2079,7 +2079,7 @@ public final class DevRun {
         } else if (phase == 1 && shadows && ticks - phaseTick < WAIT_TICKS + 50) {
             // The last pose settles before the usual shots
         } else if (phase == 1 && grass && ticks - phaseTick == WAIT_TICKS - 6) {
-            Screenshot.grab(mc.gameDirectory, "shaderscompanion-grass-" + System.currentTimeMillis() + "-on-early.png", mc.getMainRenderTarget(), message -> { });
+            Screenshot.grab(mc.gameDirectory, "shaderscompanion-grass-" + System.currentTimeMillis() + "-on-early.png", mc.getMainRenderTarget(), 1, message -> { });
         } else if (phase == 1 && (far || (pool || hand || mobs || corner || grass || ocean || match || materials || shadows || aquarium || overlay || turn || city || reflectPool || facade || glassBox || street || stairWall || doorWall || store || lampGlass || bedroom || corridor ? ticks - phaseTick >= WAIT_TICKS : CubeView.framesDrawn() >= START_FRAME + DUMP_FRAMES))) {
             // The usual shots: timed scenes after WAIT_TICKS (turn is listed only to hold them back; its own branch above
             // takes over at WAIT_TICKS), the others once the mod has drawn DUMP_FRAMES frames
@@ -2089,7 +2089,7 @@ public final class DevRun {
                 if (overlay) {
                     logOverlayContainer(mc);
                 }
-                Screenshot.grab(mc.gameDirectory, prefix + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, prefix + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 finish(mc);
                 return;
             }
@@ -2118,7 +2118,7 @@ public final class DevRun {
                 if (overlay) {
                     logOverlayContainer(mc);
                 }
-                Screenshot.grab(mc.gameDirectory, prefix + (far ? "-far.png" : pool || hand || glass || ocean ? "-on.png" : "-main.png"), mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, prefix + (far ? "-far.png" : pool || hand || glass || ocean ? "-on.png" : "-main.png"), mc.getMainRenderTarget(), 1, message -> { });
             } catch (Exception e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion dev run: saving failed", e);
             }
@@ -2201,7 +2201,7 @@ public final class DevRun {
             // PAN degrees a tick)
             int shot = ticks - phaseTick - TOGGLE_SETTLE_TICKS - TIMING_TICKS;
             Screenshot.grab(mc.gameDirectory, prefix + "-" + TOGGLE + "-" + label + timingRound + (BURST > 1 ? "-b" + String.format("%03d", shot) : "") + ".png",
-                    mc.getMainRenderTarget(), message -> { });
+                    mc.getMainRenderTarget(), 1, message -> { });
             if (SCENE.equals("doorwall") && shot == 0) {
                 logDoorwallLight(mc, label);
             }
@@ -2249,7 +2249,7 @@ public final class DevRun {
                 finish(mc);
             }
         } else if (phase == 2 && ticks - phaseTick >= 40) {
-            Screenshot.grab(mc.gameDirectory, prefix + "-off.png", mc.getMainRenderTarget(), message -> { });
+            Screenshot.grab(mc.gameDirectory, prefix + "-off.png", mc.getMainRenderTarget(), 1, message -> { });
             ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod off: {}", frameTiming());
             Config.ENABLED.set(true);
             finish(mc);
@@ -2444,7 +2444,7 @@ public final class DevRun {
         ShadersCompanion.LOGGER.info("Shaders Companion dev run timing, far round {} ({}): {} | {} | {} | {}", timingRound, farLabel(spec), frameTiming(), vram(),
                 lines.length > 4 ? lines[1] + " | " + lines[3] + " | " + lines[4] : "", farProbe(mc, false));
         profileTitle = null;
-        Screenshot.grab(mc.gameDirectory, prefix + "-far" + timingRound + ".png", mc.getMainRenderTarget(), message -> { });
+        Screenshot.grab(mc.gameDirectory, prefix + "-far" + timingRound + ".png", mc.getMainRenderTarget(), 1, message -> { });
         if (HEAP) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, heap in far round {} ({}): {}", timingRound, farLabel(spec), heapLine());
         }
@@ -2566,7 +2566,7 @@ public final class DevRun {
         var source = level.getChunkSource();
         var generator = source.getGenerator();
         var random = source.randomState();
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = level.getRespawnData().pos();
         int step = 32;
         int half = 4096 / step;
         int n = half * 2 + 1;
@@ -2762,10 +2762,10 @@ public final class DevRun {
      */
     private static void logRayCoverage(Minecraft mc) {
         net.minecraft.client.Camera camera = mc.gameRenderer.getMainCamera();
-        net.minecraft.world.phys.Vec3 eye = camera.getPosition();
-        org.joml.Vector3f look = camera.getLookVector();
-        org.joml.Vector3f up = camera.getUpVector();
-        org.joml.Vector3f left = camera.getLeftVector();
+        net.minecraft.world.phys.Vec3 eye = camera.position();
+        org.joml.Vector3f look = new org.joml.Vector3f(camera.forwardVector());
+        org.joml.Vector3f up = new org.joml.Vector3f(camera.upVector());
+        org.joml.Vector3f left = new org.joml.Vector3f(camera.leftVector());
         double tanY = Math.tan(Math.toRadians(mc.options.fov().get()) / 2.0);
         double tanX = tanY * mc.getWindow().getWidth() / mc.getWindow().getHeight();
         long[] held = null;
@@ -3101,7 +3101,7 @@ public final class DevRun {
             }
         } else if (phase == 16) {
             if (t % 40 == 0) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store in {} {} s: {}", mc.level.dimension().location(), t / 20, FarStore.status());
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store in {} {} s: {}", mc.level.dimension().identifier(), t / 20, FarStore.status());
             }
             if (t == 300) {
                 mc.player.connection.sendCommand("execute in minecraft:overworld run tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH);
@@ -3110,7 +3110,7 @@ public final class DevRun {
             }
         } else if (phase == 17) {
             if (t % 40 == 0) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store back in {} {} s: {}", mc.level.dimension().location(), t / 20, FarStore.status());
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far store back in {} {} s: {}", mc.level.dimension().identifier(), t / 20, FarStore.status());
             }
             if (t >= 200) {
                 logWhenDone(FarStore.stats());
@@ -3137,7 +3137,7 @@ public final class DevRun {
         if (phase == 20) {
             if (t == 40) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset before: {} | {}", folderReport(world), FarStore.status());
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-before.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-before.png", mc.getMainRenderTarget(), 1, message -> { });
             } else if (t == 60) {
                 mc.player.connection.sendCommand("shaderscompanion far reset confirm");
             } else if (t == 80) {
@@ -3147,7 +3147,7 @@ public final class DevRun {
             } else if (t == 161 || t == 170 || t == 200) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset {} ticks after the confirm: {} | {}", t - 160, folderReport(world), FarStore.status());
             } else if (t == 220) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-empty.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-empty.png", mc.getMainRenderTarget(), 1, message -> { });
                 phase = 21;
                 phaseTick = ticks;
                 storeSettledTicks = 0;
@@ -3163,7 +3163,7 @@ public final class DevRun {
             if (resetSettledTicks >= 100 && t >= 400 && ready || t >= 6000) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far reset refilled ({} after {} s): {} | {}", t >= 6000 ? "not settled" : "settled", t / 20,
                         folderReport(world), status);
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-after.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-farreset-after.png", mc.getMainRenderTarget(), 1, message -> { });
                 storeMapsLeft = 1;
                 logWhenDone(FarStore.stats());
                 phase = 22;
@@ -3224,9 +3224,8 @@ public final class DevRun {
                 // As the pause menu's button does, outside the tick (disconnect ticks the client while the server stops)
                 phase = 31;
                 phaseTick = ticks;
-                mc.tell(() -> {
-                    mc.level.disconnect();
-                    mc.disconnect(new net.minecraft.client.gui.screens.GenericMessageScreen(net.minecraft.network.chat.Component.literal("Saving")));
+                mc.schedule(() -> {
+                    mc.disconnectFromWorld(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE);
                     mc.setScreen(new TitleScreen());
                 });
             }
@@ -3397,7 +3396,7 @@ public final class DevRun {
         if (renderer == null || mc.level == null) {
             return new int[3];
         }
-        var cam = mc.gameRenderer.getMainCamera().getPosition();
+        var cam = mc.gameRenderer.getMainCamera().position();
         int radius = (mc.options.getEffectiveRenderDistance() - 1) * 16;
         double yaw = Math.toRadians(mc.player.getYRot());
         double fx = -Math.sin(yaw);
@@ -3507,7 +3506,7 @@ public final class DevRun {
             if (FAR_DRAW && (t == 60 || t == 200 || t == 399)) {
                 // M3c: what the screen shows while the chunks after the teleport load (holes inside the radius: M5)
                 Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-farflight-%s-teleport-%04d.png", System.getProperty("shaderscompanion.devTag", "run"), t),
-                        mc.getMainRenderTarget(), message -> { });
+                        mc.getMainRenderTarget(), 1, message -> { });
                 int[] u = unbuiltColumns(mc);
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far flight teleport shot {} s: {} of {} columns inside the radius not built ({} ahead) | Far terrain: {}",
                         t / 20, u[1], u[0], u[2], FarTerrain.terrainStatus());
@@ -3566,7 +3565,7 @@ public final class DevRun {
                 flightUnbuilt.add(unbuiltColumns(mc));
                 if (t % 40 == 20 || t % 400 >= 200 && t % 400 < 204) {
                     Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-farflight-%s-%04d.png", System.getProperty("shaderscompanion.devTag", "run"), t),
-                            mc.getMainRenderTarget(), message -> { });
+                            mc.getMainRenderTarget(), 1, message -> { });
                 }
                 if (t % 20 == 19) {
                     int s = flightUnbuilt.size();
@@ -3916,12 +3915,12 @@ public final class DevRun {
             if (t == 1) {
                 FarRenderer.aloneForChecks(true);
             } else if (t == 30) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + "-alone.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + "-alone.png", mc.getMainRenderTarget(), 1, message -> { });
                 FarRenderer.aloneForChecks(false);
             } else if (t == 60) {
                 // M3a: with the pack reading the far terrain this is the pack's frame (the debug view stays off)
                 boolean pack = forPack();
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + (pack ? "-pack.png" : "-over.png"), mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + drawTag() + (pack ? "-pack.png" : "-over.png"), mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain {} shot: Far terrain: {}", pack ? "pack" : "over", FarTerrain.terrainStatus());
                 if (pack) {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain info texture: {}", infoLine());
@@ -4048,19 +4047,19 @@ public final class DevRun {
             } else if (t == 200) {
                 dimGlFramesFrom = FarRenderer.glFramesForChecks();
             } else if (t % 100 == 0) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in {} {} s: Far terrain: {} | Far store: {}", mc.level.dimension().location(), t / 20,
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in {} {} s: Far terrain: {} | Far store: {}", mc.level.dimension().identifier(), t / 20,
                         FarTerrain.terrainStatus(), FarStore.status());
             }
             if (t == 400) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in {}: frames whose hook made far terrain GL calls from 10 s in: {} (of 10 s); "
-                        + "its buffers {} MB", mc.level.dimension().location(), FarRenderer.glFramesForChecks() - dimGlFramesFrom, FarRenderer.memoryForChecks()[2] >> 20);
+                        + "its buffers {} MB", mc.level.dimension().identifier(), FarRenderer.glFramesForChecks() - dimGlFramesFrom, FarRenderer.memoryForChecks()[2] >> 20);
                 mc.player.connection.sendCommand("execute in minecraft:overworld run tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH);
                 phase = 89;
                 phaseTick = ticks;
             }
         } else if (phase == 89) {
             if (t % 100 == 0) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain back in {} {} s: Far terrain: {}", mc.level.dimension().location(), t / 20,
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain back in {} {} s: Far terrain: {}", mc.level.dimension().identifier(), t / 20,
                         FarTerrain.terrainStatus());
             }
             if (t >= 600) {
@@ -4070,7 +4069,7 @@ public final class DevRun {
             }
         } else if (phase == 87) {
             if (t == 60) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-off.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-off.png", mc.getMainRenderTarget(), 1, message -> { });
                 long[] memory = FarRenderer.memoryForChecks();
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain debug view off: its buffers {} MB | Far terrain: {} | {}", memory[2] >> 20,
                         FarTerrain.terrainStatus(), frameTiming());
@@ -4271,7 +4270,7 @@ public final class DevRun {
 
     private static void shiftShot(Minecraft mc, String name) {
         String tag = System.getProperty("shaderscompanion.devTag", "run");
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-farshift-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+        Screenshot.grab(mc.gameDirectory, "shaderscompanion-farshift-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), 1, message -> { });
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, far shift shot {} at {} {} {} (yaw {}, pitch {}): Far terrain: {}", name, String.format("%.2f", holdX),
                 String.format("%.2f", holdY), String.format("%.2f", holdZ), holdYaw, holdPitch, FarTerrain.terrainStatus());
     }
@@ -4483,7 +4482,7 @@ public final class DevRun {
             }
             if (t == 200) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + ".png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + ".png", mc.getMainRenderTarget(), 1, message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, far dims: {} view {} at {} {} {} (yaw {}, pitch {}): frames with far terrain GL calls {} of the last 10 s; "
                                 + "info texture: {} | Far terrain: {} | {}", dim, dimView, String.format("%.1f", holdX), String.format("%.1f", holdY), String.format("%.1f", holdZ),
                         holdYaw, holdPitch, FarRenderer.glFramesForChecks() - dimGlFrom, infoLine(), FarTerrain.terrainStatus(), frameTiming());
@@ -4491,7 +4490,7 @@ public final class DevRun {
                 FarRenderer.aloneForChecks(true);
             } else if (t == 230) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + "-alone.png", mc.getMainRenderTarget(),
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-" + DIM_TAGS[dimIndex] + "-" + dimView + "-alone.png", mc.getMainRenderTarget(), 1,
                         message -> { });
                 FarRenderer.aloneForChecks(false);
             } else if (t >= 250) {
@@ -4518,11 +4517,11 @@ public final class DevRun {
             }
         } else if (phase == 105) {
             if (t % 100 == 0) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far dims: back in {} {} s | Far terrain: {}", mc.level.dimension().location(), t / 20, FarTerrain.terrainStatus());
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far dims: back in {} {} s | Far terrain: {}", mc.level.dimension().identifier(), t / 20, FarTerrain.terrainStatus());
             }
             if (t >= 600) {
                 String tag = System.getProperty("shaderscompanion.devTag", "run");
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-overworld.png", mc.getMainRenderTarget(), message -> { });
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardims-" + tag + "-overworld.png", mc.getMainRenderTarget(), 1, message -> { });
                 FarChecks.draw(false);
                 phase = 87;
                 phaseTick = ticks;

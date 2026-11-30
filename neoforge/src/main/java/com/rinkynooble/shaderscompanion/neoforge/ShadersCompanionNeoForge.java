@@ -69,20 +69,16 @@ public final class ShadersCompanionNeoForge {
     /**
      * The far terrain channel, both ways, optional (a game without the mod joins as before). Handled on the network
      * thread: a column goes to the far store's worker from there, every other message is passed to the main thread.
+     * Here the server's side; NeoForge 21.9 and later take the client's handler only from the client's own event
+     * ({@link NeoForgeClient#handle}), and refuse to start a client whose clientbound payloads have none.
      */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(Integer.toString(FarNet.PROTOCOL)).executesOn(HandlerThread.NETWORK).optional();
-        registrar.playBidirectional(FarNet.TYPE, FarNet.CODEC, ShadersCompanionNeoForge::handle);
+        registrar.playBidirectional(FarNet.TYPE, FarNet.CODEC, ShadersCompanionNeoForge::handleOnServer);
     }
 
-    private static void handle(FarNet.Payload payload, IPayloadContext context) {
-        if (context.flow().isClientbound()) {
-            if (FarNet.onNetworkThread(payload)) {
-                FarNet.toClient(payload);
-            } else {
-                context.enqueueWork(() -> FarNet.toClient(payload));
-            }
-        } else if (context.player() instanceof ServerPlayer player) {
+    private static void handleOnServer(FarNet.Payload payload, IPayloadContext context) {
+        if (context.player() instanceof ServerPlayer player) {
             context.enqueueWork(() -> FarNet.toServer(player, payload));
         }
     }

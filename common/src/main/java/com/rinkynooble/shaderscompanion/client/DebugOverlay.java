@@ -176,8 +176,8 @@ public final class DebugOverlay {
             send(source, line);
             String confirm = "/shaderscompanion far reset confirm";
             Component link = Component.literal("[reset it]").withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA)
-                    .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, confirm))
-                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(confirm))));
+                    .withClickEvent(new ClickEvent.RunCommand(confirm))
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal(confirm))));
             feedback.accept(source, Component.literal("Type " + confirm + " within 30 seconds to go ahead. ").append(link));
         }));
         return 1;
@@ -250,9 +250,9 @@ public final class DebugOverlay {
         int x0 = 4;
         int y0 = 4;
         graphics.fill(x0 - 2, y0 - 2, x0 + face * 3 + 2, y0 + face * 2 + 2, 0xC0101010);
-        if (textureWidth > 0) {
+        if (textureWidth > 0 && OverlayTexture.CUBE_PREVIEW.copyFrom(CubeTextures.PREVIEW)) {
             // GL textures start at the bottom row, the GUI at the top, so the image is drawn flipped.
-            graphics.blit(CubeTextures.PREVIEW_ID, x0, y0, face * 3, face * 2, 0.0F, textureHeight, textureWidth, -textureHeight, textureWidth, textureHeight);
+            graphics.blit(OverlayTexture.CUBE_PREVIEW.id, x0, y0, x0 + face * 3, y0 + face * 2, 0.0F, 1.0F, 1.0F, 0.0F);
         }
         for (int i = 0; i < 6; i++) {
             int column = i % 3;
@@ -261,17 +261,17 @@ public final class DebugOverlay {
         }
         int mirrorWidth = CubeTextures.MIRROR_ALBEDO.width();
         int mirrorHeight = CubeTextures.MIRROR_ALBEDO.height();
-        if (MirrorView.active() && mirrorWidth > 1) {
+        if (MirrorView.active() && mirrorWidth > 1 && OverlayTexture.MIRROR.copyFrom(CubeTextures.MIRROR_ALBEDO)) {
             int w = face * 3 / 2;
             int h = Math.max(1, w * mirrorHeight / mirrorWidth);
             int x1 = x0 + face * 3 + 8;
             graphics.fill(x1 - 2, y0 - 2, x1 + w + 2, y0 + h + 2, 0xC0101010);
-            graphics.blit(CubeTextures.MIRROR_ALBEDO_ID, x1, y0, w, h, 0.0F, mirrorHeight, mirrorWidth, -mirrorHeight, mirrorWidth, mirrorHeight);
+            graphics.blit(OverlayTexture.MIRROR.id, x1, y0, x1 + w, y0 + h, 0.0F, 1.0F, 1.0F, 0.0F);
             graphics.drawString(font, "mirror", x1 + 3, y0 + 3, 0xFFFFFF00, true);
         }
         int y = y0 + face * 2 + 6;
         for (String line : statusLines()) {
-            graphics.drawString(font, line, x0, y, ChatFormatting.WHITE.getColor(), true);
+            graphics.drawString(font, line, x0, y, 0xFF000000 | ChatFormatting.WHITE.getColor(), true);
             y += font.lineHeight + 1;
         }
     }

@@ -13,11 +13,11 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.ColorResolver;
@@ -291,7 +291,7 @@ public final class StateColors {
             info[id] = 0;
             return;
         }
-        BakedModel model = mc.getBlockRenderer().getBlockModel(state);
+        BlockStateModel model = mc.getBlockRenderer().getBlockModel(state);
         @SuppressWarnings("unchecked")
         List<BakedQuad>[] byFace = new List[6];
         List<BakedQuad> all = new ArrayList<>();
@@ -302,7 +302,7 @@ public final class StateColors {
         }
         random.setSeed(42L);
         for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, null, random, null, null, null)) {
-            byFace[quad.getDirection().ordinal()].add(quad);
+            byFace[quad.direction().ordinal()].add(quad);
             all.add(quad);
         }
         int kinds = 0;
@@ -336,7 +336,7 @@ public final class StateColors {
                     float[] s = quadRegion(quad);
                     double[] sum = quad.isTinted() ? tinted : plain;
                     if (quad.isTinted() && tintIndex < 0) {
-                        tintIndex = quad.getTintIndex();
+                        tintIndex = quad.tintIndex();
                     }
                     sum[0] += s[0] * area;
                     sum[1] += s[1] * area;
@@ -439,17 +439,18 @@ public final class StateColors {
 
     /** A quad's area in blocks squared (its first three corners as a parallelogram). */
     private static double area(BakedQuad quad) {
-        int[] v = quad.getVertices();
-        int stride = v.length / 4;
-        float x0 = Float.intBitsToFloat(v[0]);
-        float y0 = Float.intBitsToFloat(v[1]);
-        float z0 = Float.intBitsToFloat(v[2]);
-        float ax = Float.intBitsToFloat(v[stride]) - x0;
-        float ay = Float.intBitsToFloat(v[stride + 1]) - y0;
-        float az = Float.intBitsToFloat(v[stride + 2]) - z0;
-        float bx = Float.intBitsToFloat(v[3 * stride]) - x0;
-        float by = Float.intBitsToFloat(v[3 * stride + 1]) - y0;
-        float bz = Float.intBitsToFloat(v[3 * stride + 2]) - z0;
+        org.joml.Vector3fc p0 = quad.position(0);
+        org.joml.Vector3fc p1 = quad.position(1);
+        org.joml.Vector3fc p3 = quad.position(3);
+        float x0 = p0.x();
+        float y0 = p0.y();
+        float z0 = p0.z();
+        float ax = p1.x() - x0;
+        float ay = p1.y() - y0;
+        float az = p1.z() - z0;
+        float bx = p3.x() - x0;
+        float by = p3.y() - y0;
+        float bz = p3.z() - z0;
         double cx = ay * bz - az * by;
         double cy = az * bx - ax * bz;
         double cz = ax * by - ay * bx;
@@ -458,16 +459,15 @@ public final class StateColors {
 
     /** The sprite pixels a quad's UVs cover. */
     private static float[] quadRegion(BakedQuad quad) {
-        TextureAtlasSprite sprite = quad.getSprite();
-        int[] v = quad.getVertices();
-        int stride = v.length / 4;
+        TextureAtlasSprite sprite = quad.sprite();
         float uMin = Float.MAX_VALUE;
         float uMax = -Float.MAX_VALUE;
         float vMin = Float.MAX_VALUE;
         float vMax = -Float.MAX_VALUE;
         for (int i = 0; i < 4; i++) {
-            float u = Float.intBitsToFloat(v[i * stride + 4]);
-            float w = Float.intBitsToFloat(v[i * stride + 5]);
+            long uv = quad.packedUV(i);
+            float u = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv);
+            float w = net.minecraft.client.model.geom.builders.UVPair.unpackV(uv);
             uMin = Math.min(uMin, u);
             uMax = Math.max(uMax, u);
             vMin = Math.min(vMin, w);
@@ -512,7 +512,7 @@ public final class StateColors {
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
                 // ABGR: red in the low byte
-                int c = ((com.rinkynooble.shaderscompanion.mixin.SpriteContentsAccessor) sprite.contents()).shaderscompanion$originalImage().getPixelRGBA(x, y);
+                int c = net.minecraft.util.ARGB.toABGR(((com.rinkynooble.shaderscompanion.mixin.SpriteContentsAccessor) sprite.contents()).shaderscompanion$originalImage().getPixel(x, y));
                 double alpha = (c >>> 24) / 255.0;
                 r += linear(c & 0xFF) * alpha;
                 g += linear(c >> 8 & 0xFF) * alpha;
@@ -532,8 +532,8 @@ public final class StateColors {
         int water = 0x3F76E4;
         ClientLevel lvl = level;
         if (!name.isEmpty() && lvl != null) {
-            ResourceLocation location = ResourceLocation.tryParse(name);
-            Biome biome = location == null ? null : lvl.registryAccess().registryOrThrow(Registries.BIOME).getOptional(location).orElse(null);
+            Identifier location = Identifier.tryParse(name);
+            Biome biome = location == null ? null : lvl.registryAccess().lookupOrThrow(Registries.BIOME).getOptional(location).orElse(null);
             if (biome != null) {
                 grass = biome.getGrassColor(0.0, 0.0);
                 foliage = biome.getFoliageColor();
@@ -591,7 +591,7 @@ public final class StateColors {
         }
 
         @Override
-        public int getMinBuildHeight() {
+        public int getMinY() {
             return -64;
         }
     };

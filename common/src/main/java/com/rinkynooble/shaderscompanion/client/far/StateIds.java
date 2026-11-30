@@ -48,7 +48,7 @@ final class StateIds {
         for (int id = 2; id < lines.size(); id++) {
             BlockState state = null;
             try {
-                state = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), lines.get(id), false).blockState();
+                state = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, lines.get(id), false).blockState();
             } catch (Exception e) {
                 unparsed++;
             }

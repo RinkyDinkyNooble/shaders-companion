@@ -89,8 +89,8 @@ public final class RainCover {
             if (level != mc.level) {
                 start(mc.level);
             }
-            int cameraChunkX = Mth.floor(camera.getPosition().x) >> 4;
-            int cameraChunkZ = Mth.floor(camera.getPosition().z) >> 4;
+            int cameraChunkX = Mth.floor(camera.position().x) >> 4;
+            int cameraChunkZ = Mth.floor(camera.position().z) >> 4;
             int minX = cameraChunkX - CHUNKS / 2;
             int minZ = cameraChunkZ - CHUNKS / 2;
             int entering = 0;

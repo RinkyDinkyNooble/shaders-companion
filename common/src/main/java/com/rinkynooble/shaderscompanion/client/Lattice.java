@@ -306,9 +306,9 @@ public final class Lattice {
             return;
         }
         long start = System.nanoTime();
-        int blockX = Mth.floor(camera.getPosition().x);
-        int blockY = Mth.floor(camera.getPosition().y);
-        int blockZ = Mth.floor(camera.getPosition().z);
+        int blockX = Mth.floor(camera.position().x);
+        int blockY = Mth.floor(camera.position().y);
+        int blockZ = Mth.floor(camera.position().z);
         int cameraX = blockX >> 4;
         int cameraY = blockY >> 4;
         int cameraZ = blockZ >> 4;

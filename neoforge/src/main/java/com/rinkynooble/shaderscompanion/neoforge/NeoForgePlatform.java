@@ -5,9 +5,11 @@ import java.nio.file.Path;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLLoader;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** {@link Platform} on NeoForge (META-INF/services). */
@@ -29,7 +31,7 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public boolean isClient() {
-        return FMLLoader.getDist().isClient();
+        return FMLEnvironment.getDist().isClient();
     }
 
     @Override
@@ -39,7 +41,8 @@ public final class NeoForgePlatform implements Platform {
             return mods.isLoaded(modId);
         }
         // Before mods are constructed (the mixin config plugin at launch)
-        LoadingModList loading = LoadingModList.get();
+        FMLLoader loader = FMLLoader.getCurrentOrNull();
+        LoadingModList loading = loader == null ? null : loader.getLoadingModList();
         return loading != null && loading.getModFileById(modId) != null;
     }
 
@@ -50,7 +53,7 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public void sendToServer(CustomPacketPayload payload) {
-        PacketDistributor.sendToServer(payload);
+        ClientPacketDistributor.sendToServer(payload);
     }
 
     @Override

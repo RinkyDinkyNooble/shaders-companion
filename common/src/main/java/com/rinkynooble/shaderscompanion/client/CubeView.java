@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.nio.FloatBuffer;
@@ -170,7 +169,7 @@ public final class CubeView {
                 seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
             }
             collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
-            entityCamera = camera.getPosition();
+            entityCamera = camera.position();
             entityHookFrame = hookFrame;
             entityLevel = mc.level;
         } catch (Throwable t) {
@@ -230,7 +229,7 @@ public final class CubeView {
 
         GlState saved = null;
         try {
-            Vec3 cameraPos = camera.getPosition();
+            Vec3 cameraPos = camera.position();
             int size = Config.FACE_SIZE.get();
             saved = GlState.capture();
             long start = System.nanoTime();
@@ -252,7 +251,7 @@ public final class CubeView {
             float far = Math.max(maxDistance, farRange) * 1.75F + 512.0F;
             lastFar = far;
             lastMaxDistance = maxDistance;
-            boolean mirror = wantMirror && MirrorView.update(mc, camera, view, new Matrix4f(RenderSystem.getProjectionMatrix()), NEAR, far, maxDistance,
+            boolean mirror = wantMirror && MirrorView.update(mc, camera, view, Frame.projection(), NEAR, far, maxDistance,
                     mirrorPlanes);
             long entityStart = System.nanoTime();
             collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);

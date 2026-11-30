@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -25,6 +25,8 @@ public final class Gl {
     private static Object[] textureRecords;
     private static Field recordedBinding;
     private static boolean recordsLookedUp;
+    private static Field recordedActiveUnit;
+    private static boolean activeUnitLookedUp;
     private static boolean unitMismatchLogged;
     private static boolean textureMismatchLogged;
     /** Times the record and GL disagreed when this mod started drawing (shown in the status). */
@@ -64,7 +66,33 @@ public final class Gl {
         return caps.OpenGL44 || caps.GL_ARB_clear_texture;
     }
 
-    // Minecraft's GL state calls, all through here (later Minecraft versions change GlStateManager; one file to port)
+    // Minecraft's own textures as GL names (since 1.21.5 a texture or render target holds a GpuTexture, on OpenGL a GlTexture)
+
+    /** The GL name of a GpuTexture; 0 for none (or one closed, or not an OpenGL one). */
+    public static int textureId(com.mojang.blaze3d.textures.GpuTexture texture) {
+        return texture instanceof com.mojang.blaze3d.opengl.GlTexture gl && !gl.isClosed() ? gl.glId() : 0;
+    }
+
+    /** The GL name of a texture in Minecraft's texture manager; 0 while it has none yet. */
+    public static int textureId(net.minecraft.client.renderer.texture.AbstractTexture texture) {
+        try {
+            return textureId(texture.getTexture());
+        } catch (IllegalStateException e) {
+            return 0;
+        }
+    }
+
+    /** The GL name of a render target's colour texture (0 for none). */
+    public static int colorTextureId(com.mojang.blaze3d.pipeline.RenderTarget target) {
+        return textureId(target.getColorTexture());
+    }
+
+    /** The GL name of a render target's depth texture (0 for none). */
+    public static int depthTextureId(com.mojang.blaze3d.pipeline.RenderTarget target) {
+        return textureId(target.getDepthTexture());
+    }
+
+    // Minecraft's GL state calls, all through here (GlStateManager moved and changed in 1.21.5; one file to port)
 
     public static void bindVertexArray(int array) {
         GlStateManager._glBindVertexArray(array);
@@ -138,16 +166,26 @@ public final class Gl {
         GlStateManager._disableScissorTest();
     }
 
+    // Minecraft 1.21.5 and later keep no record of the stencil state: straight to GL
+
+    public static void enableStencilTest() {
+        GL11C.glEnable(GL11C.GL_STENCIL_TEST);
+    }
+
+    public static void disableStencilTest() {
+        GL11C.glDisable(GL11C.GL_STENCIL_TEST);
+    }
+
     public static void stencilFunc(int func, int ref, int mask) {
-        GlStateManager._stencilFunc(func, ref, mask);
+        GL11C.glStencilFunc(func, ref, mask);
     }
 
     public static void stencilOp(int fail, int depthFail, int pass) {
-        GlStateManager._stencilOp(fail, depthFail, pass);
+        GL11C.glStencilOp(fail, depthFail, pass);
     }
 
     public static void stencilMask(int mask) {
-        GlStateManager._stencilMask(mask);
+        GL11C.glStencilMask(mask);
     }
 
     /** Binds a 2D texture on the active unit. */
@@ -182,8 +220,8 @@ public final class Gl {
      * state in which the game itself can draw with the wrong texture.
      */
     static void checkRecord(int activeUnit, int texture0) {
-        int recordedUnit = GlStateManager._getActiveTexture();
-        if (recordedUnit != activeUnit) {
+        int recordedUnit = recordedActiveUnit();
+        if (recordedUnit >= 0 && recordedUnit != activeUnit) {
             mismatches++;
             if (!unitMismatchLogged) {
                 unitMismatchLogged = true;
@@ -201,6 +239,32 @@ public final class Gl {
                         + "Another mod bound or deleted a texture with a direct GL call; this mod draws with the real state and leaves both in step.",
                         texture0, recorded);
             }
+        }
+    }
+
+    /**
+     * The texture unit Minecraft's record says is active (GL_TEXTURE0 and up); -1 when the record can't be read. Since
+     * 1.21.5 GlStateManager has no getter for it, only its private field (activeTexture, the unit's index), whose name the
+     * class keeps in every mapping (it is one of the classes Mojang never obfuscates).
+     */
+    private static int recordedActiveUnit() {
+        if (!activeUnitLookedUp) {
+            activeUnitLookedUp = true;
+            try {
+                Field field = GlStateManager.class.getDeclaredField("activeTexture");
+                field.setAccessible(true);
+                recordedActiveUnit = field;
+            } catch (RuntimeException | ReflectiveOperationException e) {
+                recordedActiveUnit = null;
+            }
+        }
+        if (recordedActiveUnit == null) {
+            return -1;
+        }
+        try {
+            return GL13C.GL_TEXTURE0 + recordedActiveUnit.getInt(null);
+        } catch (IllegalAccessException e) {
+            return -1;
         }
     }
 

@@ -11,20 +11,20 @@ import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.ArmorMaterial;
-import net.minecraft.world.item.ArmorMaterials;
+import net.minecraft.core.HolderSet;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SolidBucketItem;
-import net.minecraft.world.item.Tier;
-import net.minecraft.world.item.TieredItem;
-import net.minecraft.world.item.Tiers;
-import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.enchantment.Repairable;
+import net.minecraft.world.item.equipment.EquipmentAsset;
+import net.minecraft.world.item.equipment.EquipmentAssets;
+import net.minecraft.world.item.equipment.Equippable;
 
 /**
  * Material classes for items (held items, and every other item Iris draws with an item id). Iris gives an item it
@@ -32,7 +32,7 @@ import net.minecraft.world.item.crafting.Ingredient;
  * block's default state id from the block map instead, so held blocks already carry their block's class. Every other
  * item with a class gets {@code 16384 | class} here (or the pack's flag-range id with the class in its low bits), from
  * the user's overrides ({@link MaterialRules}), the jar's item table
- * (vanilla items and tech mods'), then inference: a tool's tier or an armour piece's material (iron, gold, diamond,
+ * (vanilla items and tech mods'), then inference: a tool's or an armour piece's material (iron, gold, diamond,
  * netherite; a modded one by its repair ingredient's ingot or gem tag), metal ingots, nuggets, plates, gears and rods by
  * their tags (c:, and forge: as before), and guns (an item class named ...GunItem: Superb Warfare, TaCZ). Names are not read, so golden apples
  * and other food named after a metal stay out.
@@ -85,7 +85,7 @@ public final class ItemMaterials {
         Map<String, List<String>> inferred = new java.util.TreeMap<>();
         for (Map.Entry<net.minecraft.resources.ResourceKey<Item>, Item> entry : BuiltInRegistries.ITEM.entrySet()) {
             Item item = entry.getValue();
-            ResourceLocation key = entry.getKey().location();
+            Identifier key = entry.getKey().identifier();
             // Iris draws a block item with its block's id (the powder snow bucket aside)
             if (item instanceof BlockItem && !(item instanceof SolidBucketItem)) {
                 continue;
@@ -116,20 +116,28 @@ public final class ItemMaterials {
         }
     }
 
-    /** An item's class from its tier, armour material, class name or tags (tagged); 0 when none says. */
+    /**
+     * An item's class from its tool material, armour material, class name or tags (tagged); 0 when none says. Since
+     * 1.21.2 tools and armour are plain items with components: a tool (or weapon) says its material by the tag it is
+     * repaired with, a piece of armour (horse and wolf armour too, as 1.21.1's ArmorItem did) by its equipment asset.
+     */
     static int infer(Item item, Reference2IntOpenHashMap<Item> tagged) {
         if (item.components().has(DataComponents.FOOD)) {
             return 0;
         }
         try {
-            if (item instanceof TieredItem tiered) {
-                return tierClass(tiered.getTier(), tagged);
+            Equippable equippable = item.components().get(DataComponents.EQUIPPABLE);
+            Repairable repairable = item.components().get(DataComponents.REPAIRABLE);
+            if (equippable != null && (equippable.slot().getType() == EquipmentSlot.Type.HUMANOID_ARMOR
+                    || equippable.slot().getType() == EquipmentSlot.Type.ANIMAL_ARMOR && equippable.slot() == EquipmentSlot.BODY)
+                    && equippable.assetId().isPresent()) {
+                return armorClass(equippable.assetId().get(), repairable, tagged);
             }
-            if (item instanceof ArmorItem armor) {
-                return armorClass(armor.getMaterial(), tagged);
+            if ((item.components().has(DataComponents.TOOL) || item.components().has(DataComponents.WEAPON)) && repairable != null) {
+                return toolClass(repairable.items(), tagged);
             }
         } catch (Throwable t) {
-            // A modded tier or material that can't be read here
+            // A modded material that can't be read here
             return 0;
         }
         for (Class<?> type = item.getClass(); type != null && type != Item.class; type = type.getSuperclass()) {
@@ -140,52 +148,56 @@ public final class ItemMaterials {
         return tagged.getInt(item);
     }
 
-    private static int tierClass(Tier tier, Reference2IntOpenHashMap<Item> tagged) {
-        if (tier == Tiers.WOOD || tier == Tiers.STONE) {
-            return 0;
+    /** A tool's class from the items that repair it: vanilla's tool material tags, else (modded) what those items' tags say. */
+    private static int toolClass(HolderSet<Item> repairItems, Reference2IntOpenHashMap<Item> tagged) {
+        TagKey<Item> tag = repairItems.unwrapKey().orElse(null);
+        if (tag != null) {
+            if (tag.equals(ItemTags.WOODEN_TOOL_MATERIALS) || tag.equals(ItemTags.STONE_TOOL_MATERIALS)) {
+                return 0;
+            }
+            if (tag.equals(ItemTags.IRON_TOOL_MATERIALS)) {
+                return Materials.classNumber("iron");
+            }
+            if (tag.equals(ItemTags.GOLD_TOOL_MATERIALS)) {
+                return Materials.classNumber("gold");
+            }
+            if (tag.equals(ItemTags.DIAMOND_TOOL_MATERIALS)) {
+                return Materials.classNumber("gem");
+            }
+            if (tag.equals(ItemTags.NETHERITE_TOOL_MATERIALS)) {
+                return Materials.classNumber("dark_metal");
+            }
         }
-        if (tier == Tiers.IRON) {
-            return Materials.classNumber("iron");
-        }
-        if (tier == Tiers.GOLD) {
-            return Materials.classNumber("gold");
-        }
-        if (tier == Tiers.DIAMOND) {
-            return Materials.classNumber("gem");
-        }
-        if (tier == Tiers.NETHERITE) {
-            return Materials.classNumber("dark_metal");
-        }
-        return ingredientClass(tier.getRepairIngredient(), tagged);
+        return ingredientClass(repairItems, tagged);
     }
 
-    private static int armorClass(Holder<ArmorMaterial> material, Reference2IntOpenHashMap<Item> tagged) {
-        if (material == ArmorMaterials.LEATHER || material == ArmorMaterials.TURTLE) {
+    private static int armorClass(ResourceKey<EquipmentAsset> asset, Repairable repairable, Reference2IntOpenHashMap<Item> tagged) {
+        if (asset == EquipmentAssets.LEATHER || asset == EquipmentAssets.TURTLE_SCUTE) {
             return 0;
         }
-        if (material == ArmorMaterials.IRON || material == ArmorMaterials.CHAIN) {
+        if (asset == EquipmentAssets.IRON || asset == EquipmentAssets.CHAINMAIL) {
             return Materials.classNumber("iron");
         }
-        if (material == ArmorMaterials.GOLD) {
+        if (asset == EquipmentAssets.GOLD) {
             return Materials.classNumber("gold");
         }
-        if (material == ArmorMaterials.DIAMOND) {
+        if (asset == EquipmentAssets.DIAMOND) {
             return Materials.classNumber("gem");
         }
-        if (material == ArmorMaterials.NETHERITE) {
+        if (asset == EquipmentAssets.NETHERITE) {
             return Materials.classNumber("dark_metal");
         }
-        return ingredientClass(material.value().repairIngredient().get(), tagged);
+        return repairable == null ? 0 : ingredientClass(repairable.items(), tagged);
     }
 
-    /** A modded tier or armour material: the class its repair ingredient's ingot or gem tag names, when all agree. */
-    private static int ingredientClass(Ingredient ingredient, Reference2IntOpenHashMap<Item> tagged) {
-        if (ingredient == null) {
+    /** A modded tool or armour material: the class its repair items' ingot or gem tag names, when all agree. */
+    private static int ingredientClass(HolderSet<Item> items, Reference2IntOpenHashMap<Item> tagged) {
+        if (items == null) {
             return 0;
         }
         int chosen = 0;
-        for (ItemStack stack : ingredient.getItems()) {
-            int material = tagged.getInt(stack.getItem());
+        for (Holder<Item> holder : items) {
+            int material = tagged.getInt(holder.value());
             if (material == 0 || chosen != 0 && material != chosen) {
                 return 0;
             }
@@ -216,7 +228,7 @@ public final class ItemMaterials {
     /** The conventional tag (c:, both loaders since 1.21) and Forge's older one, which some mods still add. */
     private static void addTagged(Reference2IntOpenHashMap<Item> tagged, String path, int material) {
         for (String namespace : new String[]{"c", "forge"}) {
-            for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(namespace, path)))) {
+            for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(namespace, path)))) {
                 tagged.putIfAbsent(holder.value(), material);
             }
         }

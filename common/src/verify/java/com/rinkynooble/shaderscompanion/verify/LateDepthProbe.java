@@ -45,9 +45,13 @@ final class LateDepthProbe {
         try {
             GL30C.glBindBuffer(GL30C.GL_PIXEL_PACK_BUFFER, 0);
             GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT, 4);
-            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, main.frameBufferId);
+            // Since 1.21.5 the screen has no framebuffer of its own: its depth texture is read through one made for it here
+            int depthTexture = com.rinkynooble.shaderscompanion.client.Gl.depthTextureId(main);
+            int probeFramebuffer = GL30C.glGenFramebuffers();
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, probeFramebuffer);
+            GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT, GL11C.GL_TEXTURE_2D, depthTexture, 0);
+            GL11C.glReadBuffer(GL11C.GL_NONE);
             GL11C.glReadPixels(0, 0, w, h, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT, scene);
-            int depthTexture = main.getDepthTextureId();
             int unitBefore = GL11C.glGetInteger(GL30C.GL_ACTIVE_TEXTURE);
             GL30C.glActiveTexture(GL30C.GL_TEXTURE0);
             int boundBefore = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
@@ -58,6 +62,8 @@ final class LateDepthProbe {
             int texH = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_HEIGHT);
             int attached = GL30C.glGetFramebufferAttachmentParameteri(GL30C.GL_READ_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT,
                     GL30C.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+            GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, readBefore);
+            GL30C.glDeleteFramebuffers(probeFramebuffer);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, FarTextures.depth());
             GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL30C.GL_RG, GL11C.GL_FLOAT, far);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, boundBefore);
@@ -71,7 +77,7 @@ final class LateDepthProbe {
                     name, scissor, java.util.Arrays.toString(box), java.util.Arrays.toString(viewport), frameStartState);
             boolean clamp = GL11C.glIsEnabled(org.lwjgl.opengl.GL32C.GL_DEPTH_CLAMP);
             int clipDepth = GL11C.glGetInteger(GL45C.GL_CLIP_DEPTH_MODE);
-            Matrix4f p = new Matrix4f(RenderSystem.getProjectionMatrix());
+            Matrix4f p = com.rinkynooble.shaderscompanion.client.Frame.projection();
             // A perspective matrix's planes: n = m32 / (m22 - 1), f = m32 / (m22 + 1)
             float near = p.m32() / (p.m22() - 1.0F);
             float farPlane = p.m32() / (p.m22() + 1.0F);
@@ -105,7 +111,7 @@ final class LateDepthProbe {
                     int r = isSky ? 255 : 0;
                     int g = hasFar ? 255 : 0;
                     int grey = isSky || hasFar ? 0 : 60;
-                    image.setPixelRGBA(x, h - 1 - y, 0xFF000000 | (grey << 16) | ((g | grey) << 8) | (r | grey));
+                    image.setPixelABGR(x, h - 1 - y, 0xFF000000 | (grey << 16) | ((g | grey) << 8) | (r | grey));
                 }
             }
             File dir = new File(mc.gameDirectory, "screenshots");

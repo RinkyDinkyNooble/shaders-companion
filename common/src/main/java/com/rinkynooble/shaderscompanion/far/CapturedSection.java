@@ -92,7 +92,7 @@ public final class CapturedSection {
                 // with data, or full sky when there is none up to the top of the light engine's range (as the sky light
                 // storage itself reads it, and Lattice.fill through it, but without 256 lookups)
                 uniform = 15;
-                for (int above = y + 1; above <= level.getMaxSection(); above++) {
+                for (int above = y + 1; above <= level.getMaxSectionY() + 1; above++) {
                     DataLayer layer = skyListener.getDataLayerData(SectionPos.of(x, above, z));
                     if (layer != null) {
                         if (layer.isDefinitelyHomogenous()) {

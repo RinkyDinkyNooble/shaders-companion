@@ -85,7 +85,7 @@ public final class FarShare implements FarNet.ServerSide {
     }
 
     private static boolean excluded(ResourceKey<Level> dimension) {
-        String id = dimension.location().toString();
+        String id = dimension.identifier().toString();
         for (String entry : ShareConfig.EXCLUDED_DIMENSIONS.get()) {
             if (entry.trim().equals(id)) {
                 return true;
@@ -96,10 +96,10 @@ public final class FarShare implements FarNet.ServerSide {
 
     /** A player entered a level: a new session epoch, and the hello (to games with the mod; never the LAN host). */
     private static void hello(ServerPlayer player) {
-        if (server == null || worker == null || server.isSingleplayerOwner(player.getGameProfile()) || !FarNet.present(player)) {
+        if (server == null || worker == null || server.isSingleplayerOwner(new net.minecraft.server.players.NameAndId(player.getGameProfile())) || !FarNet.present(player)) {
             return;
         }
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         boolean shares = sharing() && !excluded(level.dimension());
         SavedChunks levelChunks = shares ? saved.computeIfAbsent(level.dimension(), key -> new SavedChunks(level)) : null;
         if (worldId == null) {
@@ -135,7 +135,7 @@ public final class FarShare implements FarNet.ServerSide {
             if (!warnedProtocol) {
                 warnedProtocol = true;
                 ShadersCompanion.LOGGER.info("Shaders Companion far share: {} speaks far terrain protocol {}, this server {}: nothing is shared with such players",
-                        player.getGameProfile().getName(), message.protocol(), FarNet.PROTOCOL);
+                        player.getGameProfile().name(), message.protocol(), FarNet.PROTOCOL);
             }
             return;
         }
@@ -148,8 +148,8 @@ public final class FarShare implements FarNet.ServerSide {
         session.acceptedAt = System.nanoTime();
         session.lastRefill = session.acceptedAt;
         plan(session);
-        ShadersCompanion.LOGGER.info("Shaders Companion far share: sharing {}'s far terrain with {} (radius {} chunks, {} KB a second)", session.dimension.location(),
-                player.getGameProfile().getName(), session.radius, session.bytesPerSecond / 1024);
+        ShadersCompanion.LOGGER.info("Shaders Companion far share: sharing {}'s far terrain with {} (radius {} chunks, {} KB a second)", session.dimension.identifier(),
+                player.getGameProfile().name(), session.radius, session.bytesPerSecond / 1024);
     }
 
     @Override
@@ -172,7 +172,7 @@ public final class FarShare implements FarNet.ServerSide {
     public void stop(ServerPlayer player, FarNet.Stop message) {
         ShareSession session = session(player, message.epoch());
         if (session != null && session.accepted) {
-            ShadersCompanion.LOGGER.info("Shaders Companion far share: {} stopped taking far terrain ({})", player.getGameProfile().getName(), message.reason());
+            ShadersCompanion.LOGGER.info("Shaders Companion far share: {} stopped taking far terrain ({})", player.getGameProfile().name(), message.reason());
             session.stopSending();
         }
     }
@@ -297,7 +297,7 @@ public final class FarShare implements FarNet.ServerSide {
     // The admin command
 
     public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("farshare").requires(source -> source.hasPermission(2))
+        dispatcher.register(Commands.literal("farshare").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(context -> {
                     for (String line : status()) {
                         context.getSource().sendSuccess(() -> Component.literal(line), false);
@@ -322,7 +322,7 @@ public final class FarShare implements FarNet.ServerSide {
         for (ShareSession s : sessions.values()) {
             lines.add(String.format("%s in %s: %s; %d columns sent (%.1f MB), %d not complete; last plan %d columns around %d, %d%s; %d offered (%d new or changed; "
                             + "%d left out as the game's own chunks, %d as offered before), %d wanted, %d to offer, %d waiting to be read; epoch %d, %d plans queued (epochs %s), removed %s, ticked %d",
-                    s.player.getGameProfile().getName(), s.dimension.location(), !s.shares ? "not shared here" : s.accepted ? "taking it" : "not taking it",
+                    s.player.getGameProfile().name(), s.dimension.identifier(), !s.shares ? "not shared here" : s.accepted ? "taking it" : "not taking it",
                     s.columnsSent, s.bytesSent / 1048576.0, s.notComplete, s.lastPlan, s.planCenterX, s.planCenterZ, s.planning ? " (planning)" : "", s.offeredTotal,
                     s.pushesOffered, s.skippedNotFar, s.skippedOffered, s.wantedTotal, s.toOffer.size() + s.pushes.size(), s.wanted.size(), s.epoch, s.plans.size(),
                     s.plans.stream().map(pl -> Integer.toString(pl.epoch())).toList(), s.player.isRemoved(), s.ticked));

@@ -198,13 +198,16 @@ final class LatticeField {
 
     /** Binds the program, the lattice and the field for baking; returns what was bound before. */
     private static int[] bind() {
-        int[] saved = new int[3 + 2 + 2 * 6];
+        int[] saved = new int[3 + 2 + 2 * 6 + 2];
         saved[0] = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         saved[1] = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         for (int unit = 0; unit < 2; unit++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             saved[2 + unit] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, unit == 0 ? Lattice.cellsTexture() : Lattice.shapeTexture());
+            // Minecraft leaves a sampler object on the units it drew with, and an integer texture read through a linear one reads as zero
+            saved[17 + unit] = GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
+            GL33C.glBindSampler(unit, 0);
             int base = 5 + unit * 6;
             saved[base] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, unit);
             saved[base + 1] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, unit);
@@ -228,6 +231,7 @@ final class LatticeField {
         for (int unit = 0; unit < 2; unit++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, saved[2 + unit]);
+            GL33C.glBindSampler(unit, saved[17 + unit] != 0 && GL33C.glIsSampler(saved[17 + unit]) ? saved[17 + unit] : 0);
             int base = 5 + unit * 6;
             if (saved[base] != 0) {
                 GL42C.glBindImageTexture(unit, saved[base], saved[base + 1], saved[base + 2] != 0, saved[base + 3], saved[base + 4], saved[base + 5]);

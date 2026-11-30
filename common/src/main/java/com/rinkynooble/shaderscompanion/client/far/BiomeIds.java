@@ -49,7 +49,7 @@ final class BiomeIds {
         if (id >= 0) {
             return id;
         }
-        String name = biome.unwrapKey().map(key -> key.location().toString()).orElse("");
+        String name = biome.unwrapKey().map(key -> key.identifier().toString()).orElse("");
         if (name.isEmpty()) {
             // An unregistered biome (a mod's direct holder): unknown
             byHolder.put(biome, UNKNOWN);

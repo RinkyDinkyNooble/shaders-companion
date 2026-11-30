@@ -100,7 +100,7 @@ final class ShareWorker {
                     }
                 });
             } catch (java.io.IOException e) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion far share: reading {}'s region files failed: {}", saved.level.dimension().location(), e.toString());
+                ShadersCompanion.LOGGER.warn("Shaders Companion far share: reading {}'s region files failed: {}", saved.level.dimension().identifier(), e.toString());
             }
             long[] order = SavedChunks.nearestFirst(chunks[0], n[0], centerX, centerZ, radius);
             int[] orderStamps = new int[order.length];
@@ -108,7 +108,7 @@ final class ShareWorker {
                 orderStamps[i] = times.get(order[i]);
             }
             ShadersCompanion.LOGGER.debug("Shaders Companion far share: planned {} saved columns of {} within {} chunks of {}, {}", order.length,
-                    saved.level.dimension().location(), radius, centerX, centerZ);
+                    saved.level.dimension().identifier(), radius, centerX, centerZ);
             session.plans.add(new ShareSession.Plan(epoch, centerX, centerZ, order, orderStamps));
         });
     }

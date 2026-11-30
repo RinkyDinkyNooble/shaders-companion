@@ -303,7 +303,7 @@ final class FarStats {
             net.minecraft.world.level.block.state.BlockState state = states.state(id);
             boolean opaque;
             try {
-                opaque = state != null && state.isSolidRender(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
+                opaque = state != null && state.isSolidRender();
             } catch (RuntimeException e) {
                 opaque = false;
             }

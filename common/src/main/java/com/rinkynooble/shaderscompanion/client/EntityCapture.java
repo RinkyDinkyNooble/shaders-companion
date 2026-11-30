@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
@@ -17,12 +16,11 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -37,7 +35,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 
 /**
  * Collects the entities near the camera as surface geometry for the cube and the mirror view. Each entity is drawn through
- * Minecraft's own {@link EntityRenderDispatcher} into this buffer source, which keeps each render type's texture and
+ * Minecraft's own {@link EntityRenderDispatcher} ({@link EntityDraw}: extracted, submitted and its features drawn) into
+ * this buffer source, which keeps each render type's texture and
  * stores the vertices in the cube's entity layout instead of drawing them. Render types without a texture or with
  * another vertex layout (name tags, leads, enchantment glint, shadows) are dropped. Iris only wraps its own buffer
  * sources and Sodium falls back to the plain vertex calls for consumers it doesn't know, so neither changes this.
@@ -75,11 +74,11 @@ final class EntityCapture implements MultiBufferSource {
     private static final int MAX_TYPES = 4096;
     private static final int INTS_PER_VERTEX = STRIDE / 4;
 
-    record TypeInfo(ResourceLocation texture, int kind) {
+    record TypeInfo(Identifier texture, int kind) {
     }
 
     /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
-    record Batch(ResourceLocation texture, int kind, int firstVertex, int vertexCount) {
+    record Batch(Identifier texture, int kind, int firstVertex, int vertexCount) {
     }
 
     private final Map<RenderType, TypeInfo> types = new IdentityHashMap<>();
@@ -113,13 +112,13 @@ final class EntityCapture implements MultiBufferSource {
     void collectLocalPlayer(Minecraft mc, Camera camera, float partialTick, BoxTest mirrorSeen) {
         this.mirrorPlayerDrawn = false;
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-        Entity entity = camera.getEntity();
-        if (mc.level == null || dispatcher.camera == null || entity == null || camera.isDetached() || entity.isInvisible()
+        Entity entity = camera.entity();
+        if (mc.level == null || !EntityDraw.ready(mc) || entity == null || camera.isDetached() || entity.isInvisible()
                 || this.gaveUp(entity.getType())) {
             return;
         }
-        Vec3 origin = camera.getPosition();
-        AABB box = entity.getBoundingBoxForCulling().move(-origin.x, -origin.y, -origin.z).inflate(0.5);
+        Vec3 origin = camera.position();
+        AABB box = EntityDraw.cullingBox(dispatcher, entity).move(-origin.x, -origin.y, -origin.z).inflate(0.5);
         if (!mirrorSeen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
             return;
         }
@@ -127,7 +126,7 @@ final class EntityCapture implements MultiBufferSource {
         this.candidates.add(entity);
         // Never kept or reused: drawn fresh each frame
         this.lod = false;
-        this.drawCandidates(dispatcher, origin, partialTick, 1, Long.MAX_VALUE);
+        this.drawCandidates(dispatcher, camera, origin, partialTick, 1, Long.MAX_VALUE);
         this.mirrorPlayerDrawn = this.entitiesDrawn > 0;
         this.entitiesDrawn = 0;
     }
@@ -141,11 +140,11 @@ final class EntityCapture implements MultiBufferSource {
     void collect(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double maxDistance, int maxCount, long budgetNanos) {
         this.entitiesDrawn = 0;
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
-        if (mc.level == null || maxCount <= 0 || dispatcher.camera == null) {
+        if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
             return;
         }
-        Vec3 origin = camera.getPosition();
-        Entity cameraEntity = camera.getEntity();
+        Vec3 origin = camera.position();
+        Entity cameraEntity = camera.entity();
         double maxDistanceSq = maxDistance * maxDistance;
         this.candidates.clear();
         for (Entity entity : mc.level.entitiesForRendering()) {
@@ -161,7 +160,7 @@ final class EntityCapture implements MultiBufferSource {
             if (x * x + y * y + z * z > maxDistanceSq) {
                 continue;
             }
-            AABB box = entity.getBoundingBoxForCulling().move(-origin.x, -origin.y, -origin.z).inflate(0.5);
+            AABB box = EntityDraw.cullingBox(dispatcher, entity).move(-origin.x, -origin.y, -origin.z).inflate(0.5);
             if (seen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
                 this.candidates.add(entity);
             }
@@ -170,20 +169,19 @@ final class EntityCapture implements MultiBufferSource {
             return;
         }
         this.candidates.sort((a, b) -> Double.compare(a.distanceToSqr(origin), b.distanceToSqr(origin)));
-        this.drawCandidates(dispatcher, origin, partialTick, maxCount, budgetNanos);
+        this.drawCandidates(dispatcher, camera, origin, partialTick, maxCount, budgetNanos);
     }
 
     /**
      * Draws the first candidates into the sinks, relative to {@code origin}, until the count runs out. Once the time
      * budget is spent, only kept vertices are copied in (entity LOD).
      */
-    private void drawCandidates(EntityRenderDispatcher dispatcher, Vec3 origin, float partialTick, int maxCount, long budgetNanos) {
+    private void drawCandidates(EntityRenderDispatcher dispatcher, Camera camera, Vec3 origin, float partialTick, int maxCount, long budgetNanos) {
         Object2IntFunction<NamespacedId> entityIds = WorldRenderingSettings.INSTANCE.getEntityIds();
-        boolean shadows = readShadowSetting(dispatcher);
-        dispatcher.setRenderShadow(false);
+        EntityDraw draw = EntityDraw.get();
+        draw.setCamera(camera, partialTick);
         long start = System.nanoTime();
         try (CaptureBufferSource.Redirect redirect = CaptureBufferSource.redirect(this)) {
-            PoseStack poseStack = new PoseStack();
             int count = Math.min(maxCount, this.candidates.size());
             for (int i = 0; i < count; i++) {
                 Entity entity = this.candidates.get(i);
@@ -195,21 +193,17 @@ final class EntityCapture implements MultiBufferSource {
                     this.entitiesDrawn += left;
                     continue;
                 }
-                float yaw = Mth.lerp(partialTick, entity.yRotO, entity.getYRot());
                 this.currentId = ENTITY_ID_BIT | idOf(entityIds, entity);
                 int[] marks = this.markSinks();
                 try {
                     this.currentLight = dispatcher.getPackedLightCoords(entity, partialTick);
-                    dispatcher.render(entity, x, y, z, yaw, partialTick, poseStack, this, this.currentLight);
+                    draw.entity(dispatcher, entity, partialTick, x, y, z);
                     this.entitiesDrawn++;
                     this.keep(entity, marks, x, y, z);
                 } catch (Throwable t) {
                     this.fail(marks, entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), t);
-                    poseStack = new PoseStack();
                 }
             }
-        } finally {
-            dispatcher.setRenderShadow(shadows);
         }
     }
 
@@ -240,6 +234,7 @@ final class EntityCapture implements MultiBufferSource {
         this.reused = 0;
         this.mirrorPlayerDrawn = false;
         this.collection++;
+        EntityDraw.get().endFrame();
         if (this.collection % KEEP_COLLECTIONS == 0) {
             this.kept.values().removeIf(entry -> this.collection - entry.usedAt > KEEP_COLLECTIONS);
         }
@@ -334,10 +329,10 @@ final class EntityCapture implements MultiBufferSource {
     void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, Iterable<RenderRegion> regions,
                               double maxDistance, int maxCount, long budgetNanos) {
         BlockEntityRenderDispatcher dispatcher = mc.getBlockEntityRenderDispatcher();
-        if (mc.level == null || maxCount <= 0 || dispatcher.camera == null) {
+        if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
             return;
         }
-        Vec3 origin = camera.getPosition();
+        Vec3 origin = camera.position();
         double maxDistanceSq = maxDistance * maxDistance;
         this.blockCandidates.clear();
         for (RenderRegion region : regions) {
@@ -367,7 +362,8 @@ final class EntityCapture implements MultiBufferSource {
         }
         this.blockCandidates.sort((a, b) -> Double.compare(a.getBlockPos().distToCenterSqr(origin), b.getBlockPos().distToCenterSqr(origin)));
         long start = System.nanoTime();
-        PoseStack poseStack = new PoseStack();
+        EntityDraw draw = EntityDraw.get();
+        draw.setCamera(camera, partialTick);
         int count = Math.min(maxCount, this.blockCandidates.size());
         try (CaptureBufferSource.Redirect redirect = CaptureBufferSource.redirect(this)) {
             for (int i = 0; i < count; i++) {
@@ -384,15 +380,11 @@ final class EntityCapture implements MultiBufferSource {
                 this.currentLight = 0xF000F0;
                 int[] marks = this.markSinks();
                 try {
-                    poseStack.pushPose();
-                    poseStack.translate(x, y, z);
-                    dispatcher.render(blockEntity, partialTick, poseStack, this);
-                    poseStack.popPose();
+                    draw.blockEntity(dispatcher, blockEntity, partialTick, x, y, z);
                     this.blockEntitiesDrawn++;
                     this.keep(blockEntity, marks, x, y, z);
                 } catch (Throwable t) {
                     this.fail(marks, blockEntity.getType(), "block entity " + BlockEntityType.getKey(blockEntity.getType()), t);
-                    poseStack = new PoseStack();
                 }
             }
         }
@@ -528,8 +520,7 @@ final class EntityCapture implements MultiBufferSource {
     /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
     private static TypeInfo resolve(RenderType type) {
         try {
-            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS || !RenderTypeTextures.available()
-                    || !RenderTypeTextures.isComposite(type)) {
+            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS || !RenderTypeTextures.available()) {
                 return SKIP;
             }
             String name = RenderTypeTextures.name(type);
@@ -538,7 +529,7 @@ final class EntityCapture implements MultiBufferSource {
                     return SKIP;
                 }
             }
-            ResourceLocation location = RenderTypeTextures.texture(type);
+            Identifier location = RenderTypeTextures.texture(type);
             if (location == null) {
                 return SKIP;
             }
@@ -548,10 +539,6 @@ final class EntityCapture implements MultiBufferSource {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return SKIP;
         }
-    }
-
-    private static boolean readShadowSetting(EntityRenderDispatcher dispatcher) {
-        return ((com.rinkynooble.shaderscompanion.mixin.EntityRenderDispatcherAccessor) dispatcher).shaderscompanion$shouldRenderShadow();
     }
 
     /**
@@ -688,6 +675,17 @@ final class EntityCapture implements MultiBufferSource {
         @Override
         public VertexConsumer setColor(int r, int g, int b, int a) {
             this.color = (r & 255) | (g & 255) << 8 | (b & 255) << 16 | (a & 255) << 24;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setColor(int argb) {
+            this.color = (argb >> 16 & 255) | (argb >> 8 & 255) << 8 | (argb & 255) << 16 | (argb >>> 24) << 24;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(float width) {
             return this;
         }
 

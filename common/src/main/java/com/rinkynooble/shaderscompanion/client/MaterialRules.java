@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 
@@ -186,7 +186,7 @@ final class MaterialRules {
             String target = rule.target();
             try {
                 if (target.startsWith("#")) {
-                    TagKey<T> tag = TagKey.create(registry.key(), ResourceLocation.parse(target.substring(1)));
+                    TagKey<T> tag = TagKey.create(registry.key(), Identifier.parse(target.substring(1)));
                     for (Holder<T> holder : registry.getTagOrEmpty(tag)) {
                         fixed.put(holder.value(), rule.material());
                         set++;
@@ -195,13 +195,13 @@ final class MaterialRules {
                     String full = target.contains(":") ? target : "minecraft:" + target;
                     Pattern pattern = Pattern.compile(Pattern.quote(full).replace("*", "\\E[^:]*\\Q"));
                     for (Map.Entry<ResourceKey<T>, T> entry : registry.entrySet()) {
-                        if (pattern.matcher(entry.getKey().location().toString()).matches()) {
+                        if (pattern.matcher(entry.getKey().identifier().toString()).matches()) {
                             fixed.put(entry.getValue(), rule.material());
                             set++;
                         }
                     }
                 } else {
-                    ResourceLocation id = ResourceLocation.parse(target);
+                    Identifier id = Identifier.parse(target);
                     T value = registry.getOptional(id).orElse(null);
                     if (value == null) {
                         if (report && Platform.INSTANCE.isModLoaded(id.getNamespace())) {

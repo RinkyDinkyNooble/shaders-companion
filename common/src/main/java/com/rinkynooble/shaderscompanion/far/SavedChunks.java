@@ -17,20 +17,17 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.Biomes;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
-import net.minecraft.world.level.chunk.storage.ChunkStorage;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -76,16 +73,17 @@ public final class SavedChunks {
         this.level = level;
         this.chunkMap = level.getChunkSource().chunkMap;
         this.regionFolder = DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT)).resolve("region");
-        this.minSection = level.getMinSection();
+        this.minSection = level.getMinSectionY();
         this.sectionCount = level.getSectionsCount();
         this.hasSky = level.dimensionType().hasSkyLight();
-        this.dataVersion = SharedConstants.getCurrentVersion().getDataVersion().getVersion();
-        this.blockCodec = PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY, BlockState.CODEC, PalettedContainer.Strategy.SECTION_STATES,
-                Blocks.AIR.defaultBlockState());
-        Registry<Biome> registry = level.registryAccess().registryOrThrow(Registries.BIOME);
-        this.plains = registry.getHolderOrThrow(Biomes.PLAINS);
+        this.dataVersion = SharedConstants.getCurrentVersion().dataVersion().version();
+        // The codecs vanilla's chunk serializer reads sections with (since 1.21.9 from the level's PalettedContainerFactory)
+        PalettedContainerFactory containers = PalettedContainerFactory.create(level.registryAccess());
+        this.blockCodec = containers.blockStatesContainerCodec();
+        Registry<Biome> registry = level.registryAccess().lookupOrThrow(Registries.BIOME);
+        this.plains = containers.defaultBiome();
         this.biomeIds = registry.asHolderIdMap();
-        this.biomeCodec = PalettedContainer.codecRO(biomeIds, registry.holderByNameCodec(), PalettedContainer.Strategy.SECTION_BIOMES, plains);
+        this.biomeCodec = containers.biomeContainerCodec();
     }
 
     /** The dimension's region files (r.X.Z.mca, not empty). */
@@ -175,19 +173,20 @@ public final class SavedChunks {
      * own, waiting to be written), as the server does when it loads it; the tag as it is otherwise.
      */
     public CompoundTag upgraded(CompoundTag tag) {
-        if (ChunkStorage.getVersion(tag) >= dataVersion) {
+        if (NbtUtils.getDataVersion(tag) >= dataVersion) {
             return tag;
         }
-        return chunkMap.upgradeChunkTag(level.dimension(), () -> level.getServer().overworld().getDataStorage(), tag.copy(),
-                level.getChunkSource().getGenerator().getTypeNameForDataFixer());
+        // As ChunkMap's own upgrade on load (private there): the data fixers with the level's dimension and generator as context
+        return chunkMap.upgradeChunkTag(tag.copy(), -1,
+                ChunkMap.getChunkDataFixContextTag(level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()));
     }
 
     /** Whether a saved chunk (brought up to date) is complete and lit. */
     public static Status check(CompoundTag tag) {
-        if (ChunkStatus.byName(tag.getString("Status")) != ChunkStatus.FULL) {
+        if (ChunkStatus.byName(tag.getStringOr("Status", "")) != ChunkStatus.FULL) {
             return Status.NOT_FULL;
         }
-        return tag.getBoolean("isLightOn") ? Status.COMPLETE : Status.NOT_LIT;
+        return tag.getBooleanOr("isLightOn", false) ? Status.COMPLETE : Status.NOT_LIT;
     }
 
     /**
@@ -199,12 +198,15 @@ public final class SavedChunks {
      * {@code errors[0]}.
      */
     public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
-        ListTag list = chunk.getList("sections", Tag.TAG_COMPOUND);
+        ListTag list = chunk.getListOrEmpty("sections");
         // By section y, from one below the bottom to one above the top (the light engine's range)
         CompoundTag[] byY = new CompoundTag[sectionCount + 2];
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag tag = list.getCompound(i);
-            int at = tag.getByte("Y") - minSection + 1;
+            CompoundTag tag = list.getCompound(i).orElse(null);
+            if (tag == null) {
+                continue;
+            }
+            int at = tag.getByteOr("Y", (byte) 0) - minSection + 1;
             if (at >= 0 && at < byY.length) {
                 byY[at] = tag;
             }
@@ -213,8 +215,9 @@ public final class SavedChunks {
         for (int index = 0; index < sectionCount; index++) {
             CompoundTag tag = byY[index + 1];
             PalettedContainer<BlockState> states = null;
-            if (tag != null && tag.contains("block_states", Tag.TAG_COMPOUND)) {
-                Optional<PalettedContainer<BlockState>> parsed = blockCodec.parse(NbtOps.INSTANCE, tag.getCompound("block_states"))
+            CompoundTag blockStates = tag == null ? null : tag.getCompound("block_states").orElse(null);
+            if (blockStates != null) {
+                Optional<PalettedContainer<BlockState>> parsed = blockCodec.parse(NbtOps.INSTANCE, blockStates)
                         .resultOrPartial(message -> errors[0]++);
                 if (parsed.isEmpty()) {
                     continue;
@@ -225,8 +228,9 @@ public final class SavedChunks {
                 }
             }
             PalettedContainerRO<Holder<Biome>> biomeContainer = null;
-            if (tag != null && tag.contains("biomes", Tag.TAG_COMPOUND)) {
-                biomeContainer = biomeCodec.parse(NbtOps.INSTANCE, tag.getCompound("biomes")).resultOrPartial(message -> errors[0]++).orElse(null);
+            CompoundTag biomeTag = tag == null ? null : tag.getCompound("biomes").orElse(null);
+            if (biomeTag != null) {
+                biomeContainer = biomeCodec.parse(NbtOps.INSTANCE, biomeTag).resultOrPartial(message -> errors[0]++).orElse(null);
             }
             Object[] biomes = CapturedSection.biomesOf(biomeContainer, plains);
             DataLayer block = savedLayer(tag, "BlockLight");
@@ -253,11 +257,8 @@ public final class SavedChunks {
 
     /** A saved light array (read only: it is the server's own tag's array), or null. */
     private static DataLayer savedLayer(CompoundTag section, String name) {
-        if (section == null || !section.contains(name, Tag.TAG_BYTE_ARRAY)) {
-            return null;
-        }
-        byte[] data = section.getByteArray(name);
-        return data.length == DataLayer.SIZE ? new DataLayer(data) : null;
+        byte[] data = section == null ? null : section.getByteArray(name).orElse(null);
+        return data != null && data.length == DataLayer.SIZE ? new DataLayer(data) : null;
     }
 
     /**

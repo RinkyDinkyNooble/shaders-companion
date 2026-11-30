@@ -3,13 +3,17 @@ package com.rinkynooble.shaderscompanion.neoforge;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.HandlerThread;
+import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -21,7 +25,8 @@ final class NeoForgeClient {
 
     static void init(IEventBus modBus) {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(ClientInit::clientSetup));
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"),
+        modBus.addListener((RegisterClientPayloadHandlersEvent event) -> event.register(FarNet.TYPE, HandlerThread.NETWORK, NeoForgeClient::handle));
+        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"),
                 DebugOverlay::render));
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> DebugOverlay.registerCommands(event.getDispatcher(),
                 (source, message) -> source.sendSuccess(() -> message, false)));
@@ -37,5 +42,14 @@ final class NeoForgeClient {
                 ClientInit.chunkUnloaded(level, event.getChunk());
             }
         });
+    }
+
+    /** The far terrain channel's client side (network thread): a column goes to the far store's worker, the rest to the main thread. */
+    static void handle(FarNet.Payload payload, IPayloadContext context) {
+        if (FarNet.onNetworkThread(payload)) {
+            FarNet.toClient(payload);
+        } else {
+            context.enqueueWork(() -> FarNet.toClient(payload));
+        }
     }
 }

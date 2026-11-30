@@ -4,7 +4,6 @@ import com.rinkynooble.shaderscompanion.client.ClientInit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The client's level is unloaded (Fabric API has no event for it): where NeoForge fires its level unload event for the
- * client, a level replaced by another, a disconnect (after its screen's last tick, before the integrated server is
+ * client, a level replaced by another, a disconnect (as the GUI lets go of the level, before the integrated server is
  * waited for) and a level cleared.
  */
 @Mixin(Minecraft.class)
@@ -24,15 +23,15 @@ public abstract class FabricMinecraftMixin {
     public ClientLevel level;
 
     @Inject(method = "setLevel", at = @At("HEAD"))
-    private void shaderscompanion$levelReplaced(ClientLevel newLevel, ReceivingLevelScreen.Reason reason, CallbackInfo ci) {
+    private void shaderscompanion$levelReplaced(ClientLevel newLevel, CallbackInfo ci) {
         if (this.level != null) {
             ClientInit.levelUnloaded(this.level);
         }
     }
 
-    @Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;Z)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;updateScreenAndTick(Lnet/minecraft/client/gui/screens/Screen;)V", shift = At.Shift.AFTER))
-    private void shaderscompanion$disconnected(Screen screen, boolean keepResourcePacks, CallbackInfo ci) {
+    @Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Gui;onDisconnected()V", shift = At.Shift.AFTER))
+    private void shaderscompanion$disconnected(Screen screen, boolean keepResourcePacks, boolean stopSound, CallbackInfo ci) {
         if (this.level != null) {
             ClientInit.levelUnloaded(this.level);
         }

@@ -12,8 +12,8 @@
     "AoFaceDataMixin",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
-    "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
+    "EntityRendererInvoker",
     "FogRendererMixin",
     "GameRendererMixin",
     "IrisVertexFormatMixin",
@@ -24,9 +24,12 @@
     "MaterialMappingMixin",
     "ModelManagerMixin",
     "RenderBuffersMixin",
+    "RenderSetupAccessor",
+    "RenderTypeAccessor",
     "SpriteContentsAccessor",
     "ShadowCullingMixin",
-    "SodiumChunkUpdateMixin"
+    "SodiumChunkUpdateMixin",
+    "TextureManagerAccessor"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -1,7 +1,5 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.shaders.FogShape;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import java.nio.file.Path;
@@ -9,7 +7,7 @@ import java.util.concurrent.CompletableFuture;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
@@ -100,7 +98,7 @@ public final class FarTerrain {
         return debugView ? MODE_OVERLAY : MODE_NONE;
     }
 
-    /** The debug view's fog starts at this share of the far range and ends at the far range ({@link #onRenderFog}, far_overlay.fsh). */
+    /** The debug view's fog starts at this share of the far range and ends at the far range ({@link #adjustFog}, far_overlay.fsh). */
     static final float FOG_START = 0.25f;
     /** Dev checks: vanilla's fog left as it is with the debug view, as before 3.0.1 (FarChecks.fogMatchOff). */
     static volatile boolean fogMatchOff;
@@ -111,30 +109,33 @@ public final class FarTerrain {
      * ends at the render distance (a cylinder, as Sodium draws the chunk terrain), so the chunk terrain's last blocks
      * faded into the fog colour, which the debug view, drawn only where the screen shows sky, couldn't fill: a band of
      * sky between the two (the user, 3.0.0). Left alone under water, in lava or powder snow, with blindness or darkness,
-     * in thick fog (the Nether, a boss) and while a shader pack is in use. Called at the end of vanilla's fog setup
-     * (FogRendererMixin; Forge's build did it in its fog event).
+     * in thick fog (the Nether, a boss) and while a shader pack is in use. Called once vanilla has set the frame's fog
+     * distances (FogRendererMixin; Forge's build did it in its fog event). Since 1.21.5 the fog is the larger of two:
+     * the environment's (a sphere) and the render distance's (a cylinder); both get the far range, which together make
+     * the sphere. Thick fog is an environment whose fog closes in before the render distance does.
      */
-    public static void adjustFog(Camera camera, FogRenderer.FogMode mode, boolean thickFog) {
-        if (fogMatchOff || mode != FogRenderer.FogMode.FOG_TERRAIN || camera.getFluidInCamera() != FogType.NONE || drawMode != MODE_OVERLAY || FarRenderer.alone) {
+    public static void adjustFog(Camera camera, FogData fog) {
+        if (fogMatchOff || camera.getFluidInCamera() != FogType.NONE || drawMode != MODE_OVERLAY || FarRenderer.alone) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || IrisApi.getInstance().isShaderPackInUse()) {
             return;
         }
-        if (camera.getEntity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
+        if (camera.entity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
             return;
         }
-        if (thickFog) {
+        if (mc.gui.getBossOverlay().shouldCreateWorldFog() || fog.environmentalEnd < fog.renderDistanceEnd) {
             return;
         }
         float range = farRange();
-        if (range <= RenderSystem.getShaderFogEnd()) {
+        if (range <= fog.renderDistanceEnd) {
             return;
         }
-        RenderSystem.setShaderFogStart(range * FOG_START);
-        RenderSystem.setShaderFogEnd(range);
-        RenderSystem.setShaderFogShape(FogShape.SPHERE);
+        fog.environmentalStart = range * FOG_START;
+        fog.environmentalEnd = range;
+        fog.renderDistanceStart = range * FOG_START;
+        fog.renderDistanceEnd = range;
     }
 
     /** The farTerrain setting: auto, companion or off (the dev checks turn off into auto). */
@@ -246,7 +247,7 @@ public final class FarTerrain {
         long start = System.nanoTime();
         // While the pack binds the far shadow map, the nodes inside the chunk terrain stay resident as its shadow casters
         boolean keepInside = FarTextures.shadowWanted() && (drawMode == MODE_PACK || drawMode == MODE_PACK_STILL);
-        FarResidency.View view = new FarResidency.View(camera.getPosition().x, camera.getPosition().y, camera.getPosition().z, mc.options.getEffectiveRenderDistance(),
+        FarResidency.View view = new FarResidency.View(camera.position().x, camera.position().y, camera.position().z, mc.options.getEffectiveRenderDistance(),
                 mc.getWindow().getHeight(), mc.options.fov().get(), Config.FAR_PIXELS_PER_VOXEL.get(), farRange(), keepInside);
         frameView = view;
         if (postedView == null || !view.sameRings(postedView) || view.distance(postedView) >= 32
@@ -471,8 +472,8 @@ public final class FarTerrain {
     public static CompletableFuture<String[]> meshMapAroundCamera(int level, int radius) {
         Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
         int nodeBlocks = Node.SIZE << level;
-        int nx = Math.floorDiv(Mth.floor(camera.getPosition().x), nodeBlocks);
-        int nz = Math.floorDiv(Mth.floor(camera.getPosition().z), nodeBlocks);
+        int nx = Math.floorDiv(Mth.floor(camera.position().x), nodeBlocks);
+        int nz = Math.floorDiv(Mth.floor(camera.position().z), nodeBlocks);
         return meshMap(level, (nx - radius) * nodeBlocks, (nz - radius) * nodeBlocks, (2 * radius + 1) * nodeBlocks, "shaderscompanion");
     }
 

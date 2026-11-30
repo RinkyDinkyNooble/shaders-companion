@@ -120,7 +120,7 @@ public final class FarStore {
                     capture.markSection(SectionPos.x(pos), SectionPos.y(pos), SectionPos.z(pos));
                 }
             }
-            capture.frame(Mth.floor(camera.getPosition().x) >> 4, Mth.floor(camera.getPosition().y) >> 4, Mth.floor(camera.getPosition().z) >> 4,
+            capture.frame(Mth.floor(camera.position().x) >> 4, Mth.floor(camera.position().y) >> 4, Mth.floor(camera.position().z) >> 4,
                     Config.FAR_STORE_BUDGET.get() * 1000L);
             FarTerrain.frame(mc, camera);
             chat(mc);
@@ -139,9 +139,10 @@ public final class FarStore {
         int gen = generation;
         cacheMb = forcedCacheMb > 0 ? forcedCacheMb : Config.FAR_STORE_CACHE_MB.get();
         String world = serverKey != null ? serverKey : worldKey(mc);
-        String dimension = FarFolders.dimensionFolder(level.dimension().location());
-        int minY = level.getMinBuildHeight();
-        int maxY = level.getMaxBuildHeight();
+        String dimension = FarFolders.dimensionFolder(level.dimension().identifier());
+        int minY = level.getMinY();
+        // (exclusive, as 1.21.1's getMaxBuildHeight was; getMaxY is the top block itself)
+        int maxY = level.getMaxY() + 1;
         boolean caveFill = level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling();
         int mb = cacheMb;
         FarBlockFilter filter = FarBlockFilter.fromConfig();
@@ -173,8 +174,8 @@ public final class FarStore {
         capture = new FarCapture(level, gen, sink::post);
         active = true;
         // The chunks already loaded (the store was off, or the world arrived before the first frame)
-        int cx = Mth.floor(camera.getPosition().x) >> 4;
-        int cz = Mth.floor(camera.getPosition().z) >> 4;
+        int cx = Mth.floor(camera.position().x) >> 4;
+        int cz = Mth.floor(camera.position().z) >> 4;
         int radius = mc.options.getEffectiveRenderDistance() + 3;
         int loaded = 0;
         for (int z = cz - radius; z <= cz + radius; z++) {
@@ -425,8 +426,8 @@ public final class FarStore {
         Minecraft mc = Minecraft.getInstance();
         Camera camera = mc.gameRenderer.getMainCamera();
         int nodeBlocks = Node.SIZE << level;
-        int nx = Math.floorDiv(Mth.floor(camera.getPosition().x), nodeBlocks);
-        int nz = Math.floorDiv(Mth.floor(camera.getPosition().z), nodeBlocks);
+        int nx = Math.floorDiv(Mth.floor(camera.position().x), nodeBlocks);
+        int nz = Math.floorDiv(Mth.floor(camera.position().z), nodeBlocks);
         return map(level, (nx - radius) * nodeBlocks, (nz - radius) * nodeBlocks, (2 * radius + 1) * nodeBlocks, (2 * radius + 1) * nodeBlocks,
                 "shaderscompanion-lod-L" + level + ".png");
     }
@@ -456,7 +457,7 @@ public final class FarStore {
         }
         ServerLevel level = server.getLevel(capture.level().dimension());
         if (level == null) {
-            return "The far store's import found no saved dimension " + capture.level().dimension().location();
+            return "The far store's import found no saved dimension " + capture.level().dimension().identifier();
         }
         FarImport next = new FarImport(level, mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
         lastImportChat = System.nanoTime();
@@ -485,7 +486,7 @@ public final class FarStore {
         Path folder = startedFolder;
         resetFolder = folder;
         resetAskedAt = System.nanoTime();
-        String dimension = capture.level().dimension().location().toString();
+        String dimension = capture.level().dimension().identifier().toString();
         String refill = refillText(Minecraft.getInstance());
         return worker.ask(store -> FarFolders.size(folder)).thenApply(bytes -> String.format(
                 "This deletes the far terrain stored for this world in %s (%.1f MB) and builds it again %s.", dimension, bytes / 1048576.0, refill));

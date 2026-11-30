@@ -25,7 +25,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.lwjgl.PointerBuffer;
@@ -35,6 +35,7 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL32C;
+import org.lwjgl.opengl.GL33C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -219,7 +220,21 @@ final class ViewRenderer {
         Gl.stencilMask(0xFF);
         Gl.enableScissorTest();
         Gl.activeTexture(GL13C.GL_TEXTURE0);
+        // Since 1.21.5 a Minecraft texture's filtering lives in the sampler objects Minecraft binds as it draws, not in the
+        // texture: the views sample the block atlas and entity textures as 1.21.1 set them up (nearest texels, the atlas's
+        // mipmaps blended), through a sampler of their own on unit 0 (the caller's GlState puts the old one back)
+        if (viewSampler == 0) {
+            viewSampler = GL33C.glGenSamplers();
+            GL33C.glSamplerParameteri(viewSampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST_MIPMAP_LINEAR);
+            GL33C.glSamplerParameteri(viewSampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+            GL33C.glSamplerParameteri(viewSampler, GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_REPEAT);
+            GL33C.glSamplerParameteri(viewSampler, GL11C.GL_TEXTURE_WRAP_T, GL11C.GL_REPEAT);
+        }
+        GL33C.glBindSampler(0, viewSampler);
     }
+
+    /** The views' sampler for the block atlas and entity textures (unit 0, from {@link #beginFrame}). */
+    private static int viewSampler;
 
     /** Takes the local player's vertices for this frame's mirror view (none when the capture is empty). */
     static void setPlayer(EntityCapture capture) {
@@ -377,7 +392,7 @@ final class ViewRenderer {
 
     private static void drawEntityBatches(List<EntityCapture.Batch> batches, boolean translucent) {
         TextureManager textures = Minecraft.getInstance().getTextureManager();
-        ResourceLocation bound = null;
+        Identifier bound = null;
         boolean skip = false;
         for (EntityCapture.Batch batch : batches) {
             if ((batch.kind() == EntityCapture.KIND_TRANSLUCENT) != translucent) {
@@ -402,17 +417,22 @@ final class ViewRenderer {
      * manager for it the usual way would try to load it as a file, fail, and register the missing texture under its
      * name. Only a texture that is registered, or that is a file the game hasn't used yet, is bound.
      */
-    private static boolean bindEntityTexture(TextureManager textures, ResourceLocation location) {
-        AbstractTexture texture = textures.getTexture(location, null);
+    private static boolean bindEntityTexture(TextureManager textures, Identifier location) {
+        AbstractTexture texture = ((com.rinkynooble.shaderscompanion.mixin.TextureManagerAccessor) textures).shaderscompanion$byPath().get(location);
         if (texture == null) {
             if (Minecraft.getInstance().getResourceManager().getResource(location).isEmpty()) {
                 return false;
             }
             texture = textures.getTexture(location);
         }
-        Gl.bindTexture(texture.getId());
+        int id = Gl.textureId(texture);
+        if (id == 0) {
+            return false;
+        }
+        Gl.bindTexture(id);
         return true;
     }
+
 
     /** Draws a view's far terrain, its opaque or translucent part, where the stencil leaves room (its slice from FarViews.select). */
     private static void drawFar(int slice, boolean translucent) {
@@ -435,7 +455,7 @@ final class ViewRenderer {
         use(program);
         Gl.depthFunc(GL11C.GL_LESS);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
-        Gl.bindTexture(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId());
+        Gl.bindTexture(Gl.textureId(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS)));
         Gl.bindVertexArray(vertexArray);
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
         applyAttributes();

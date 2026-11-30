@@ -114,7 +114,7 @@ final class FarCapture {
         this.level = level;
         this.generation = generation;
         this.sink = sink;
-        this.minSection = level.getMinSection();
+        this.minSection = level.getMinSectionY();
         this.sections = level.getSectionsCount();
         for (int i = 0; i < RINGS; i++) {
             rings[i] = new ArrayList<>();

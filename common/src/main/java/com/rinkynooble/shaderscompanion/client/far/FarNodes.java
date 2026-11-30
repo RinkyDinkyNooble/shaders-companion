@@ -444,7 +444,7 @@ final class FarNodes {
                     }
                     boolean opaque;
                     try {
-                        opaque = state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                        opaque = state.isSolidRender();
                     } catch (RuntimeException e) {
                         // A modded block that wants a real world: never counted as hiding anything
                         opaque = false;

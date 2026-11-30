@@ -14,7 +14,7 @@ import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -179,7 +179,7 @@ public final class Materials {
     }
 
     /** Iris's id for a registry key (what its entity and item id maps are looked up by). */
-    public static NamespacedId namespacedId(ResourceLocation key) {
+    public static NamespacedId namespacedId(Identifier key) {
         return new NamespacedId(key.getNamespace(), key.getPath());
     }
 
@@ -265,7 +265,7 @@ public final class Materials {
         Map<String, List<String>> inferred = new java.util.TreeMap<>();
         for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
-            ResourceLocation key = entry.getKey().location();
+            Identifier key = entry.getKey().identifier();
             boolean isFixed = fixed.containsKey(block);
             int material = isFixed ? fixed.getInt(block) : "minecraft".equals(key.getNamespace()) ? 0 : infer(block, key);
             if (material <= 0) {
@@ -306,7 +306,7 @@ public final class Materials {
         int unlit = 0;
         for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
-            if (plantLike(block, entry.getKey().location())) {
+            if (plantLike(block, entry.getKey().identifier())) {
                 continue;
             }
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
@@ -349,7 +349,7 @@ public final class Materials {
     }
 
     /** A modded block's class from its sound type, tags and name, or 0 when they say too little or disagree. */
-    static int infer(Block block, ResourceLocation key) {
+    static int infer(Block block, Identifier key) {
         String[] words = key.getPath().toLowerCase(Locale.ROOT).split("_");
         for (String word : words) {
             if (EXCLUDED_WORDS.contains(word)) {
@@ -462,11 +462,11 @@ public final class Materials {
     }
 
     private static TagKey<Block> tag(String namespace, String path) {
-        return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(namespace, path));
+        return TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(namespace, path));
     }
 
     /** Plants by sound or name (some have collision, and the pack's plant detection needs them unlisted). */
-    private static boolean plantLike(Block block, ResourceLocation key) {
+    private static boolean plantLike(Block block, Identifier key) {
         SoundType sound = block.defaultBlockState().getSoundType();
         if (sound == SoundType.GRASS || sound == SoundType.CROP || sound == SoundType.SWEET_BERRY_BUSH || sound == SoundType.VINE
                 || sound == SoundType.CAVE_VINES || sound == SoundType.HANGING_ROOTS || sound == SoundType.ROOTS || sound == SoundType.NETHER_SPROUTS

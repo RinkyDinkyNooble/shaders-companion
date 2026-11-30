@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
@@ -105,7 +105,7 @@ final class LatticeDetail {
         }
         float[][] quads;
         try {
-            if (state.isSolidRender(level, pos)) {
+            if (state.isSolidRender()) {
                 return FULL | FIELD_EXACT;
             }
             if (state.hasOffsetFunction()) {
@@ -165,26 +165,25 @@ final class LatticeDetail {
      * has no render types (the caller falls back to the block's outline boxes).
      */
     private static float[][] modelQuads(BlockState state, ClientLevel level, BlockPos pos) {
-        BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
+        BlockStateModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         random.setSeed(42L);
-        List<RenderType> types = ClientPlatform.INSTANCE.blockRenderTypes(model, state, random, level, pos);
+        List<ChunkSectionLayer> layers = ClientPlatform.INSTANCE.blockLayers(model, state, random, level, pos);
         List<float[]> out = new ArrayList<>();
         boolean any = false;
-        for (RenderType type : types) {
+        for (ChunkSectionLayer layer : layers) {
             any = true;
-            if (type == RenderType.translucent()) {
+            if (layer == ChunkSectionLayer.TRANSLUCENT) {
                 continue;
             }
             for (Direction side : SIDES) {
                 random.setSeed(42L);
-                for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, side, random, level, pos, type)) {
-                    int[] vertices = quad.getVertices();
-                    int stride = vertices.length / 4;
+                for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, side, random, level, pos, layer)) {
                     float[] corners = new float[12];
                     for (int v = 0; v < 4; v++) {
-                        for (int a = 0; a < 3; a++) {
-                            corners[v * 3 + a] = Float.intBitsToFloat(vertices[v * stride + a]);
-                        }
+                        org.joml.Vector3fc corner = quad.position(v);
+                        corners[v * 3] = corner.x();
+                        corners[v * 3 + 1] = corner.y();
+                        corners[v * 3 + 2] = corner.z();
                     }
                     out.add(corners);
                 }

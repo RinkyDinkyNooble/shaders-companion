@@ -121,7 +121,7 @@ public abstract class AoFaceDataMixin {
         // light engine's data
         BlockAndTintGetter world = shaderscompanion$cache.getLevel();
         if (shaderscompanion$extraLoss < 0) {
-            shaderscompanion$extraLoss = Math.max(0, world.getBlockState(shaderscompanion$cell).getLightBlock(world, shaderscompanion$cell) - 1);
+            shaderscompanion$extraLoss = Math.max(0, world.getBlockState(shaderscompanion$cell).getLightBlock() - 1);
         }
         int reach = steps + shaderscompanion$extraLoss;
         if (block <= reach && sky <= reach

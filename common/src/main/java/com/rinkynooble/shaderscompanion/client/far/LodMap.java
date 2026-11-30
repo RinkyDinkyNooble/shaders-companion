@@ -124,7 +124,7 @@ final class LodMap {
                         rgb = shade(colour(nodes, topId[i], colours), brightness);
                     }
                     // NativeImage takes ABGR
-                    image.setPixelRGBA(px, pz, 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF));
+                    image.setPixelABGR(px, pz, 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF));
                 }
             }
             Files.createDirectories(file.getParent());

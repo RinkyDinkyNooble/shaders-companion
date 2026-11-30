@@ -1,10 +1,10 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.client.Frame;
 import com.rinkynooble.shaderscompanion.client.Gl;
 import com.rinkynooble.shaderscompanion.client.GlState;
 import java.io.IOException;
@@ -15,6 +15,7 @@ import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -125,6 +126,8 @@ public final class FarRenderer {
     private static final String[] OVERLAY_UNIFORMS = {"u_InverseProjection", "u_ScreenSize", "u_Alone", "u_UseScene", "u_SunDir", "u_Daylight", "u_FarRange", "u_FogColor", "u_FogStart"};
     /** The overlay's texture units: the two layers' albedo and data, the far depth, the scene's depth. */
     private static final int OVERLAY_UNITS = 6;
+    /** The sky light factor at night (Minecraft's Timelines.NIGHT_SKY_LIGHT_FACTOR); 1 at noon. */
+    private static final float NIGHT_SKY_LIGHT = 0.24F;
 
     private static FarGpuBuffers buffers;
     static int vao;
@@ -438,7 +441,7 @@ public final class FarRenderer {
             draw(camera, view, v, jitterX, jitterY, fade ? v.farRange() * FADE_FROM : 0.0F, index);
             if (forPack) {
                 // The far shadow map while the pack binds it (a cascade redrawn when due), then the info with its texels
-                float[] shadow = FarShadow.frame(camera.getPosition(), v, buffers, topLevel(v));
+                float[] shadow = FarShadow.frame(camera.position(), v, buffers, topLevel(v));
                 FarTextures.writeDrawn(frameCounter, farNear, farFar, v.farRange(), chunkRadius(v.renderDistance()), projection.m00(), projection.m11(),
                         jitterX, jitterY, layerWidth, layerHeight, shadow);
             } else {
@@ -488,14 +491,14 @@ public final class FarRenderer {
     }
 
     private static void draw(Camera camera, Matrix4f view, FarResidency.View v, float jitterX, float jitterY, float fadeStart, int frameIndex) {
-        Vec3 position = camera.getPosition();
+        Vec3 position = camera.position();
         int bx = Mth.floor(position.x);
         int by = Mth.floor(position.y);
         int bz = Mth.floor(position.z);
         float fx = (float) (position.x - bx);
         float fy = (float) (position.y - by);
         float fz = (float) (position.z - bz);
-        projection.set(RenderSystem.getProjectionMatrix());
+        projection.set(Frame.projection());
         Matrix4f viewProjection = new Matrix4f(projection).mul(view);
         // The far layer's projection: the frame's with its depth row replaced (the view bobbing is affine, so the
         // depth row only needs the near plane): reverse Z, depth n / -z, or an infinite far plane for the log depth
@@ -921,7 +924,11 @@ public final class FarRenderer {
             if (overlayVao == 0) {
                 overlayVao = GL30C.glGenVertexArrays();
             }
-            int sceneDepth = alone ? 0 : main.getDepthTextureId();
+            int sceneDepth = alone ? 0 : Gl.depthTextureId(main);
+            int framebuffer = overlayFramebuffer(main);
+            if (framebuffer <= 0) {
+                return;
+            }
             int[] bind = {FarTextures.albedo(), FarTextures.data(), FarTextures.translucentAlbedo(), FarTextures.translucentData(), FarTextures.depth(), sceneDepth};
             for (int unit = 0; unit < OVERLAY_UNITS; unit++) {
                 Gl.activeTexture(GL13C.GL_TEXTURE0 + unit);
@@ -929,7 +936,7 @@ public final class FarRenderer {
                 GL33C.glBindSampler(unit, sampler);
             }
             Gl.activeTexture(GL13C.GL_TEXTURE0);
-            Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, sceneDepth != 0 ? overlayFramebuffer(main) : main.frameBufferId);
+            Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
             Gl.viewport(0, 0, main.width, main.height);
             Gl.disableScissorTest();
             Gl.disableDepthTest();
@@ -953,14 +960,19 @@ public final class FarRenderer {
             GL20C.glUniform1i(u[2], alone ? 1 : 0);
             GL20C.glUniform1i(u[3], sceneDepth != 0 ? 1 : 0);
             // The sun moves in the x-y plane: up at noon, east (+x) at sunrise
-            float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
-            float sunAngle = mc.level == null ? 0.0f : mc.level.getSunAngle(partial);
+            // (1.21.11's sun angle is an environment attribute in degrees, 0 at noon: the 1.21.1 level's sun angle in radians)
+            float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            var attributes = mc.gameRenderer.getMainCamera().attributeProbe();
+            float sunAngle = mc.level == null ? 0.0f : attributes.getValue(EnvironmentAttributes.SUN_ANGLE, partial) * Mth.DEG_TO_RAD;
             GL20C.glUniform3f(u[4], -Mth.sin(sunAngle), Mth.cos(sunAngle), 0.0f);
-            float daylight = mc.level == null ? 1.0f : Mth.clamp((mc.level.getSkyDarken(partial) - 0.2f) / 0.8f, 0.0f, 1.0f);
+            // Daylight from 0 at night to 1 at noon, dimmed by rain and thunder: the sky light factor goes from 0.24 at night
+            // to 1, which maps onto the 1.21.1 sky darkening's (darken - 0.2) / 0.8 exactly, weather included
+            float daylight = mc.level == null ? 1.0f
+                    : Mth.clamp((attributes.getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, partial) - NIGHT_SKY_LIGHT) / (1.0f - NIGHT_SKY_LIGHT), 0.0f, 1.0f);
             GL20C.glUniform1f(u[5], daylight);
             GL20C.glUniform1f(u[6], overlayRange);
             // The vanilla fog colour of this frame (FogRenderer: time of day, weather, biome, sunsets)
-            float[] fogColor = RenderSystem.getShaderFogColor();
+            float[] fogColor = Frame.fogColor();
             GL20C.glUniform3f(u[7], Mth.clamp(fogColor[0], 0.0f, 1.0f), Mth.clamp(fogColor[1], 0.0f, 1.0f), Mth.clamp(fogColor[2], 0.0f, 1.0f));
             GL20C.glUniform1f(u[8], overlayRange * FarTerrain.FOG_START);
             Gl.bindVertexArray(overlayVao);
@@ -985,30 +997,31 @@ public final class FarRenderer {
     }
 
     /**
-     * The overlay's framebuffer with the screen's colour texture attached and no depth, or the screen's own framebuffer
-     * if that can't be made complete (logged once). Attached every frame: a texture the screen made again (a resize) can
-     * reuse the old one's name, and the old attachment would still be the deleted texture.
+     * The overlay's framebuffer with the screen's colour texture attached and no depth; -1 if that can't be made complete
+     * (logged once; the debug view is then not drawn: since 1.21.5 the screen has no framebuffer of its own to fall back
+     * to). Attached every frame: a texture the screen made again (a resize) can reuse the old one's name, and the old
+     * attachment would still be the deleted texture.
      */
     private static int overlayFramebuffer(RenderTarget main) {
         if (overlayFramebuffer < 0) {
-            return main.frameBufferId;
+            return -1;
         }
         if (overlayFramebuffer == 0) {
             overlayFramebuffer = GL30C.glGenFramebuffers();
             overlayColor = 0;
         }
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, overlayFramebuffer);
-        int color = main.getColorTextureId();
+        int color = Gl.colorTextureId(main);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, color, 0);
         if (color != overlayColor) {
             GL20C.glDrawBuffers(GL30C.GL_COLOR_ATTACHMENT0);
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER);
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the debug view's framebuffer is incomplete (0x{}); drawing it into the screen's own",
+                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the debug view's framebuffer is incomplete (0x{}); the debug view is off",
                         Integer.toHexString(status));
                 GL30C.glDeleteFramebuffers(overlayFramebuffer);
                 overlayFramebuffer = -1;
-                return main.frameBufferId;
+                return -1;
             }
             overlayColor = color;
         }

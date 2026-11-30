@@ -125,7 +125,7 @@ final class EnclosedBlocks {
         BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
         boolean solid;
         try {
-            solid = state != null && state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            solid = state != null && state.isSolidRender();
         } catch (RuntimeException e) {
             // A modded block that wants a real world: never counted as hiding anything
             solid = false;

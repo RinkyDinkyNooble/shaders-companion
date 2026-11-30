@@ -1,8 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 
@@ -23,21 +22,21 @@ public final class CubeTextures {
     /** Mirror info texture width: header, plane, view origin, four matrix columns, ranges, fade-in and tile; one row per plane. */
     public static final int MIRROR_INFO_WIDTH = 9;
 
-    public static final ResourceLocation ALBEDO_ID = id("cube_albedo");
-    public static final ResourceLocation DATA_ID = id("cube_data");
-    public static final ResourceLocation DISTANCE_ID = id("cube_distance");
-    public static final ResourceLocation PREVIEW_ID = id("cube_preview");
-    public static final ResourceLocation INFO_ID = id("cube_info");
-    public static final ResourceLocation MIRROR_ALBEDO_ID = id("mirror_albedo");
-    public static final ResourceLocation MIRROR_DATA_ID = id("mirror_data");
-    public static final ResourceLocation MIRROR_DISTANCE_ID = id("mirror_distance");
-    public static final ResourceLocation MIRROR_INFO_ID = id("mirror_info");
-    public static final ResourceLocation MIRROR_BEHIND_ALBEDO_ID = id("mirror_behind_albedo");
-    public static final ResourceLocation MIRROR_BEHIND_DATA_ID = id("mirror_behind_data");
-    public static final ResourceLocation MIRROR_BEHIND_DISTANCE_ID = id("mirror_behind_distance");
-    public static final ResourceLocation RAIN_COVER_ID = id("rain_cover");
-    public static final ResourceLocation MATERIAL_TABLE_ID = id(Materials.TABLE);
-    public static final ResourceLocation LATTICE_INFO_ID = id("lattice_info");
+    public static final Identifier ALBEDO_ID = id("cube_albedo");
+    public static final Identifier DATA_ID = id("cube_data");
+    public static final Identifier DISTANCE_ID = id("cube_distance");
+    public static final Identifier PREVIEW_ID = id("cube_preview");
+    public static final Identifier INFO_ID = id("cube_info");
+    public static final Identifier MIRROR_ALBEDO_ID = id("mirror_albedo");
+    public static final Identifier MIRROR_DATA_ID = id("mirror_data");
+    public static final Identifier MIRROR_DISTANCE_ID = id("mirror_distance");
+    public static final Identifier MIRROR_INFO_ID = id("mirror_info");
+    public static final Identifier MIRROR_BEHIND_ALBEDO_ID = id("mirror_behind_albedo");
+    public static final Identifier MIRROR_BEHIND_DATA_ID = id("mirror_behind_data");
+    public static final Identifier MIRROR_BEHIND_DISTANCE_ID = id("mirror_behind_distance");
+    public static final Identifier RAIN_COVER_ID = id("rain_cover");
+    public static final Identifier MATERIAL_TABLE_ID = id(Materials.TABLE);
+    public static final Identifier LATTICE_INFO_ID = id("lattice_info");
 
     static final CompanionTexture ALBEDO = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
     static final CompanionTexture DATA = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, GL11C.GL_NEAREST);
@@ -62,8 +61,8 @@ public final class CubeTextures {
     private CubeTextures() {
     }
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
     private static boolean published;
@@ -107,10 +106,6 @@ public final class CubeTextures {
     /** Allocates the textures (render thread, once the game has started). */
     static void register() {
         publish();
-        // The debug view draws these two through Minecraft's texture manager (its blit takes a resource location)
-        var manager = Minecraft.getInstance().getTextureManager();
-        manager.register(PREVIEW_ID, PREVIEW);
-        manager.register(MIRROR_ALBEDO_ID, MIRROR_ALBEDO);
         MATERIAL_TABLE.allocate(Materials.TABLE_WIDTH, 1);
         try (PixelTransfer transfer = PixelTransfer.bind2D(MATERIAL_TABLE.glId())) {
             Materials.uploadTable();

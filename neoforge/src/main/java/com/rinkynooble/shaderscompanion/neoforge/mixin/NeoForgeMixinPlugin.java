@@ -22,7 +22,8 @@ public final class NeoForgeMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.endsWith(".TaczFirstPersonMixin") || mixinClassName.endsWith(".TaczArmMixin")) {
-            LoadingModList mods = LoadingModList.get();
+            net.neoforged.fml.loading.FMLLoader loader = net.neoforged.fml.loading.FMLLoader.getCurrentOrNull();
+            LoadingModList mods = loader == null ? null : loader.getLoadingModList();
             return mods != null && mods.getModFileById("tacz") != null;
         }
         return true;
@@ -43,6 +44,6 @@ public final class NeoForgeMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-        ShadersCompanion.LOGGER.info("Shaders Companion: applied {} to {}", mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1), targetClassName);
+        com.rinkynooble.shaderscompanion.MixinReport.log(targetClassName, targetClass, mixinClassName, mixinInfo);
     }
 }

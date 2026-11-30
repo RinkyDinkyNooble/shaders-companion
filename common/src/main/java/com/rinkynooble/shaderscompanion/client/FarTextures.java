@@ -3,7 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
@@ -32,14 +32,14 @@ public final class FarTextures {
     public static final int BOUND_JITTERED = 1;
     public static final int BOUND_STILL = 2;
 
-    public static final ResourceLocation ALBEDO_ID = id("far_albedo");
-    public static final ResourceLocation DATA_ID = id("far_data");
-    public static final ResourceLocation DEPTH_ID = id("far_depth");
-    public static final ResourceLocation TRANSLUCENT_ALBEDO_ID = id("far_translucent_albedo");
-    public static final ResourceLocation TRANSLUCENT_DATA_ID = id("far_translucent_data");
-    public static final ResourceLocation INFO_ID = id("far_info");
-    public static final ResourceLocation INFO_STILL_ID = id("far_info_still");
-    public static final ResourceLocation SHADOW_ID = id("far_shadow");
+    public static final Identifier ALBEDO_ID = id("far_albedo");
+    public static final Identifier DATA_ID = id("far_data");
+    public static final Identifier DEPTH_ID = id("far_depth");
+    public static final Identifier TRANSLUCENT_ALBEDO_ID = id("far_translucent_albedo");
+    public static final Identifier TRANSLUCENT_DATA_ID = id("far_translucent_data");
+    public static final Identifier INFO_ID = id("far_info");
+    public static final Identifier INFO_STILL_ID = id("far_info_still");
+    public static final Identifier SHADOW_ID = id("far_shadow");
 
     static final CompanionTexture ALBEDO = layer(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
     static final CompanionTexture DATA = layer(GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT);
@@ -74,8 +74,8 @@ public final class FarTextures {
         return new CompanionTexture(CompanionTexture.FAR, internalFormat, format, type, GL11C.GL_NEAREST);
     }
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
     }
 
     /** Makes the textures bindable by name (from {@link CubeTextures#publish}, no GL work). */

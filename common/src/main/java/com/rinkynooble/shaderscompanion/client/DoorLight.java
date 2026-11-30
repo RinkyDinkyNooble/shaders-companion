@@ -263,7 +263,7 @@ public final class DoorLight {
     /** Every loaded section near the camera, when the fix starts in a world already loaded. */
     private static void scanLoaded(Minecraft mc) {
         int radius = mc.options.getEffectiveRenderDistance() + 1;
-        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : mc.gameRenderer.getMainCamera().getBlockPosition());
+        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : mc.gameRenderer.getMainCamera().blockPosition());
         for (int x = centre.x() - radius; x <= centre.x() + radius; x++) {
             for (int z = centre.z() - radius; z <= centre.z() + radius; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
@@ -603,7 +603,7 @@ public final class DoorLight {
                     continue;
                 }
                 BlockState state = level.getBlockState(to.set(next));
-                int lightBlock = state.getLightBlock(level, to);
+                int lightBlock = state.getLightBlock();
                 // As the light engine does: full sky light falls straight down through blocks that don't dim it
                 int nextValue = layer == LightLayer.SKY && direction == Direction.DOWN && value == 15 && lightBlock == 0
                         ? 15 : value - Math.max(1, lightBlock);
@@ -636,8 +636,8 @@ public final class DoorLight {
     private static boolean passes(long pos, long next, Direction direction) {
         BlockState fromState = level.getBlockState(from.set(pos));
         BlockState toState = level.getBlockState(to.set(next));
-        return !Shapes.faceShapeOccludes(LightEngine.getOcclusionShape(level, from, fromState, direction),
-                LightEngine.getOcclusionShape(level, to, toState, direction.getOpposite()));
+        return !Shapes.faceShapeOccludes(LightEngine.getOcclusionShape(fromState, direction),
+                LightEngine.getOcclusionShape(toState, direction.getOpposite()));
     }
 
     static String status() {

@@ -5,7 +5,7 @@ import com.rinkynooble.shaderscompanion.platform.Platform;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -37,7 +37,7 @@ public final class FarNet {
     public static final int MAX_RADIUS = 512;
 
     /** The channel: one payload type both ways, its first byte saying which message it carries (as Forge's SimpleChannel did). */
-    public static final CustomPacketPayload.Type<Payload> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "far"));
+    public static final CustomPacketPayload.Type<Payload> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "far"));
     public static final StreamCodec<FriendlyByteBuf, Payload> CODEC = StreamCodec.of(FarNet::write, FarNet::read);
 
     /** One message on the channel ({@link Hello}, {@link Reply} ...). */

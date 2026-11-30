@@ -200,7 +200,7 @@ public final class FarChecks {
                                     int nz = z + d.getStepZ();
                                     net.minecraft.world.level.block.state.BlockState n = nx >= 0 && nx < 16 && ny >= 0 && ny < 16 && nz >= 0 && nz < 16
                                             ? s[nx + 16 * (nz + 16 * ny)] : level.getBlockState(pos.set(cx * 16 + nx, sy * 16 + ny, cz * 16 + nz));
-                                    if (!n.isSolidRender(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) {
+                                    if (!n.isSolidRender()) {
                                         open = true;
                                         break;
                                     }

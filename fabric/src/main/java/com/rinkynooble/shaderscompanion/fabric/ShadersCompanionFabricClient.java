@@ -10,7 +10,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.resources.Identifier;
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.VersionParsingException;
@@ -24,11 +26,11 @@ import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 public final class ShadersCompanionFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        requireOnClient("iris", "Iris", ">=1.8.14-beta.1");
-        requireOnClient("sodium", "Sodium", ">=0.8.13");
+        requireOnClient("iris", "Iris", ">=1.10.8");
+        requireOnClient("sodium", "Sodium", ">=0.8.14");
         ClientPlayNetworking.registerGlobalReceiver(FarNet.TYPE, (payload, context) -> FarNet.toClient(payload));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientInit.clientSetup());
-        HudRenderCallback.EVENT.register(DebugOverlay::render);
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"), DebugOverlay::render);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> DebugOverlay.registerCommands(dispatcher,
                 FabricClientCommandSource::sendFeedback));
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientInit.clientTick());

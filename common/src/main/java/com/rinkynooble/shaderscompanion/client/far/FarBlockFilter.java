@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * voxels around them, so they leave no hole of black faces. Made once per store (each world join), on the worker.
  */
 final class FarBlockFilter {
-    private final Set<ResourceLocation> ids = new HashSet<>();
+    private final Set<Identifier> ids = new HashSet<>();
     private final Set<String> namespaces = new HashSet<>();
     private final List<TagKey<Block>> tags = new ArrayList<>();
 
@@ -39,7 +39,7 @@ final class FarBlockFilter {
                 continue;
             }
             if (entry.startsWith("#")) {
-                ResourceLocation tag = ResourceLocation.tryParse(entry.substring(1));
+                Identifier tag = Identifier.tryParse(entry.substring(1));
                 if (tag != null) {
                     tags.add(TagKey.create(Registries.BLOCK, tag));
                 } else {
@@ -48,7 +48,7 @@ final class FarBlockFilter {
             } else if (entry.endsWith(":*")) {
                 namespaces.add(entry.substring(0, entry.length() - 2));
             } else {
-                ResourceLocation id = ResourceLocation.tryParse(entry);
+                Identifier id = Identifier.tryParse(entry);
                 if (id != null) {
                     ids.add(id);
                 } else {
@@ -70,7 +70,7 @@ final class FarBlockFilter {
         if (state == null || state.isAir()) {
             return false;
         }
-        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (ids.contains(id) || namespaces.contains(id.getNamespace())) {
             return true;
         }

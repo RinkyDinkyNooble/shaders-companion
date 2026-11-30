@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 
 /**
  * What Minecraft's main buffer source ({@code renderBuffers().bufferSource()}) hands out while the mod draws an entity
@@ -31,12 +31,20 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
         return current;
     }
 
-    /** Sends the main buffer source's buffers to {@code target} until the returned redirect is closed. */
-    static Redirect redirect(MultiBufferSource target) {
+    /**
+     * The one instance: also the buffer source of the views' own feature dispatcher ({@link EntityDraw}), which hands
+     * the capture's sinks out while a capture runs.
+     */
+    static CaptureBufferSource instance() {
         if (instance == null) {
             instance = new CaptureBufferSource();
         }
-        CaptureBufferSource capture = instance;
+        return instance;
+    }
+
+    /** Sends the main buffer source's buffers to {@code target} until the returned redirect is closed. */
+    static Redirect redirect(MultiBufferSource target) {
+        CaptureBufferSource capture = instance();
         MultiBufferSource previousTarget = capture.target;
         CaptureBufferSource previousCurrent = current;
         capture.target = target;

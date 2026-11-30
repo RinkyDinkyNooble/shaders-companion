@@ -14,7 +14,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Where far stores live, and the one place that names and deletes their folders: {@code <game
@@ -77,7 +77,7 @@ final class FarFolders {
      * A dimension's folder: its namespace and path joined by "_" ("minecraft_overworld"); any other character replaced,
      * and then a hash of the id added, so a datapack's dimension named with "/" or ".." stays a folder of its own here.
      */
-    static String dimensionFolder(ResourceLocation dimension) {
+    static String dimensionFolder(Identifier dimension) {
         String plain = dimension.getNamespace() + "_" + dimension.getPath();
         String folder = safe(plain);
         if (!folder.equals(plain) || folder.length() > 80) {

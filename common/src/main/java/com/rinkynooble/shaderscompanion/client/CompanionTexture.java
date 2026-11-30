@@ -2,8 +2,8 @@ package com.rinkynooble.shaderscompanion.client;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.server.packs.resources.ResourceManager;
+import java.util.function.IntSupplier;
+import com.mojang.blaze3d.opengl.GlStateManager;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL14C;
@@ -14,12 +14,14 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * A GL texture owned by this mod, which shader packs bind by name ({@code shaderscompanion:<name>}, {@link #publish}).
  * Iris builds a pack's custom textures once per pipeline (LatticeTextureMixin hands it each of the mod's names as a
- * texture whose GL name it asks for on every bind) and reads {@link #getId()} each time; a tracked texture counts
+ * texture whose GL name it asks for on every bind) and reads {@link #getAsInt()} each time; a tracked texture counts
  * those requests, so the mod can tell whether the active pack reads the cube or the mirror view. The mod's own code
  * uses {@link #glId()}, which isn't counted. (The 1.20.1 build registered them in Minecraft's texture manager, which
- * Oculus asked on every bind; 1.21.5 and later have no place there for a texture of this kind.)
+ * Oculus asked on every bind; 1.21.5 and later have no place there for a texture of this kind: Minecraft's textures hold
+ * a GpuTexture of a few formats only, and none of them has a GL name to hand out. So the texture is the mod's own GL
+ * name, made on first use and deleted by {@link #releaseId}.)
  */
-final class CompanionTexture extends AbstractTexture {
+final class CompanionTexture implements IntSupplier {
     static final int UNTRACKED = 0;
     static final int CUBE = 1;
     static final int MIRROR = 2;
@@ -45,10 +47,10 @@ final class CompanionTexture extends AbstractTexture {
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
     private static final long[] requests = new long[FAR_SHADOW + 1];
     /** The textures packs bind, by their path in the mod's namespace (render thread only). */
-    private static final java.util.Map<String, AbstractTexture> published = new java.util.HashMap<>();
+    private static final java.util.Map<String, IntSupplier> published = new java.util.HashMap<>();
 
     /** Makes a texture (or an {@link Alias}) bindable by packs under the mod's resource location. */
-    static void publish(net.minecraft.resources.ResourceLocation id, AbstractTexture texture) {
+    static void publish(net.minecraft.resources.Identifier id, IntSupplier texture) {
         published.put(id.getPath(), texture);
     }
 
@@ -58,8 +60,7 @@ final class CompanionTexture extends AbstractTexture {
      */
     public static java.util.function.IntSupplier forPack(String path) {
         CubeTextures.publish();
-        AbstractTexture texture = published.get(path);
-        return texture == null ? null : texture::getId;
+        return published.get(path);
     }
 
     private final int group;
@@ -71,6 +72,8 @@ final class CompanionTexture extends AbstractTexture {
     private final boolean compare;
     private int width;
     private int height;
+    /** The GL name, -1 before it is first needed. */
+    private int id = -1;
     /** Whether the GL name has been bound once (made a texture object). */
     private boolean created;
 
@@ -87,12 +90,9 @@ final class CompanionTexture extends AbstractTexture {
         this.compare = compare;
     }
 
+    /** The GL name for a pack (Iris asks on every bind), counted as a request of this texture's group. */
     @Override
-    public void load(ResourceManager resourceManager) {
-    }
-
-    @Override
-    public int getId() {
+    public int getAsInt() {
         requests[this.group]++;
         return this.glId();
     }
@@ -114,7 +114,10 @@ final class CompanionTexture extends AbstractTexture {
 
     /** The GL texture name, for the mod's own use (not counted as a request). */
     int glId() {
-        int id = super.getId();
+        if (this.id == -1) {
+            this.id = GlStateManager._genTexture();
+        }
+        int id = this.id;
         if (!this.created) {
             // A name from glGenTextures is a texture only once it has been bound: Iris 1.8 binds with direct state
             // access (glBindTextureUnit), which refuses a name never bound and leaves the unit's old texture there, so
@@ -127,9 +130,12 @@ final class CompanionTexture extends AbstractTexture {
         return id;
     }
 
-    @Override
-    public void releaseId() {
-        super.releaseId();
+    /** Deletes the GL texture; the next use makes a new one. */
+    void releaseId() {
+        if (this.id != -1) {
+            GlStateManager._deleteTexture(this.id);
+            this.id = -1;
+        }
         this.created = false;
         this.width = 0;
         this.height = 0;
@@ -225,7 +231,7 @@ final class CompanionTexture extends AbstractTexture {
      * Another name for one of the mod's textures: binds the same GL texture and counts its own group's requests, so the
      * mod can tell which name a pack binds. Never owns the texture.
      */
-    static final class Alias extends AbstractTexture {
+    static final class Alias implements IntSupplier {
         private final CompanionTexture target;
         private final int group;
 
@@ -235,17 +241,9 @@ final class CompanionTexture extends AbstractTexture {
         }
 
         @Override
-        public void load(ResourceManager resourceManager) {
-        }
-
-        @Override
-        public int getId() {
+        public int getAsInt() {
             requests[this.group]++;
             return this.target.glId();
-        }
-
-        @Override
-        public void releaseId() {
         }
     }
 }

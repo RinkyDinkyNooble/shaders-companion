@@ -96,7 +96,7 @@ final class MirrorView {
                 MirrorPlaneSearch.forget();
                 return false;
             }
-            Vec3 cameraPos = camera.getPosition();
+            Vec3 cameraPos = camera.position();
             MirrorPlaneSearch.find(mc, camera, cameraPos, view, projection, slots);
             var screen = mc.getMainRenderTarget();
             if (maxTextureSize == 0) {
