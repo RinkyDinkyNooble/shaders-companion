@@ -36,6 +36,7 @@ public final class ClientInit {
 
     /** The end of each client tick. */
     public static void clientTick() {
+        com.rinkynooble.shaderscompanion.MixinReport.flush();
         Minecraft mc = Minecraft.getInstance();
         Config.SPEC.reloadIfChanged();
         LightLeaks.tick(mc);

@@ -83,7 +83,7 @@ final class MeshClasses {
             }
         }
         // Plants without collision (grass, ferns, flowers, crops: bushes) over a face darken it at level 0 (FarMesher)
-        boolean plant = (f & FarNodes.THIN) != 0 && state.getBlock() instanceof net.minecraft.world.level.block.BushBlock;
+        boolean plant = (f & FarNodes.THIN) != 0 && state.getBlock() instanceof net.minecraft.world.level.block.VegetationBlock;
         return (byte) (c | (tinted ? FarMesher.TINTED : 0) | (translucent ? FarMesher.TRANSLUCENT : 0) | (plant ? FarMesher.PLANT : 0));
     }
 }

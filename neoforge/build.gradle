@@ -41,7 +41,7 @@ dependencies {
 }
 
 // Every -PdevX=value (or -PdevX alone, as "true") reaches the dev client as the system property shaderscompanion.devX
-// (src/verify reads them; the README and research/ports/HANDOFF-1.21.1.md list them). -PdevSize=1920x1009 sets the window.
+// (src/verify reads them; the README and research/ports/HANDOFF-1.21.11.md list them). -PdevSize=1920x1009 sets the window.
 def devProperties = project.properties.findAll { k, v -> k.startsWith('dev') && k.length() > 3 && Character.isUpperCase(k.charAt(3)) }
 
 neoForge {

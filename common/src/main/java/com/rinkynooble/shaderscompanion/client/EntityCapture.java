@@ -57,7 +57,7 @@ final class EntityCapture implements MultiBufferSource {
 
     private static final TypeInfo SKIP = new TypeInfo(null, -1);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
-    private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
+    private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes") || Boolean.getBoolean("shaderscompanion.devLogTypes");
     /** Failures of one entity or block entity type after which it is left out for the session. */
     private static final int MAX_FAILURES = 3;
     private static final String[] SKIPPED_NAMES = {"glint", "shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
@@ -487,7 +487,8 @@ final class EntityCapture implements MultiBufferSource {
     }
 
     @Override
-    public VertexConsumer getBuffer(RenderType type) {
+    public VertexConsumer getBuffer(RenderType asked) {
+        RenderType type = RenderTypeTextures.unwrap(asked);
         Sink sink = this.sinks.get(type);
         if (sink != null) {
             return sink;

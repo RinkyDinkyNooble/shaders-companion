@@ -21,6 +21,8 @@ final class RenderTypeTextures {
     private static final String MAIN_SAMPLER = "Sampler0";
     private static Method location;
     private static boolean failed;
+    private static java.lang.reflect.Field wrappedField;
+    private static boolean unwrapFailed;
 
     private RenderTypeTextures() {
     }
@@ -28,6 +30,26 @@ final class RenderTypeTextures {
     /** Whether render types can be read here. */
     static boolean available() {
         return !failed;
+    }
+
+    /**
+     * The render type a block entity really draws with: Iris 1.10 wraps the render types block entities submit in one
+     * of its own (OuterWrappedRenderType, a new one each time, with an empty setup), which holds the real one; null-safe.
+     */
+    static RenderType unwrap(RenderType type) {
+        while (type instanceof net.irisshaders.iris.layer.OuterWrappedRenderType && !unwrapFailed) {
+            try {
+                if (wrappedField == null) {
+                    wrappedField = net.irisshaders.iris.layer.OuterWrappedRenderType.class.getDeclaredField("wrapped");
+                    wrappedField.setAccessible(true);
+                }
+                type = (RenderType) wrappedField.get(type);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                unwrapFailed = true;
+                ShadersCompanion.LOGGER.warn("Shaders Companion: Iris's wrapped render types can't be read ({}); block entities won't be drawn", e.toString());
+            }
+        }
+        return type;
     }
 
     /** A render type's name ("entity_cutout_no_cull" ...). */

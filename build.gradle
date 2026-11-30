@@ -1,5 +1,5 @@
-// Shaders Companion for Minecraft 1.21.1: common (shared code), neoforge and fabric. Each loader's jar is built in its
-// own project (neoforge/build/libs, fabric/build/libs); see README.md and research/ports/HANDOFF-1.21.1.md.
+// Shaders Companion for Minecraft 1.21.11: common (shared code), neoforge and fabric. Each loader's jar is built in its
+// own project (neoforge/build/libs, fabric/build/libs); see README.md and research/ports/HANDOFF-1.21.11.md.
 
 subprojects {
     apply plugin: 'java'

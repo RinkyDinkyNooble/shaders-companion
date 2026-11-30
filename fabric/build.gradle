@@ -46,7 +46,7 @@ loom {
             sourceSet sourceSets.verify
         }
     }
-    // No Loom dev runs: Iris 1.8.14-beta.1 fails one of its own mixins under Fabric Loader's development remapper (a
+    // No Loom dev runs: Iris (1.8.14-beta.1 on 1.21.1; not tried again with 1.10.8) fails one of its own mixins under Fabric Loader's development remapper (a
     // selector without a descriptor), so the dev client is a production run instead (runProdClient below), which also
     // runs the very jar that ships, with its intermediary names and refmap.
     runs {

@@ -16,9 +16,19 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * Minecraft, Iris or Sodium update that moves a target shows here as a count below the total rather than as a crash.
  * An injector counts as applied when the patched class calls its handler. Accessor mixins have no injectors and log
  * nothing. Called by the mixin plugins after each mixin is applied (kept outside the mixin packages, which Mixin
- * doesn't let other classes load from).
+ * doesn't let other classes load from). MixinExtras applies some of its injectors (WrapOperation among them) only once
+ * every mixin of the class is in, after the plugins hear of it: a class is therefore checked once the same thread
+ * patches another class, or a second later ({@link #flush}, from the client and server ticks), when its class node is
+ * final.
  */
 public final class MixinReport {
+    private record Pending(String target, ClassNode targetClass, String mixin, List<String> handlers, Thread thread, long added) {
+    }
+
+    private static final long SETTLED_NANOS = 1_000_000_000L;
+    private static final List<Pending> pending = new ArrayList<>();
+    private static volatile boolean anyPending;
+
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
             "Lorg/spongepowered/asm/mixin/injection/Redirect;",
@@ -36,7 +46,16 @@ public final class MixinReport {
     private MixinReport() {
     }
 
-    public static void log(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+    public static synchronized void log(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        // The classes this thread patched before this one are complete now
+        long now = System.nanoTime();
+        pending.removeIf(entry -> {
+            if (entry.targetClass() != targetClass && (entry.thread() == Thread.currentThread() || now - entry.added() > SETTLED_NANOS)) {
+                report(entry);
+                return true;
+            }
+            return false;
+        });
         String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
         String target = targetClassName.substring(targetClassName.lastIndexOf('.') + 1);
         List<String> handlers = new ArrayList<>();
@@ -53,6 +72,33 @@ public final class MixinReport {
         if (handlers.isEmpty()) {
             return;
         }
+        pending.add(new Pending(target, targetClass, mixin, handlers, Thread.currentThread(), System.nanoTime()));
+        anyPending = true;
+    }
+
+    /** Reports the classes patched more than a second ago and not reported yet (client and server ticks; cheap when there are none). */
+    public static void flush() {
+        if (!anyPending) {
+            return;
+        }
+        synchronized (MixinReport.class) {
+            long now = System.nanoTime();
+            pending.removeIf(entry -> {
+                if (now - entry.added() > SETTLED_NANOS) {
+                    report(entry);
+                    return true;
+                }
+                return false;
+            });
+            anyPending = !pending.isEmpty();
+        }
+    }
+
+    private static void report(Pending entry) {
+        String target = entry.target();
+        String mixin = entry.mixin();
+        List<String> handlers = entry.handlers();
+        ClassNode targetClass = entry.targetClass();
         int applied = 0;
         List<String> missing = new ArrayList<>();
         for (String handler : handlers) {

@@ -4766,6 +4766,15 @@ public final class DevRun {
         if (System.getProperty("shaderscompanion.devDh") != null) {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run: Distant Horizons range {}", farDhRange());
         }
+        if (Boolean.getBoolean("shaderscompanion.devCommands") && mc.player != null) {
+            // -PdevCommands: the client commands as a player types them (the loader's client command handling picks them
+            // out of the chat); their replies go to the chat, which the log keeps as [CHAT] lines
+            for (String command : new String[]{"shaderscompanion debug", "shaderscompanion debug", "shaderscompanion status", "shaderscompanion dump",
+                    "shaderscompanion lod stats", "shaderscompanion far server"}) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: /{}", command);
+                mc.player.connection.sendCommand(command);
+            }
+        }
         phase = -1;
         ShadersCompanion.LOGGER.info("Shaders Companion dev run done");
         mc.stop();
