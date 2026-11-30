@@ -1705,8 +1705,8 @@ public final class DevRun {
                         "fill ~-14 ~-1 ~-16 ~16 ~-1 ~10 minecraft:smooth_stone", "fill ~-14 ~ ~-16 ~16 ~8 ~10 minecraft:air",
                         "fill ~-10 ~ ~6 ~6 ~4 ~6 minecraft:black_stained_glass",
                         "fill ~-10 ~-1 ~2 ~12 ~-1 ~4 minecraft:grass_block",
-                        "setblock ~1 ~ ~3 minecraft:grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:grass",
-                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:grass",
+                        "setblock ~1 ~ ~3 minecraft:short_grass", "setblock ~3 ~ ~4 minecraft:fern", "setblock ~-2 ~ ~3 minecraft:short_grass",
+                        "fill ~5 ~ ~2 ~5 ~1 ~2 minecraft:oak_fence", "setblock ~7 ~ ~3 minecraft:short_grass",
                         "fill ~9 ~ ~-2 ~9 ~4 ~-2 minecraft:bricks", "fill ~-4 ~ ~-6 ~-4 ~3 ~-6 minecraft:oak_log",
                         "fill ~4 ~ ~-9 ~4 ~4 ~-9 minecraft:red_wool",
                         "summon minecraft:husk ~2 ~ ~-4 {NoAI:1b,PersistenceRequired:1b}"}) {
@@ -1770,7 +1770,7 @@ public final class DevRun {
                         "time set noon", "weather clear", "gamerule advance_time false", "gamerule spawn_mobs false",
                         "tp @s ~ ~20 ~ 0 10",
                         "fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:grass_block", "fill ~-10 ~ ~-10 ~10 ~6 ~10 minecraft:air",
-                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:grass",
+                        "fill ~-7 ~ ~-7 ~7 ~ ~2 minecraft:short_grass",
                         "fill ~-7 ~ ~3 ~7 ~4 ~3 minecraft:black_stained_glass"};
                 for (String command : commands) {
                     mc.player.connection.sendCommand(command);
