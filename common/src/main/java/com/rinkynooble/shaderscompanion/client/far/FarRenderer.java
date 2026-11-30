@@ -205,6 +205,7 @@ public final class FarRenderer {
             checked = true;
             GLCapabilities caps = GL.getCapabilities();
             if (!Gl.hasGl43()) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: off, it needs OpenGL 4.3 or its extensions (the context reports {})", Gl.versionString());
                 problem = "needs OpenGL 4.3";
                 return available = false;
             }

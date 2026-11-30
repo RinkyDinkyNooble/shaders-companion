@@ -46,7 +46,14 @@ public final class Gl {
         GLCapabilities caps = GL.getCapabilities();
         return caps.OpenGL43 || caps.glDispatchCompute != 0L && caps.glMemoryBarrier != 0L && caps.glMultiDrawElementsIndirect != 0L
                 && caps.glClearBufferData != 0L && caps.glClearBufferSubData != 0L && caps.glBindImageTexture != 0L && caps.glTexStorage2D != 0L
-                && caps.glTexStorage3D != 0L && caps.GL_ARB_shader_storage_buffer_object && (caps.glVertexAttribDivisor != 0L || caps.glVertexAttribDivisorARB != 0L);
+                && caps.glTexStorage3D != 0L && caps.glQueryCounter != 0L && caps.glGenSamplers != 0L && caps.GL_ARB_shader_storage_buffer_object
+                && (caps.glVertexAttribDivisor != 0L || caps.glVertexAttribDivisorARB != 0L);
+    }
+
+    /** The context's OpenGL version as the driver reports it, for the log line of a feature that stays off. */
+    public static String versionString() {
+        String version = GL11C.glGetString(GL11C.GL_VERSION);
+        return version == null ? "unknown" : version;
     }
 
     /** glVertexAttribDivisor (OpenGL 3.3), or the extension's own name for it on a context that reports 3.2. */
