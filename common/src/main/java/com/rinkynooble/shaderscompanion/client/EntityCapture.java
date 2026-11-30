@@ -57,7 +57,7 @@ final class EntityCapture {
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes") || Boolean.getBoolean("shaderscompanion.devLogTypes");
     /** Failures of one entity or block entity type after which it is left out for the session. */
     private static final int MAX_FAILURES = 3;
-    private static final String[] SKIPPED_NAMES = {"glint", "shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
+    private static final String[] SKIPPED_NAMES = {"shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
     /** Entity LOD: one more collection between redraws for every this many blocks away, up to MAX_REFRESH_INTERVAL. */
     private static final double REFRESH_STEP_BLOCKS = 16.0;
     private static final int MAX_REFRESH_INTERVAL = 4;
@@ -519,7 +519,7 @@ final class EntityCapture {
     /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
     private static TypeInfo resolve(RenderType type) {
         try {
-            if (!EntityDraw.entityQuads(type) || !RenderTypeTextures.available()) {
+            if (!Mc.entityQuads(type) || !RenderTypeTextures.available()) {
                 return SKIP;
             }
             String name = RenderTypeTextures.name(type);
@@ -530,6 +530,12 @@ final class EntityCapture {
             }
             Identifier location = RenderTypeTextures.texture(type);
             if (location == null) {
+                return SKIP;
+            }
+            // Enchantment glint drawn again over a model in a render type of its own (its main texture the glint's) is
+            // left out. Since 26.3 a model with glint draws in one render type whose main texture is the model's own
+            // (entity_solid_glint, item_cutout_glint ...): that is the model, and is kept.
+            if (name.contains("glint") && location.getPath().contains("enchanted_glint")) {
                 return SKIP;
             }
             int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
@@ -697,6 +703,11 @@ final class EntityCapture {
 
         @Override
         public VertexConsumer setUv1(int u, int v) {
+            return this;
+        }
+
+        /** The inline glint's texture coordinate (a VertexConsumer method since 26.3; the views draw no glint). */
+        public VertexConsumer setUv3(float u, float v) {
             return this;
         }
 

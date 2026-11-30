@@ -31,6 +31,12 @@ public final class ClientInit {
      * ({@link Backend}); before the GPU device exists the setup waits for the first frame.
      */
     public static void clientSetup() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread()) {
+            // NeoForge 26.x runs its setup work on a loading worker: the GL work waits for the render thread
+            mc.execute(ClientInit::clientSetup);
+            return;
+        }
         if (!Backend.known()) {
             setupPending = true;
             return;

@@ -6,8 +6,6 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.List;
-import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexAttribute;
-import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexFormat;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
@@ -17,9 +15,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
-import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.impl.DefaultChunkMeshAttributes;
-import net.caffeinemc.mods.sodium.client.render.vertex.VertexFormatAttribute;
-import net.irisshaders.iris.vertices.sodium.terrain.IrisChunkMeshAttributes;
 import net.irisshaders.iris.vertices.sodium.terrain.XHFPModelVertexType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -56,10 +51,6 @@ final class ViewRenderer {
      */
     private static final String[] ATTRIBUTE_NAMES = {"a_Position", "a_Color", "a_TexCoord", "a_LightAndData", "a_Normal", "a_BlockId", "a_MidBlock"};
     private static final int[] ATTRIBUTE_LOCATIONS = {0, 1, 2, 3, 10, 11, 14};
-    private static final VertexFormatAttribute[] ATTRIBUTE_KEYS = {
-            DefaultChunkMeshAttributes.POSITION, DefaultChunkMeshAttributes.COLOR, DefaultChunkMeshAttributes.TEXTURE,
-            DefaultChunkMeshAttributes.LIGHT_MATERIAL_INDEX, IrisChunkMeshAttributes.NORMAL, IrisChunkMeshAttributes.BLOCK_ID, IrisChunkMeshAttributes.MID_BLOCK
-    };
     /** The first attributes every format has; the rest are optional. */
     private static final int REQUIRED_ATTRIBUTES = 4;
     private static final int NORMAL_ATTRIBUTE = 4;
@@ -105,10 +96,17 @@ final class ViewRenderer {
 
     /** The terrain vertex format last checked, its attributes (null when it can't be drawn; an optional one may be null) and why not. */
     private static ChunkVertexType checkedVertexType;
-    private static GlVertexAttribute[] vertexAttributes;
+    private static Attribute[] vertexAttributes;
     private static String formatProblem;
     /** The vertex format whose attributes the vertex array is set up for (enabled arrays, constants for missing ones). */
-    private static GlVertexAttribute[] appliedAttributes;
+    private static Attribute[] appliedAttributes;
+
+    /**
+     * One terrain vertex attribute as the vertex array binds it: its component count and GL type, whether it is
+     * normalized or read as integers, the stride and its offset (from {@link TerrainGl}, per Minecraft line).
+     */
+    record Attribute(int count, int glType, boolean normalized, boolean integer, int stride, int offset) {
+    }
 
     private ViewRenderer() {
     }
@@ -126,15 +124,9 @@ final class ViewRenderer {
             formatProblem = type == null ? "Sodium's chunk renderer has no vertex format" : "terrain isn't in Iris's shader vertex format";
             return formatProblem;
         }
-        GlVertexFormat format = type.getVertexFormat();
-        GlVertexAttribute[] attributes = new GlVertexAttribute[ATTRIBUTE_KEYS.length];
+        Attribute[] attributes = TerrainGl.attributes(type);
         List<String> missing = new java.util.ArrayList<>();
-        for (int i = 0; i < ATTRIBUTE_KEYS.length; i++) {
-            try {
-                attributes[i] = format.getAttribute(ATTRIBUTE_KEYS[i]);
-            } catch (RuntimeException e) {
-                attributes[i] = null;
-            }
+        for (int i = 0; i < ATTRIBUTE_NAMES.length; i++) {
             if (attributes[i] == null) {
                 if (i < REQUIRED_ATTRIBUTES) {
                     formatProblem = "terrain vertex format lacks " + ATTRIBUTE_NAMES[i];
@@ -145,7 +137,7 @@ final class ViewRenderer {
         }
         vertexAttributes = attributes;
         appliedAttributes = null;
-        ShadersCompanion.LOGGER.info("Shaders Companion: terrain vertex format accepted (stride {} bytes{})", format.getStride(),
+        ShadersCompanion.LOGGER.info("Shaders Companion: terrain vertex format accepted (stride {} bytes{})", TerrainGl.stride(type),
                 missing.isEmpty() ? "" : "; the shader pack uses no " + String.join(", ", missing) + ": drawn without");
         return null;
     }
@@ -559,12 +551,12 @@ final class ViewRenderer {
                     continue;
                 }
 
-                int vertexBuffer = resources.getGeometryBuffer().handle();
+                int vertexBuffer = TerrainGl.geometryBuffer(resources);
                 if (vertexBuffer != boundBuffer) {
                     bindVertexBuffer(vertexBuffer);
                     boundBuffer = vertexBuffer;
                 }
-                int elementBuffer = regionIndices ? resources.getIndexBuffer().handle() : indexBuffer;
+                int elementBuffer = regionIndices ? TerrainGl.indexBuffer(resources) : indexBuffer;
                 if (elementBuffer != boundElements) {
                     GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, elementBuffer);
                     boundElements = elementBuffer;
@@ -622,14 +614,14 @@ final class ViewRenderer {
     private static void bindVertexBuffer(int handle) {
         Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, handle);
         for (int i = 0; i < ATTRIBUTE_LOCATIONS.length; i++) {
-            GlVertexAttribute attribute = vertexAttributes[i];
+            Attribute attribute = vertexAttributes[i];
             if (attribute == null) {
                 continue;
             }
-            if (attribute.isIntType()) {
-                GL30C.glVertexAttribIPointer(ATTRIBUTE_LOCATIONS[i], attribute.getCount(), attribute.getFormat(), attribute.getStride(), attribute.getPointer());
+            if (attribute.integer()) {
+                GL30C.glVertexAttribIPointer(ATTRIBUTE_LOCATIONS[i], attribute.count(), attribute.glType(), attribute.stride(), attribute.offset());
             } else {
-                GL20C.glVertexAttribPointer(ATTRIBUTE_LOCATIONS[i], attribute.getCount(), attribute.getFormat(), attribute.isNormalized(), attribute.getStride(), attribute.getPointer());
+                GL20C.glVertexAttribPointer(ATTRIBUTE_LOCATIONS[i], attribute.count(), attribute.glType(), attribute.normalized(), attribute.stride(), attribute.offset());
             }
         }
     }

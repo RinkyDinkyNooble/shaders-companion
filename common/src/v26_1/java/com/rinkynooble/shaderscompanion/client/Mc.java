@@ -3,14 +3,18 @@ package com.rinkynooble.shaderscompanion.client;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The parts of Minecraft 26.1 that 26.2 renamed or moved (the main render target and camera went to the game renderer,
- * the chat and boss overlay to the HUD, the section updates to the level extractor): the shared code asks here.
+ * the chat and boss overlay to the HUD, the section updates to the level extractor, and the primitive mode became a
+ * topology): the shared code asks here.
  */
 public final class Mc {
     private Mc() {
@@ -42,6 +46,11 @@ public final class Mc {
     /** Has the chunk renderer build every section again. */
     public static void allChanged() {
         Minecraft.getInstance().levelRenderer.allChanged();
+    }
+
+    /** Whether a render type draws entity-layout quads, the only geometry the views' entity capture keeps. */
+    static boolean entityQuads(RenderType type) {
+        return type.format() == DefaultVertexFormat.ENTITY && type.mode() == VertexFormat.Mode.QUADS;
     }
 
     /** The graphics backend the game runs on ("OpenGL"; 26.1 has no other), or null before the device exists. */

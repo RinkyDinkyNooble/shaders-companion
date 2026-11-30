@@ -1,8 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -11,7 +9,6 @@ import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -55,11 +52,6 @@ final class EntityDraw {
     /** The box an entity's renderer culls it by (1.21.1 asked the entity; 1.21.2 moved it to the renderer). */
     static AABB cullingBox(EntityRenderDispatcher dispatcher, Entity entity) {
         return ((com.rinkynooble.shaderscompanion.mixin.EntityRendererInvoker) dispatcher.getRenderer(entity)).shaderscompanion$boundingBoxForCulling(entity);
-    }
-
-    /** Whether a render type draws entity-layout quads, the only geometry the capture keeps. */
-    static boolean entityQuads(RenderType type) {
-        return type.format() == DefaultVertexFormat.ENTITY && type.mode() == VertexFormat.Mode.QUADS;
     }
 
     /** The camera the submitted features face (name tags, flames, billboards): the view's own, as the frame sees it. */

@@ -48,16 +48,18 @@ configure(loaderProjects) {
     // The shared code, this line's shims and this loader's code (and the same three for the dev checks), all compiled
     // into this one jar against this line's Minecraft
     var loader = project.name
+    // A line's shim folders (versions/<line>/gradle.properties): its own, and for 26.2 and 26.3 the one they share
+    var shims = mc_shims.toString().split(',').collect { it.trim() }
     sourceSets {
         main {
-            java.srcDirs = [rootProject.file('common/src/main/java'), rootProject.file("common/src/${mc_shims}/java"),
-                            rootProject.file("${loader}/src/main/java"), rootProject.file("${loader}/src/${mc_shims}/java")]
+            java.srcDirs = [rootProject.file('common/src/main/java')] + shims.collect { rootProject.file("common/src/${it}/java") } +
+                    [rootProject.file("${loader}/src/main/java")] + shims.collect { rootProject.file("${loader}/src/${it}/java") }
             resources.srcDirs = [rootProject.file('common/src/main/resources'), rootProject.file("${loader}/src/main/resources")]
         }
         // Dev-only checks (scenes, probes; see the README): loaded in the dev runs, never packed into the jar
         verify {
-            java.srcDirs = [rootProject.file('common/src/verify/java'), rootProject.file("common/src/verify_${mc_shims}/java"),
-                            rootProject.file("${loader}/src/verify/java"), rootProject.file("${loader}/src/verify_${mc_shims}/java")]
+            java.srcDirs = [rootProject.file('common/src/verify/java')] + shims.collect { rootProject.file("common/src/verify_${it}/java") } +
+                    [rootProject.file("${loader}/src/verify/java")] + shims.collect { rootProject.file("${loader}/src/verify_${it}/java") }
             resources.srcDirs = [rootProject.file('common/src/verify/resources'), rootProject.file("${loader}/src/verify/resources")]
             compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
             runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath

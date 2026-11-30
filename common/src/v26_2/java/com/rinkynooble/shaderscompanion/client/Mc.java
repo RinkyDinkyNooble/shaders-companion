@@ -1,0 +1,61 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.mojang.blaze3d.PrimitiveTopology;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The parts of Minecraft that 26.2 renamed or moved: the main render target and camera are the game renderer's, the
+ * chat and boss overlay the HUD's, the section updates the level extractor's, and the backend has a name of its own
+ * (OpenGL or Vulkan). The shared code asks here.
+ */
+public final class Mc {
+    private Mc() {
+    }
+
+    public static RenderTarget mainRenderTarget() {
+        return Minecraft.getInstance().gameRenderer.mainRenderTarget();
+    }
+
+    public static Camera camera() {
+        return Minecraft.getInstance().gameRenderer.mainCamera();
+    }
+
+    /** A line in the chat from the client itself. */
+    public static void chat(Component message) {
+        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(message);
+    }
+
+    /** Whether a boss makes the world foggy. */
+    public static boolean bossFog() {
+        return Minecraft.getInstance().gui.hud.getBossOverlay().shouldCreateWorldFog();
+    }
+
+    /** Has the chunk renderer build a section again. */
+    public static void setSectionDirty(int x, int y, int z) {
+        Minecraft.getInstance().levelExtractor.setSectionDirty(x, y, z);
+    }
+
+    /** Has the chunk renderer build every section again. */
+    public static void allChanged() {
+        Minecraft.getInstance().levelExtractor.allChanged();
+    }
+
+    /** Whether a render type draws entity-layout quads, the only geometry the views' entity capture keeps. */
+    static boolean entityQuads(RenderType type) {
+        return type.format() == DefaultVertexFormat.ENTITY && type.primitiveTopology() == PrimitiveTopology.QUADS;
+    }
+
+    /** The graphics backend the game runs on ("OpenGL" or "Vulkan"), or null before the device exists. */
+    static @Nullable String backendName() {
+        GpuDevice device = RenderSystem.tryGetDevice();
+        return device == null ? null : device.getDeviceInfo().backendName();
+    }
+}
