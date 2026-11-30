@@ -53,6 +53,11 @@ public final class Mc {
         return type.format() == DefaultVertexFormat.ENTITY && type.primitiveTopology() == PrimitiveTopology.QUADS;
     }
 
+    /** The box an entity's renderer culls it by (since 26.3 at the frame's partial tick). */
+    static net.minecraft.world.phys.AABB cullingBox(net.minecraft.client.renderer.entity.EntityRenderer<?, ?> renderer, net.minecraft.world.entity.Entity entity) {
+        return ((com.rinkynooble.shaderscompanion.mixin.EntityRendererInvoker) renderer).shaderscompanion$boundingBoxForCulling(entity);
+    }
+
     /** The graphics backend the game runs on ("OpenGL" or "Vulkan"), or null before the device exists. */
     static @Nullable String backendName() {
         GpuDevice device = RenderSystem.tryGetDevice();

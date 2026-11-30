@@ -533,7 +533,7 @@ public final class DevRun {
             if (mc.player != null && resizeAt > 0 && (lateTicks == resizeAt || lateTicks == 2 * resizeAt)) {
                 boolean small = lateTicks == resizeAt;
                 String[] size = System.getProperty("shaderscompanion.devSize", "854x480").split("x");
-                org.lwjgl.glfw.GLFW.glfwSetWindowSize(mc.getWindow().handle(), small ? 1024 : Integer.parseInt(size[0]), small ? 768 : Integer.parseInt(size[1]));
+                mc.getWindow().setWindowed(small ? 1024 : Integer.parseInt(size[0]), small ? 768 : Integer.parseInt(size[1]));
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: window resized at {} ticks ({})", lateTicks, small ? "1024 x 768" : "back");
             }
             // -PdevLateAloneToggle: the far terrain alone (far show alone) on and off in turn every 40 ticks

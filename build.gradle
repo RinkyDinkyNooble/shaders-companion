@@ -197,8 +197,9 @@ configure(loaderProjects.findAll { it.name == 'neoforge' }) {
                 gameDirectory = project.file('run')
                 systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
                 // Dev runs only: vanilla's dev-only draw validation (on in NeoForge dev runs, off for players) trips over
-                // Iris's draws
+                // Iris's draws (26.1 and 26.2 read the first flag, 26.3's renderpearl the second)
                 systemProperty 'neoforge.disableGlValidation', 'true'
+                systemProperty 'neoforge.disableBlaze3DValidation', 'true'
                 devProperties(project).each { k, v ->
                     systemProperty "shaderscompanion.${k}", v.toString().isEmpty() ? 'true' : v.toString()
                 }

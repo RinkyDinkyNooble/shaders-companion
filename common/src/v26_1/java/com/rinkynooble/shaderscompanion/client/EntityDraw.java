@@ -51,7 +51,7 @@ final class EntityDraw {
 
     /** The box an entity's renderer culls it by (1.21.1 asked the entity; 1.21.2 moved it to the renderer). */
     static AABB cullingBox(EntityRenderDispatcher dispatcher, Entity entity) {
-        return ((com.rinkynooble.shaderscompanion.mixin.EntityRendererInvoker) dispatcher.getRenderer(entity)).shaderscompanion$boundingBoxForCulling(entity);
+        return Mc.cullingBox(dispatcher.getRenderer(entity), entity);
     }
 
     /** The camera the submitted features face (name tags, flames, billboards): the view's own, as the frame sees it. */
