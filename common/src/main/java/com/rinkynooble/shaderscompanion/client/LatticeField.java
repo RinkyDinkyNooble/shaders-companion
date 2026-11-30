@@ -81,6 +81,8 @@ final class LatticeField {
         if (!checked) {
             checked = true;
             if (!Gl.hasGl43() || !Gl.hasClearTexImage()) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion: the lattice's openness field is off: it needs OpenGL 4.4 or its extensions (the context reports {})",
+                        Gl.versionString());
                 problem = "needs OpenGL 4.4";
                 return available = false;
             }

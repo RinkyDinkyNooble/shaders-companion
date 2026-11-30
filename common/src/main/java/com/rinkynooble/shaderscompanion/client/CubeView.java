@@ -458,9 +458,9 @@ public final class CubeView {
      * Sodium builds only the sections its main view or Iris's shadow pass has seen, so terrain behind the player may
      * have no mesh. Queues the unbuilt sections within the cube's range for building, the way Sodium's own visibility
      * pass does (the same queues by the same rule, within their size limits); this frame's chunk update then submits
-     * them. The 1.20.1 build queued them in its frame hook, before Embeddium's visibility pass, which cleared them
-     * whenever the view had changed (Embeddium logged a mixin into it as tainting it); Sodium takes them just before it
-     * submits.
+     * them. The 1.20.1 build queues them in its frame hook, which works there because Embeddium 0.3.31 submits its
+     * build lists before its visibility pass replaces them; Sodium 0.8 replaces them first whenever the view changed,
+     * so here they are queued at the start of Sodium's chunk update, after that frame's visibility pass.
      */
     /** This frame's build request (CubeView drew), taken by {@link #beforeChunkUpdate}: the camera and the cube's range. */
     private static Vec3 buildCamera;
