@@ -302,9 +302,15 @@ configure(loaderProjects.findAll { it.name == 'fabric' }) {
     // The dev client (gradlew :mc26_1:fabric:runProdClient -PdevDump=600 ...): Fabric Loader as players run it, with
     // this mod's jar, the dev checks' jar, Iris, Sodium and Fabric API in run/mods.
     tasks.register('runProdClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
-        mods.from(configurations.prodMods)
-        mods.from(tasks.named('jar'))
-        mods.from(tasks.named('verifyJar'))
+        // -PdevWithoutMod: Iris, Sodium and Fabric API alone (to tell the game's own problems from the mod's; nothing
+        // quits that client by itself). Loom adds the project's jar on its own, so the list is replaced.
+        if (project.hasProperty('devWithoutMod')) {
+            mods.setFrom(configurations.prodMods)
+        } else {
+            mods.from(configurations.prodMods)
+            mods.from(tasks.named('jar'))
+            mods.from(tasks.named('verifyJar'))
+        }
         runDir = file('run')
         jvmArgs.add('-Xmx4G')
         devProperties(project).each { k, v ->
