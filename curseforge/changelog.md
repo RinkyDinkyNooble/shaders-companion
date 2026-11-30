@@ -2,6 +2,8 @@
 
 ## 3.0.4 (unreleased)
 
+- New: versions for Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3, on NeoForge and on Fabric (the Fabric files also run on Quilt), with Iris and Sodium. Every feature is there, the far terrain and its multiplayer sharing included.
+- Comes with ABZA Shader 3.0.3: enchantment glint shows on Minecraft 26.3, which draws it in a new way. Nothing changes on other versions.
 - Fixed: with Forge's early loading window turned off (`earlyWindowControl = false` in `config/fml.toml`), the far terrain and the mod's ambient occlusion for ABZA Shader stayed off, even on graphics cards that support them. They now work there too, and `/shaderscompanion status` says why when the far terrain can't draw.
 - Fixed: guns from TaCZ 1.2 were missing from reflections. A gun held by you, another player or a mob, a dropped gun and a gun in an item frame now show in reflections in water and glass, as TaCZ 1.1's guns always did.
 
