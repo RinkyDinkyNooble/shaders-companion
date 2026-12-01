@@ -1,8 +1,8 @@
 # Shaders Companion
 
-A Forge mod for Minecraft 1.20.1 that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
+A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-Version 3.0.3. It keeps its own copy of the world for far terrain past the render distance (out to 1,024 blocks by default), which a shader pack draws and shades as its own terrain, and which a server with the mod can share with its players. It draws terrain, water, glass, mobs, players, block entities and that far terrain into a cube around the camera, and mirror views: the world mirrored in the largest water surfaces and glass walls on screen (up to four at once), at screen resolution, with your own player in them. It keeps a copy of the blocks around the camera (the lattice) for steady ambient occlusion and reflections of what no view shows, gives blocks, items and entities without PBR maps a material class, and hands over Minecraft's rain heightmap, so a pack can keep the ground under glass roofs dry. ABZA Shader (bundled, 3.0.2) reads all of them.
+Version 3.0.4. It keeps its own copy of the world for far terrain past the render distance (out to 1,024 blocks by default), which a shader pack draws and shades as its own terrain, and which a server with the mod can share with its players. It draws terrain, water, glass, mobs, players, block entities and that far terrain into a cube around the camera, and mirror views: the world mirrored in the largest water surfaces and glass walls on screen (up to four at once), at screen resolution, with your own player in them. It keeps a copy of the blocks around the camera (the lattice) for steady ambient occlusion and reflections of what no view shows, gives blocks, items and entities without PBR maps a material class, and hands over Minecraft's rain heightmap, so a pack can keep the ground under glass roofs dry. ABZA Shader (bundled, 3.0.3) reads all of them.
 
 **The mirror view is experimental.** In ABZA Shader it is on in the Ultra and Max presets; "Shaders Companion mirror view" (Shaders Companion screen), or `mirror = false` in the config, turns it off and leaves the cube's reflections working.
 
@@ -12,9 +12,24 @@ Version 3.0.3. It keeps its own copy of the world for far terrain past the rende
 |---|---|
 | ![A black glass wall without the mod](curseforge/images/mirror-without.jpg) | ![The same wall with the mod](curseforge/images/mirror-with.jpg) |
 
+## Versions
+
+One jar per Minecraft version and loader, all with the same features, settings and texture protocol:
+
+| Jar | Minecraft | Loader | Shader loader |
+|---|---|---|---|
+| `shaderscompanion-3.0.4+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
+| `shaderscompanion-3.0.4+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
+| `shaderscompanion-3.0.4+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
+| `shaderscompanion-3.0.4+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 or later |
+| `shaderscompanion-3.0.4+mc26.2-neoforge.jar`, `-fabric.jar` | 26.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 or later |
+| `shaderscompanion-3.0.4+mc26.3-neoforge.jar`, `-fabric.jar` | 26.3 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.7 or later, Sodium 0.9.2 or later |
+
+There is no Forge version past 1.20.1: no shader loader exists for Forge on 1.21.11 or 26.x. The 1.20.1 code is on `main`; the other versions' code is on the branches `port/1.21.1`, `port/1.21.11` and `port/26`, each with its own README.
+
 ## Install
 
-Put the jar in `mods` next to Oculus and Embeddium, start the game and choose "ABZA Shader.zip" under Options, Video Settings, Shader Packs. On a server the jar is optional: with it there, players who have the mod get the server's saved chunks for their far terrain (see Servers); a server without it works as before, and players without the mod can still join a server that has it. Downloads are on CurseForge; the public description and changelog are in [curseforge/](curseforge/).
+Put the jar for your version and loader in `mods`: on 1.20.1 next to Oculus and Embeddium, on the other versions next to Iris and Sodium (and Fabric API on Fabric). Start the game and choose "ABZA Shader.zip" under Options, Video Settings, Shader Packs. On a server the jar is optional: with it there, players who have the mod get the server's saved chunks for their far terrain (see Servers); a server without it works as before, and players without the mod can still join a server that has it. Downloads are on CurseForge; the public description and changelog are in [curseforge/](curseforge/).
 
 ## How it works
 
@@ -62,7 +77,9 @@ ABZA Shader is GPL-3.0 (a fork of Sundial Lite by GeForceLegend). It ships uncha
 
 ## Requirements
 
-Minecraft 1.20.1, Forge 47, Oculus 1.8.0, Embeddium 0.3.31 (exactly, from 2.0.0); Distant Horizons optional (2.x reads its internals and needs 3.3.2 exactly; 3.0.0 only asks its public API whether it draws far terrain, tested with 3.3.2). A server needs Forge 47 only. Built and tested against exactly those versions (the ABZA modpack's); it reads Embeddium's and Oculus's internals, so other versions may need changes. It does nothing while no shader pack is active, or while the active pack doesn't read the cube.
+On 1.20.1: Minecraft 1.20.1, Forge 47, Oculus 1.8.0, Embeddium 0.3.31 (exactly, from 2.0.0); Distant Horizons optional (2.x reads its internals and needs 3.3.2 exactly; 3.0.0 only asks its public API whether it draws far terrain, tested with 3.3.2). A server needs Forge 47 only. Built and tested against exactly those versions (the ABZA modpack's); it reads Embeddium's and Oculus's internals, so other versions may need changes. It does nothing while no shader pack is active, or while the active pack doesn't read the cube.
+
+The other versions need what the table under Versions lists (Java 21 on 1.21.x, Java 25 on 26.x); each port's README has the exact versions it was built and tested with. Distant Horizons is optional there too; on 26.x it is untested.
 
 ## In game
 
@@ -81,6 +98,8 @@ Minecraft 1.20.1, Forge 47, Oculus 1.8.0, Embeddium 0.3.31 (exactly, from 2.0.0)
 2. Build ABZA Shader in its repo next to this one (`python tools/build.py <version>`): the build copies `../abza-shader/dist/ABZA Shader v<bundled_pack_version>.zip` into the jar and stops if it is missing (`bundled_pack_version` and `bundled_pack_dir` in `gradle.properties`).
 3. `gradlew build` with Java 17. The jar is `build/libs/shaderscompanion-<version>.jar`.
 
+The other versions build from their branches (`port/1.21.1`, `port/1.21.11`, `port/26`) with Java 21 or 25; their READMEs say how.
+
 ### Dev check
 
 `gradlew runClient -PdevDump=600` starts a dev client with Oculus and Embeddium, makes a fresh world, lifts the player 60 blocks (`-PdevLift=0` keeps them on the ground), waits until the cube has been drawn 600 times, saves it and a screenshot to `run/screenshots/` and quits. Scenes (`-PdevScene=`): `pool`, a water pool under a glowstone ceiling above the camera's view (`-PdevPitch` sets how far it looks down), saved with the mod drawing and turned off; `mobs`, still mobs, a chest and a sign around the camera on a platform; `mirror`, a black glass wall in front with the mobs behind the camera, saved with the mod on and off (the mirror view shows your player in the glass). `corner` and `grass` check the mirror's choice of plane and plants in reflections, `ocean` and `match` far water and the reflections' lighting, `shadows` the shadows of what is behind the camera in the glass, and `move` the glass while walking (see `src/verify`). `-PdevSize=1920x1009` sets the window's size. `-PdevToggle=<option>` (ocean scene) times a shader pack option off and on in alternating rounds. `-PdevDh` loads Distant Horizons too. `-PdevQuit` (without `-PdevDump`) logs the status at the title screen and quits, a quick check of the bundled pack's install. It needs a shader pack in `run/shaderpacks/` named in `run/config/oculus.properties`. The code lives in `src/verify/` and never ships.
@@ -91,4 +110,4 @@ Particles in reflections; textured far terrain; a mirror in a mirror.
 
 ## License
 
-0BSD (see [LICENSE](LICENSE)). Oculus, Embeddium and Distant Horizons aren't included; this mod only calls them.
+0BSD (see [LICENSE](LICENSE)). Oculus, Embeddium, Iris, Sodium and Distant Horizons aren't included; this mod only calls them.

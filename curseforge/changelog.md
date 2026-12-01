@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.4 (unreleased)
+## 3.0.4 (2026-12-01)
 
 - New: versions for Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3, on NeoForge and on Fabric (the Fabric files also run on Quilt), with Iris and Sodium. Every feature is there, the far terrain and its multiplayer sharing included.
 - Comes with ABZA Shader 3.0.3: enchantment glint shows on Minecraft 26.3, which draws it in a new way. Nothing changes on other versions.

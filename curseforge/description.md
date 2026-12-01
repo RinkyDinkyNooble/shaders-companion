@@ -2,7 +2,7 @@
 
 Shader packs can only reflect what is on your screen and draw what is within your render distance. **Shaders Companion** gives them the rest of the world: <span style="color:#2dc26b"><strong>far terrain</strong></span> out to 1,024 blocks, shaded by the shader pack like the land around you, and water and glass that become <span style="color:#2dc26b"><strong>real mirrors</strong></span> showing **yourself**, the mobs and buildings behind you and the land far away. Every other shiny surface reflects the room around it, lamps' glow included. It also gives shader packs **ambient occlusion that stays put**, a **material for every block** and lighting fixes no shader pack can make on its own.
 
-It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork), which uses all of it out of the box: install the mod and pick "ABZA Shader.zip" in the shader pack list. Made for the [ABZA modpack](https://www.curseforge.com/minecraft/modpacks/apocalypse-begins-zombie-apocalypse). <span style="color:#e03e2d"><strong>Oculus and Embeddium are required.</strong></span>
+It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork), which uses all of it out of the box: install the mod and pick "ABZA Shader.zip" in the shader pack list. Made for the [ABZA modpack](https://www.curseforge.com/minecraft/modpacks/apocalypse-begins-zombie-apocalypse). <span style="color:#e03e2d"><strong>Oculus and Embeddium are required on 1.20.1, Iris and Sodium on 1.21.1 to 26.3.</strong></span>
 
 ![A wall of dark glass reflecting the player and the city behind them](https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-distant-horizons.jpg)
 
@@ -13,10 +13,10 @@ It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocaly
 <table>
 <tr><th align="left">What</th><th align="left">Version</th></tr>
 <tr><td><strong>Side</strong></td><td><span style="color:#3598db"><strong>Client</strong></span>; on a server <span style="color:#3598db"><strong>optional</strong></span>, for sharing far terrain</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a></strong></td><td>1.8.0</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a></strong></td><td>0.3.31, exactly this version</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#3598db"><strong>Optional</strong></span>, tested with 3.3.2</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>3.0.1, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
+<tr><td><strong>Minecraft 1.20.1</strong></td><td>Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
+<tr><td><strong>Minecraft 1.21.1, 1.21.11, 26.1, 26.2, 26.3</strong></td><td>NeoForge, or Fabric with Fabric API (Quilt too), and <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a> and <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a></td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#3598db"><strong>Optional</strong></span>, tested with 3.3.2 on 1.20.1</td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>3.0.3, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
 </table>
 
 ***
@@ -165,6 +165,7 @@ Any shader pack can use the mod's views, its far terrain, its copy of the blocks
 *   **Particles** aren't reflected, and a mirror doesn't show another mirror's reflection.
 *   **Four mirrors at most:** other reflecting surfaces on screen get the less sharp reflection.
 *   **Other versions** of Oculus, Embeddium and Distant Horizons than the ones above may not work.
+*   **Minecraft 26.2 and later:** only with the OpenGL backend; with Vulkan the mod stays off. Distant Horizons is untested on 26.x.
 
 ***
 
@@ -174,4 +175,4 @@ Any shader pack can use the mod's views, its far terrain, its copy of the blocks
 
 ## Credit
 
-Shaders Companion comes with **ABZA Shader** as a separate file under its own licence (GPL-3.0). ABZA Shader is a fork of [Sundial Lite](https://www.curseforge.com/minecraft/shaders/sundial-lite) by GeForceLegend; its source is on [GitHub](https://github.com/RinkyDinkyNooble/abza-shader-pack). [Oculus](https://www.curseforge.com/minecraft/mc-mods/oculus) is made by NanoLive, dima_dencep and the Iris team, and [Embeddium](https://www.curseforge.com/minecraft/mc-mods/embeddium) by embeddedt. Neither is affiliated with this mod. The mod's own code is 0BSD and on [GitHub](https://github.com/RinkyDinkyNooble/shaders-companion).
+Shaders Companion comes with **ABZA Shader** as a separate file under its own licence (GPL-3.0). ABZA Shader is a fork of [Sundial Lite](https://www.curseforge.com/minecraft/shaders/sundial-lite) by GeForceLegend; its source is on [GitHub](https://github.com/RinkyDinkyNooble/abza-shader-pack). [Oculus](https://www.curseforge.com/minecraft/mc-mods/oculus) is made by NanoLive, dima_dencep and the Iris team, [Embeddium](https://www.curseforge.com/minecraft/mc-mods/embeddium) by embeddedt, [Iris](https://www.curseforge.com/minecraft/mc-mods/irisshaders) by the Iris team and [Sodium](https://www.curseforge.com/minecraft/mc-mods/sodium) by CaffeineMC. None of them is affiliated with this mod. The mod's own code is 0BSD and on [GitHub](https://github.com/RinkyDinkyNooble/shaders-companion).
