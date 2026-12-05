@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0 (2026-12-05)
+
+For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now.
+
+- New: liquids. The mod tells the shader pack about every liquid: which liquid each modded liquid block is, and its colour, thickness, fog, glow and heat, worked out from the liquid itself. Any of them can be changed in `config/shaderscompanion/fluids.txt`, where the mod lists every liquid it finds. In ABZA Shader, modded liquids get their own colour, waves and gloss, and fog in their colour while you are inside them (on from the High preset up). Swimming and the liquids themselves play as before.
+- New: modded liquids in the far terrain in their own colour, the see-through ones like water (Mekanism's liquids showed white there). With ABZA Shader's "Molten lava" on, far lava looks molten too.
+- New: drops on the screen. After you leave a liquid, drops of it cling to the screen, and the mod moves each one by its size: they slide down, smear and leave drying trails as you turn and move, stream outward when you go forward fast, and fly off when you shake the view. In ABZA Shader: "Drops on the screen" (Lava and liquids screen), on in the Max preset.
+- Comes with ABZA Shader 3.1.0: the new "Lava and liquids" screen, with "Molten lava" (lava as dark crust plates on glowing cracks, off by default), modded liquids and drops on the screen.
+
 ## 3.0.4 (2026-12-01)
 
 - New: versions for Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3, on NeoForge and on Fabric (the Fabric files also run on Quilt), with Iris and Sodium. Every feature is there, the far terrain and its multiplayer sharing included.

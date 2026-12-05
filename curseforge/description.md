@@ -16,7 +16,7 @@ It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocaly
 <tr><td><strong>Minecraft 1.20.1</strong></td><td>Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
 <tr><td><strong>Minecraft 1.21.1, 1.21.11, 26.1, 26.2, 26.3</strong></td><td>NeoForge, or Fabric with Fabric API (Quilt too), and <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a> and <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a></td></tr>
 <tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#3598db"><strong>Optional</strong></span>, tested with 3.3.2 on 1.20.1</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>3.0.3, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>3.1.0 on 1.20.1 and 3.0.3 on the other versions, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
 </table>
 
 ***
@@ -87,6 +87,10 @@ With "Held items reflect the world" on, what you hold reflects the world around 
 ### Light Stays Where It Belongs
 
 Light no longer leaks through the closed sides of stairs and slabs into dark rooms. With "Closed doors keep light out" on (off by default), closed doors and trapdoors keep the light out too.
+
+### Liquids
+
+On Minecraft 1.20.1, modded liquids get their own look in ABZA Shader: their colour, waves and gloss, fog in their colour while you are inside them, and the same colour in the far terrain. Drops of the liquid you just left cling to your screen, then slide, smear and fly off as you turn, move and shake the view (on in the Max preset). Each liquid can be changed in `config/shaderscompanion/fluids.txt`.
 
 ### Dry Under Glass Roofs
 
@@ -165,6 +169,7 @@ Any shader pack can use the mod's views, its far terrain, its copy of the blocks
 *   **Particles** aren't reflected, and a mirror doesn't show another mirror's reflection.
 *   **Four mirrors at most:** other reflecting surfaces on screen get the less sharp reflection.
 *   **Other versions** of Oculus, Embeddium and Distant Horizons than the ones above may not work.
+*   **Liquids** are on Minecraft 1.20.1 only for now.
 *   **Minecraft 26.2 and later:** only with the OpenGL backend; with Vulkan the mod stays off. Distant Horizons is untested on 26.x.
 
 ***
