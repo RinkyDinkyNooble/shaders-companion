@@ -267,7 +267,8 @@ Liquids, for a pack's liquid looks, its fog inside liquids and drops on the scre
 - Row 0, the header and the camera, written every frame:
   - texel 0: `(4242, protocol 1, slots in use, frame counter mod 4096)`;
   - texel 1: the liquid the camera is in: `(slot (0: none), depth under its surface in blocks (at most 16 blocks up are looked at), seconds in it, 0)`;
-  - texel 2: the liquid it last left: `(slot (0: none yet), seconds since leaving it, seconds it was in it, 0)`.
+  - texel 2: the liquid it last left: `(slot (0: none yet), seconds since leaving it, seconds it was in it, 0)`;
+  - texel 3: how far drops on the screen have been thrown since leaving it: `(x to the right, y up, 0, 0)` in view-plane units (the tangent of an angle at the view's centre: times `gbufferProjection[1][1] / 2` for screen heights). The view turning faster than 2 radians a second throws them against the turn by 0.8 times the part of the turn above that speed; the camera moving across the view faster than 4 blocks a second pushes them against the movement by 0.05 for each block above that speed. 0 while in a liquid.
 - Rows 1 to 4, texel `slot`, written when the pipeline is built (colours linear):
   - row 1: `(tint r, g, b, opacity)`: the liquid's colour (its still texture's mean colour times its tint) and how opaque it is (1 for liquids drawn in the solid layer; at most 0.94 for translucent ones);
   - row 2: `(fog r, g, b, sight)`: the colour seen from inside it (the fog colour it gives the game where it sets one) and how far one sees in it, in blocks (the fog distance it gives the game where it sets one);

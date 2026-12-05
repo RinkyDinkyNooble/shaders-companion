@@ -57,6 +57,10 @@ minecraft {
             if (project.hasProperty('devFluid')) {
                 property 'shaderscompanion.devFluid', project.property('devFluid')
             }
+            // -PdevFlow: the fluids scene's lava pool is one block deep and fed by one source, so its lava flows and slopes
+            if (project.hasProperty('devFlow')) {
+                property 'shaderscompanion.devFlow', 'true'
+            }
             if (project.hasProperty('devScene')) {
                 property 'shaderscompanion.devScene', project.property('devScene')
             }

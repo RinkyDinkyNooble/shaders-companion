@@ -98,6 +98,21 @@ public final class Fluids {
     private static int lastSlot;
     private static long leftNanos;
     private static float lastSeconds;
+    /** Drops on the screen thrown since leaving the last liquid: view-plane units (tangent of the angle), x right, y up. */
+    private static float throwX;
+    private static float throwY;
+    private static float lastYaw = Float.NaN;
+    private static float lastPitch;
+    private static net.minecraft.world.phys.Vec3 lastPosition;
+    private static long lastFrameNanos;
+    /** Turning slower than this (radians a second) leaves the drops where they cling; faster turns throw them. */
+    private static final double STICK_TURN = 2.0;
+    /** How far drops are thrown, times the part of the turn above {@link #STICK_TURN}. */
+    private static final double THROW_TURN = 0.8;
+    /** Moving across the view slower than this (blocks a second) leaves the drops; faster movement pushes them. */
+    private static final double STICK_MOVE = 4.0;
+    /** How far drops are pushed (view-plane units) for each block moved above {@link #STICK_MOVE}. */
+    private static final double THROW_MOVE = 0.05;
     static String status = "no shader pack has asked for it";
 
     private Fluids() {
@@ -524,25 +539,74 @@ public final class Fluids {
             }
             cameraSlot = slot;
             enteredNanos = now;
+            throwX = 0.0F;
+            throwY = 0.0F;
         }
+        throwDrops(camera, now);
         if (cameraRow == null) {
-            cameraRow = MemoryUtil.memAllocFloat(12);
+            cameraRow = MemoryUtil.memAllocFloat(16);
         }
         frame = (frame + 1) % 4096;
         cameraRow.clear();
         cameraRow.put(CubeTextures.MAGIC).put(PROTOCOL).put(entries.size()).put(frame);
         cameraRow.put(cameraSlot).put(depth).put(cameraSlot == 0 ? 0.0F : (now - enteredNanos) / 1.0e9F).put(0.0F);
         cameraRow.put(lastSlot).put(lastSlot == 0 ? 0.0F : (now - leftNanos) / 1.0e9F).put(lastSeconds).put(0.0F);
+        cameraRow.put(throwX).put(throwY).put(0.0F).put(0.0F);
         cameraRow.flip();
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-            org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 3, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
+            org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
                     org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
         }
+    }
+
+    /**
+     * Drops cling to the lens until the view turns, or the camera moves across it, faster than they can hold on: then the
+     * part of the turn (or movement) above that speed throws them the other way, as the world moves across the screen.
+     * Frames after a pause or a teleport (a quarter second apart, the camera 2 blocks away, or a turn or move too fast to
+     * be the player's) are skipped.
+     */
+    private static void throwDrops(Camera camera, long now) {
+        float yaw = camera.getYRot();
+        float pitch = camera.getXRot();
+        net.minecraft.world.phys.Vec3 position = camera.getPosition();
+        double seconds = (now - lastFrameNanos) / 1.0e9;
+        // A camera that jumped (a teleport, a respawn) turned with it: not a turn of the player's
+        boolean jumped = lastPosition == null || position.distanceToSqr(lastPosition) > 4.0;
+        if (!Float.isNaN(lastYaw) && !jumped && seconds > 0.0 && seconds < 0.25 && cameraSlot == 0 && lastSlot != 0) {
+            // The view's turn this frame in radians, x to the right and y up
+            double turnX = Math.toRadians(net.minecraft.util.Mth.wrapDegrees(yaw - lastYaw));
+            double turnY = Math.toRadians(lastPitch - pitch);
+            double speed = Math.hypot(turnX, turnY) / seconds;
+            if (speed > STICK_TURN && speed < 40.0) {
+                double share = (speed - STICK_TURN) / speed * THROW_TURN;
+                throwX -= (float) (turnX * share);
+                throwY -= (float) (turnY * share);
+            }
+            // The camera's movement across the view this frame, in blocks
+            net.minecraft.world.phys.Vec3 moved = position.subtract(lastPosition);
+            Vector3f left = camera.getLeftVector();
+            Vector3f up = camera.getUpVector();
+            double right = -(moved.x * left.x() + moved.y * left.y() + moved.z * left.z());
+            double upward = moved.x * up.x() + moved.y * up.y() + moved.z * up.z();
+            double across = Math.hypot(right, upward) / seconds;
+            if (across > STICK_MOVE && across < 80.0) {
+                double share = (across - STICK_MOVE) / across * THROW_MOVE;
+                throwX -= (float) (right * share);
+                throwY -= (float) (upward * share);
+            }
+        }
+        lastYaw = yaw;
+        lastPitch = pitch;
+        lastPosition = position;
+        lastFrameNanos = now;
     }
 
     /** For the debug overlay: the table's state and the liquid the camera is in. */
     static String statusLine() {
         String camera = cameraSlot == 0 ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
+        if (cameraSlot == 0 && lastSlot != 0 && (throwX != 0.0F || throwY != 0.0F)) {
+            camera += String.format(Locale.ROOT, "; drops thrown %.2f, %.2f", throwX, throwY);
+        }
         return status + camera;
     }
 

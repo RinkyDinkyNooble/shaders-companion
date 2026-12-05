@@ -1610,6 +1610,13 @@ public final class DevRun {
                         "fill ~-8 ~-4 ~15 ~-6 ~2 ~16 minecraft:stone", "setblock ~-7 ~2 ~15 minecraft:lava", "setblock ~-7 ~3 ~15 minecraft:stone"}) {
                     mc.player.connection.sendCommand(command);
                 }
+                if (Boolean.getBoolean("shaderscompanion.devFlow")) {
+                    // The lava pool one block deep with one source in its middle: flowing lava slopes away from it
+                    for (String command : new String[]{"fill ~-10 ~-7 ~4 ~-4 ~-6 ~14 minecraft:stone", "fill ~-10 ~-5 ~4 ~-5 ~-5 ~14 minecraft:air",
+                            "fill ~-4 ~-5 ~4 ~-4 ~-5 ~14 minecraft:stone", "setblock ~-7 ~-5 ~9 minecraft:lava"}) {
+                        mc.player.connection.sendCommand(command);
+                    }
+                }
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the fluids scene ({})", modded);
             } else if (boat) {
                 for (String command : new String[]{
@@ -1922,6 +1929,9 @@ public final class DevRun {
                 case 141, 291, 441, 541 -> overview;
                 case 230 -> modded;
                 case 380 -> lava;
+                // -PdevFlow: close above the flowing lava, looking down at it as from the pool's edge
+                case 515 -> Boolean.getBoolean("shaderscompanion.devFlow")
+                        ? String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f 0 50", o.x - 7.5, o.y - 1.0, o.z + 5.0) : null;
                 default -> null;
             };
             if (command != null) {
@@ -1933,10 +1943,15 @@ public final class DevRun {
                 // In the water's slot of the table for 3 seconds, then out (lens drops); likewise pus and lava
                 mc.player.connection.sendCommand("effect give @s minecraft:fire_resistance 120 0 true");
             }
+            if (s >= 167 && s < 172) {
+                // A quick turn to the right with water drops on the lens (400 degrees a second): they are thrown left
+                mc.player.setYRot(mc.player.getYRot() + 20.0F);
+            }
             String name = s == 0 ? "overview" : s == 40 ? "in-modded" : s == 80 ? "in-lava" : s == 140 ? "in-water"
-                    : s == 147 ? "drops-water-a" : s == 165 ? "drops-water-b" : s == 200 ? "drops-water-c"
+                    : s == 147 ? "drops-water-a" : s == 165 ? "drops-water-b" : s == 174 ? "drops-water-thrown" : s == 200 ? "drops-water-c"
                     : s == 297 ? "drops-modded-a" : s == 315 ? "drops-modded-b" : s == 350 ? "drops-modded-c"
-                    : s == 447 ? "drops-lava-a" : s == 465 ? "drops-lava-b" : s == 500 ? "drops-lava-c" : s == 560 ? "overview-end" : null;
+                    : s == 447 ? "drops-lava-a" : s == 465 ? "drops-lava-b" : s == 500 ? "drops-lava-c"
+                    : s == 535 && Boolean.getBoolean("shaderscompanion.devFlow") ? "flow-close" : s == 560 ? "overview-end" : null;
             if (name != null) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-fluids-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, fluids {} {} at {}: {}", tag, name, mc.player.position(), String.join(" | ", DebugOverlay.statusLines()));
