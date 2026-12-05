@@ -326,6 +326,8 @@ public final class DevRun {
     private static net.minecraft.world.phys.Vec3 boatStand;
     /** The fluids scene's overview camera (feet), where its pools are laid out from. */
     private static net.minecraft.world.phys.Vec3 fluidsStand;
+    /** -PdevFarFluids: the render distance to put back after the far shot. */
+    private static int farFluidsRender;
     private static float boatYaw;
     private static float boatPitch;
     private static volatile String boatSummon;
@@ -1610,6 +1612,15 @@ public final class DevRun {
                         "fill ~-8 ~-4 ~15 ~-6 ~2 ~16 minecraft:stone", "setblock ~-7 ~2 ~15 minecraft:lava", "setblock ~-7 ~3 ~15 minecraft:stone"}) {
                     mc.player.connection.sendCommand(command);
                 }
+                if (Boolean.getBoolean("shaderscompanion.devFarFluids")) {
+                    // Far pools 60 to 76 blocks ahead, of the third pool's liquid and of lava, and a fall of the third
+                    // liquid down a pillar: shot near, then with render distance 2 so the far terrain draws them
+                    for (String command : new String[]{"fill ~-12 ~-9 ~58 ~14 ~-5 ~78 minecraft:stone", "fill ~-12 ~-4 ~58 ~14 ~8 ~78 minecraft:air",
+                            "fill ~-10 ~-6 ~62 ~-2 ~-5 ~74 " + modded, "fill ~0 ~-6 ~62 ~8 ~-5 ~74 minecraft:lava",
+                            "fill ~11 ~-4 ~67 ~12 ~5 ~69 minecraft:stone", "setblock ~11 ~6 ~68 " + modded}) {
+                        mc.player.connection.sendCommand(command);
+                    }
+                }
                 if (Boolean.getBoolean("shaderscompanion.devFlow")) {
                     // The lava pool one block deep with one source in its middle: flowing lava slopes away from it
                     for (String command : new String[]{"fill ~-10 ~-7 ~4 ~-4 ~-6 ~14 minecraft:stone", "fill ~-10 ~-5 ~4 ~-5 ~-5 ~14 minecraft:air",
@@ -1944,19 +1955,40 @@ public final class DevRun {
                 mc.player.connection.sendCommand("effect give @s minecraft:fire_resistance 120 0 true");
             }
             if (s >= 167 && s < 172) {
-                // A quick turn to the right with water drops on the lens (400 degrees a second): they are thrown left
+                // A quick turn to the right with water drops on the lens (400 degrees a second)
                 mc.player.setYRot(mc.player.getYRot() + 20.0F);
+            } else if (s >= 176 && s < 192) {
+                // Then a shake: 30 degrees left and right, five times a second
+                mc.player.setYRot(mc.player.getYRot() + ((s - 176) / 2 % 2 == 0 ? 15.0F : -15.0F));
+            } else if (s >= 316 && s < 336) {
+                // Out of the third liquid: a second of flying forward at 20 blocks a second
+                mc.player.setDeltaMovement(0.0, 0.0, 1.0);
             }
             String name = s == 0 ? "overview" : s == 40 ? "in-modded" : s == 80 ? "in-lava" : s == 140 ? "in-water"
-                    : s == 147 ? "drops-water-a" : s == 165 ? "drops-water-b" : s == 174 ? "drops-water-thrown" : s == 200 ? "drops-water-c"
-                    : s == 297 ? "drops-modded-a" : s == 315 ? "drops-modded-b" : s == 350 ? "drops-modded-c"
+                    : s == 147 ? "drops-water-a" : s == 165 ? "drops-water-b" : s == 174 ? "drops-water-thrown" : s == 186 ? "drops-water-shaking" : s == 194 ? "drops-water-shaken" : s == 200 ? "drops-water-c"
+                    : s == 297 ? "drops-modded-a" : s == 315 ? "drops-modded-b" : s == 334 ? "drops-modded-flying" : s == 350 ? "drops-modded-c"
                     : s == 447 ? "drops-lava-a" : s == 465 ? "drops-lava-b" : s == 500 ? "drops-lava-c"
                     : s == 535 && Boolean.getBoolean("shaderscompanion.devFlow") ? "flow-close" : s == 560 ? "overview-end" : null;
             if (name != null) {
                 Screenshot.grab(mc.gameDirectory, "shaderscompanion-fluids-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, fluids {} {} at {}: {}", tag, name, mc.player.position(), String.join(" | ", DebugOverlay.statusLines()));
             }
-            if (s == 561) {
+            if (Boolean.getBoolean("shaderscompanion.devFarFluids") && s >= 561 && s < 900) {
+                // The far pools from the overview's spot, looking along the scene: near first, then from the far terrain
+                if (s == 561) {
+                    mc.player.connection.sendCommand(String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f 0 12", o.x, o.y, o.z + 20.0));
+                    farFluidsRender = mc.options.renderDistance().get();
+                } else if (s == 600) {
+                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-fluids-" + tag + "-far-ref.png", mc.getMainRenderTarget(), message -> { });
+                    mc.options.renderDistance().set(2);
+                } else if (s == 880) {
+                    Screenshot.grab(mc.gameDirectory, "shaderscompanion-fluids-" + tag + "-far.png", mc.getMainRenderTarget(), message -> { });
+                    ShadersCompanion.LOGGER.info("Shaders Companion dev run, fluids {} far: {}", tag, String.join(" | ", DebugOverlay.statusLines()));
+                    mc.options.renderDistance().set(farFluidsRender);
+                }
+                return;
+            }
+            if (s == 561 || s == 900) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
                 if (!TOGGLE.isEmpty()) {
                     timingRound = 0;

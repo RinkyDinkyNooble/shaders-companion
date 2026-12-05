@@ -163,8 +163,19 @@ public final class StateColors {
             propertyIds = properties;
             propertiesRead = true;
             int[] inf = info;
+            Minecraft mc = Minecraft.getInstance();
             for (int id = 0; id < resolvedStates; id++) {
-                inf[id] = inf[id] & 0xFFFF | propertyId(ids.state(id)) << 16;
+                BlockState state = ids.state(id);
+                if (state != null && state.getBlock() instanceof LiquidBlock && !state.getFluidState().isEmpty()) {
+                    // A new pipeline rebuilt the fluid table (Fluids.mergeInto): its colours may differ
+                    try {
+                        resolve(mc, id);
+                    } catch (RuntimeException e) {
+                        inf[id] = inf[id] & 0xFFFF | propertyId(state) << 16;
+                    }
+                } else {
+                    inf[id] = inf[id] & 0xFFFF | propertyId(state) << 16;
+                }
             }
             version++;
         }
@@ -306,7 +317,13 @@ public final class StateColors {
             all.add(quad);
         }
         int kinds = 0;
-        if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
+        float[] liquid = state.getBlock() instanceof LiquidBlock ? com.rinkynooble.shaderscompanion.client.Fluids.liquidColour(state.getFluidState().getFluidType()) : null;
+        if (liquid != null) {
+            // A modded liquid: its colour from the fluid table (its texture's is often grey, tinted only when drawn), its
+            // opacity as the face's coverage
+            int rgba = rgba(liquid[0] * 255.0, liquid[1] * 255.0, liquid[2] * 255.0, 1.0, liquid[3]);
+            Arrays.fill(colours, base, base + 6, rgba);
+        } else if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
             // Drawn some other way (a fluid, a block entity renderer): the particle sprite, tinted as its provider says
             TextureAtlasSprite sprite = model.getParticleIcon(ModelData.EMPTY);
             float[] s = region(sprite, 0, 0, sprite.contents().width(), sprite.contents().height());

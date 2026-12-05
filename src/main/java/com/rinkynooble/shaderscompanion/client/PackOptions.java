@@ -21,4 +21,21 @@ final class PackOptions {
         OptionValues values = pack.getShaderPackOptions().getOptionValues();
         return values.getOptionSet().getBooleanOptions().containsKey(name) && values.getBooleanValueOrDefault(name);
     }
+
+    /** A numeric option's value in the pack in use; the fallback without a pack, such an option, or a number in it. */
+    static float number(String name, float fallback) {
+        ShaderPack pack = Iris.getCurrentPack().orElse(null);
+        if (pack == null) {
+            return fallback;
+        }
+        OptionValues values = pack.getShaderPackOptions().getOptionValues();
+        if (!values.getOptionSet().getStringOptions().containsKey(name)) {
+            return fallback;
+        }
+        try {
+            return Float.parseFloat(values.getStringValueOrDefault(name));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
 }

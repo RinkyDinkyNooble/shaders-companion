@@ -428,6 +428,10 @@ final class FarNodes {
                     } else if (state.getFluidState().is(FluidTags.WATER) && !state.canOcclude()) {
                         // Water, and plants standing in it (kelp, seagrass): a face next to them is seen
                         f |= OPEN;
+                    } else if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock && !state.getFluidState().isEmpty()
+                            && clearLiquid(state)) {
+                        // A modded liquid one sees through (brine): drawn as glass is, in its own colour
+                        f |= SHEER;
                     } else if (state.getFluidState().isEmpty() && !state.canOcclude()) {
                         boolean collides;
                         try {
@@ -458,6 +462,20 @@ final class FarNodes {
             flagsKnown = size;
         }
         return id < flagsKnown ? flags[id] : 0;
+    }
+
+    /** A liquid block drawn in the translucent layer (not water, which has its own class); false when it can't say. */
+    static boolean clearLiquid(BlockState state) {
+        try {
+            net.minecraft.world.level.material.Fluid fluid = state.getFluidState().getType();
+            if (fluid instanceof net.minecraft.world.level.material.FlowingFluid flowing) {
+                // Mods set the layer of the still fluid, sometimes only of it
+                fluid = flowing.getSource();
+            }
+            return net.minecraft.client.renderer.ItemBlockRenderTypes.getRenderLayer(fluid.defaultFluidState()) == net.minecraft.client.renderer.RenderType.translucent();
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** Every state id's mesh class so far ({@link MeshClasses}; worker thread, the array shared with mesh jobs). */

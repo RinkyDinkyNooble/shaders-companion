@@ -53,8 +53,9 @@ public final class Fluids {
     static final String TABLE = "fluid_table";
     /** Slots, 0 meaning none: the table's width. */
     static final int SLOTS = 256;
-    /** The camera row and four rows of values per slot. */
-    static final int ROWS = 5;
+    /** The camera row, four rows of values per slot, and the drops on the lens ({@link LensDrops}, rows 5 to 31). */
+    static final int ROWS = 32;
+    static final int SLOT_ROWS = 4;
     /** Block ids of unlisted liquid blocks: this plus the slot, in Sundial's special range (8192-9999), which leaves it unused. */
     public static final int ID_BASE = 9472;
     static final int WATER = 1;
@@ -67,6 +68,8 @@ public final class Fluids {
     /** From this temperature (kelvin) a liquid looks molten unless told otherwise. */
     private static final float MOLTEN_HEAT = 900.0F;
     private static final String FILE = "fluids.txt";
+    /** The pack's drops on the screen and its _AMOUNT and _SIZE sliders: the mod simulates drops while it is on. */
+    private static final String DROPS_OPTION = "LENS_DROPS";
     private static final String HEADER = """
             # Shaders Companion: how liquids look in a shader pack that reads the mod's fluid table (ABZA Shader's "Modded liquids").
             # One liquid per line: its id, then any of these settings. Settings left out keep the values the mod reads from the liquid itself.
@@ -98,21 +101,6 @@ public final class Fluids {
     private static int lastSlot;
     private static long leftNanos;
     private static float lastSeconds;
-    /** Drops on the screen thrown since leaving the last liquid: view-plane units (tangent of the angle), x right, y up. */
-    private static float throwX;
-    private static float throwY;
-    private static float lastYaw = Float.NaN;
-    private static float lastPitch;
-    private static net.minecraft.world.phys.Vec3 lastPosition;
-    private static long lastFrameNanos;
-    /** Turning slower than this (radians a second) leaves the drops where they cling; faster turns throw them. */
-    private static final double STICK_TURN = 2.0;
-    /** How far drops are thrown, times the part of the turn above {@link #STICK_TURN}. */
-    private static final double THROW_TURN = 0.8;
-    /** Moving across the view slower than this (blocks a second) leaves the drops; faster movement pushes them. */
-    private static final double STICK_MOVE = 4.0;
-    /** How far drops are pushed (view-plane units) for each block moved above {@link #STICK_MOVE}. */
-    private static final double THROW_MOVE = 0.05;
     static String status = "no shader pack has asked for it";
 
     private Fluids() {
@@ -238,7 +226,7 @@ public final class Fluids {
             }
         }
 
-        float[] rows = new float[SLOTS * (ROWS - 1) * 4];
+        float[] rows = new float[SLOTS * SLOT_ROWS * 4];
         for (Entry entry : entries) {
             put(rows, 0, entry.slot, entry.tint[0], entry.tint[1], entry.tint[2], entry.opacity);
             put(rows, 1, entry.slot, entry.fog[0], entry.fog[1], entry.fog[2], entry.sight);
@@ -336,6 +324,45 @@ public final class Fluids {
     }
 
     /** Mean colour (linear) and alpha of a block atlas sprite's first frame. */
+    /**
+     * A modded liquid's colour (linear) and opacity, for the far terrain: its table entry's (the user's file applied), or
+     * else worked out from the liquid as the table would. Null for water and lava, which keep their own (render thread).
+     */
+    public static float[] liquidColour(FluidType type) {
+        if (type == ForgeMod.WATER_TYPE.get() || type == ForgeMod.LAVA_TYPE.get() || type == ForgeMod.EMPTY_TYPE.get()) {
+            return null;
+        }
+        Integer slot = slots.get(type);
+        if (slot != null && slot <= entries.size()) {
+            Entry entry = entries.get(slot - 1);
+            return new float[]{entry.tint[0], entry.tint[1], entry.tint[2], entry.opacity};
+        }
+        IClientFluidTypeExtensions client = IClientFluidTypeExtensions.of(type);
+        float[] colour;
+        try {
+            colour = spriteColour(client.getStillTexture());
+        } catch (Throwable t) {
+            return null;
+        }
+        int tint = client.getTintColor();
+        float[] out = new float[4];
+        for (int c = 0; c < 3; c++) {
+            out[c] = Math.min(1.0F, colour[c] * linear((tint >> (16 - 8 * c) & 0xFF) / 255.0F));
+        }
+        out[3] = clear(type) ? Math.min(colour[3] * ((tint >>> 24) / 255.0F), 0.94F) : 1.0F;
+        return out;
+    }
+
+    /** Whether a liquid is drawn see-through (in the translucent layer), as the table's opacity says. Any thread. */
+    public static boolean clear(FluidType type) {
+        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
+            if (fluid.getFluidType() == type && fluid.isSource(fluid.defaultFluidState())) {
+                return ItemBlockRenderTypes.getRenderLayer(fluid.defaultFluidState()) == RenderType.translucent();
+            }
+        }
+        return false;
+    }
+
     private static float[] spriteColour(ResourceLocation texture) {
         TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(texture);
         int width = sprite.contents().width();
@@ -501,7 +528,7 @@ public final class Fluids {
             try {
                 rows.put(tableRows).flip();
                 try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-                    org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, ROWS - 1, org.lwjgl.opengl.GL11C.GL_RGBA,
+                    org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, org.lwjgl.opengl.GL11C.GL_RGBA,
                             org.lwjgl.opengl.GL11C.GL_FLOAT, rows);
                 }
             } finally {
@@ -531,6 +558,7 @@ public final class Fluids {
                 depth = (float) (surface - camera.getPosition().y);
             }
         }
+        boolean drawsDrops = PackOptions.on(DROPS_OPTION);
         if (slot != cameraSlot) {
             if (cameraSlot != 0) {
                 lastSlot = cameraSlot;
@@ -539,10 +567,17 @@ public final class Fluids {
             }
             cameraSlot = slot;
             enteredNanos = now;
-            throwX = 0.0F;
-            throwY = 0.0F;
+            LensDrops.clear();
+            Entry left = slot == 0 && lastSlot <= entries.size() ? entries.get(lastSlot - 1) : null;
+            if (left != null && drawsDrops && left.drops) {
+                LensDrops.spawn(left.viscosity, left.heat, lastSeconds, PackOptions.number(DROPS_OPTION + "_AMOUNT", 1.0F),
+                        PackOptions.number(DROPS_OPTION + "_SIZE", 1.0F));
+            }
         }
-        throwDrops(camera, now);
+        if (!drawsDrops) {
+            LensDrops.clear();
+        }
+        LensDrops.frame(camera, now);
         if (cameraRow == null) {
             cameraRow = MemoryUtil.memAllocFloat(16);
         }
@@ -551,63 +586,19 @@ public final class Fluids {
         cameraRow.put(CubeTextures.MAGIC).put(PROTOCOL).put(entries.size()).put(frame);
         cameraRow.put(cameraSlot).put(depth).put(cameraSlot == 0 ? 0.0F : (now - enteredNanos) / 1.0e9F).put(0.0F);
         cameraRow.put(lastSlot).put(lastSlot == 0 ? 0.0F : (now - leftNanos) / 1.0e9F).put(lastSeconds).put(0.0F);
-        cameraRow.put(throwX).put(throwY).put(0.0F).put(0.0F);
+        cameraRow.put(LensDrops.drops()).put(LensDrops.trails()).put(drawsDrops ? 1.0F : 0.0F).put(0.0F);
         cameraRow.flip();
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
             org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
                     org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
         }
-    }
-
-    /**
-     * Drops cling to the lens until the view turns, or the camera moves across it, faster than they can hold on: then the
-     * part of the turn (or movement) above that speed throws them the other way, as the world moves across the screen.
-     * Frames after a pause or a teleport (a quarter second apart, the camera 2 blocks away, or a turn or move too fast to
-     * be the player's) are skipped.
-     */
-    private static void throwDrops(Camera camera, long now) {
-        float yaw = camera.getYRot();
-        float pitch = camera.getXRot();
-        net.minecraft.world.phys.Vec3 position = camera.getPosition();
-        double seconds = (now - lastFrameNanos) / 1.0e9;
-        // A camera that jumped (a teleport, a respawn) turned with it: not a turn of the player's
-        boolean jumped = lastPosition == null || position.distanceToSqr(lastPosition) > 4.0;
-        if (!Float.isNaN(lastYaw) && !jumped && seconds > 0.0 && seconds < 0.25 && cameraSlot == 0 && lastSlot != 0) {
-            // The view's turn this frame in radians, x to the right and y up
-            double turnX = Math.toRadians(net.minecraft.util.Mth.wrapDegrees(yaw - lastYaw));
-            double turnY = Math.toRadians(lastPitch - pitch);
-            double speed = Math.hypot(turnX, turnY) / seconds;
-            if (speed > STICK_TURN && speed < 40.0) {
-                double share = (speed - STICK_TURN) / speed * THROW_TURN;
-                throwX -= (float) (turnX * share);
-                throwY -= (float) (turnY * share);
-            }
-            // The camera's movement across the view this frame, in blocks
-            net.minecraft.world.phys.Vec3 moved = position.subtract(lastPosition);
-            Vector3f left = camera.getLeftVector();
-            Vector3f up = camera.getUpVector();
-            double right = -(moved.x * left.x() + moved.y * left.y() + moved.z * left.z());
-            double upward = moved.x * up.x() + moved.y * up.y() + moved.z * up.z();
-            double across = Math.hypot(right, upward) / seconds;
-            if (across > STICK_MOVE && across < 80.0) {
-                double share = (across - STICK_MOVE) / across * THROW_MOVE;
-                throwX -= (float) (right * share);
-                throwY -= (float) (upward * share);
-            }
-        }
-        lastYaw = yaw;
-        lastPitch = pitch;
-        lastPosition = position;
-        lastFrameNanos = now;
+        LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
     }
 
     /** For the debug overlay: the table's state and the liquid the camera is in. */
     static String statusLine() {
         String camera = cameraSlot == 0 ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
-        if (cameraSlot == 0 && lastSlot != 0 && (throwX != 0.0F || throwY != 0.0F)) {
-            camera += String.format(Locale.ROOT, "; drops thrown %.2f, %.2f", throwX, throwY);
-        }
-        return status + camera;
+        return status + camera + LensDrops.status();
     }
 
     static float linear(float encoded) {

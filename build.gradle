@@ -61,6 +61,10 @@ minecraft {
             if (project.hasProperty('devFlow')) {
                 property 'shaderscompanion.devFlow', 'true'
             }
+            // -PdevFarFluids (with -PdevFarStore -PdevFarDraw): far pools of the third liquid and lava and a fall, shot near and from the far terrain
+            if (project.hasProperty('devFarFluids')) {
+                property 'shaderscompanion.devFarFluids', 'true'
+            }
             if (project.hasProperty('devScene')) {
                 property 'shaderscompanion.devScene', project.property('devScene')
             }

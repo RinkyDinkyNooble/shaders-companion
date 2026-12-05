@@ -74,8 +74,10 @@ final class MeshClasses {
                 tinted = true;
             }
             try {
-                // Drawn in the translucent pass (stained glass, ice, slime): the far terrain's second pass too
-                translucent = net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state)
+                // Drawn in the translucent pass (stained glass, ice, slime, see-through modded liquids): the far terrain's
+                // second pass too
+                translucent = c == FarMesher.SHEER && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
+                        || net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state)
                         .getRenderTypes(state, net.minecraft.util.RandomSource.create(42L), net.minecraftforge.client.model.data.ModelData.EMPTY)
                         .contains(net.minecraft.client.renderer.RenderType.translucent());
             } catch (RuntimeException e) {
