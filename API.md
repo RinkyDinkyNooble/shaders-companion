@@ -1,4 +1,4 @@
-# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1)
+# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1)
 
 Shaders Companion draws two views for the active shader pack and hands them over as textures:
 
@@ -254,6 +254,28 @@ Classes come from the user's rules (`config/shaderscompanion/*.rules`, one rule 
 
 **Entities** (2.0.0-dev21). When the pack reads the table, entity types the mod classes get `16384 | class` in Oculus's entity id map (`entityId`) the same way: minecarts iron (the jar's entity table), vehicles (an entity class or superclass named `...Vehicle...`, such as Superb Warfare's) paint, inferred when the first of a type is drawn, and the user's `entity` rules. Armour, items held by mobs and other players, dropped items and items in frames are drawn with their item's id, as above.
 
+## Fluid table (3.1.0, protocol 1)
+
+```properties
+customTexture.scFluids = shaderscompanion:fluid_table
+```
+
+Liquids, for a pack's liquid looks, its fog inside liquids and drops on the screen. Oculus gives every liquid block the pack's `block.properties` doesn't list the id -1, and its `isEyeInWater` knows water, lava and powder snow only, so a modded liquid reads as air from inside. A pack that binds this texture asks the mod to number the liquids (slots 1 to 255: 1 water, 2 lava, then every other fluid type by id) and, when Oculus builds the pipeline's block state to id map, to give each modded liquid's block states that the pack doesn't list the id `9472 + slot` (in Sundial's special range, 8192 to 9999). Water and lava keep the pack's ids.
+
+`RGBA32F`, 256 x 5, read with `texelFetch`. Check the size first: without the mod, Oculus binds Minecraft's 16 x 16 missing texture.
+
+- Row 0, the header and the camera, written every frame:
+  - texel 0: `(4242, protocol 1, slots in use, frame counter mod 4096)`;
+  - texel 1: the liquid the camera is in: `(slot (0: none), depth under its surface in blocks (at most 16 blocks up are looked at), seconds in it, 0)`;
+  - texel 2: the liquid it last left: `(slot (0: none yet), seconds since leaving it, seconds it was in it, 0)`.
+- Rows 1 to 4, texel `slot`, written when the pipeline is built (colours linear):
+  - row 1: `(tint r, g, b, opacity)`: the liquid's colour (its still texture's mean colour times its tint) and how opaque it is (1 for liquids drawn in the solid layer; at most 0.94 for translucent ones);
+  - row 2: `(fog r, g, b, sight)`: the colour seen from inside it (the fog colour it gives the game where it sets one) and how far one sees in it, in blocks (the fog distance it gives the game where it sets one);
+  - row 3: `(glow, heat, viscosity, waves)`: glow 0 to 1 (its light level / 15), temperature in kelvin, viscosity times water's (water 1, lava 6), wave height 0 to 2 (1 by default);
+  - row 4: `(look, drops, density, 1)`: look 0 water-like (clear), 1 molten, 2 thick (opaque); drops 1 when it leaves drops on the screen; density times water's (negative for gases); 1 for a slot in use.
+
+The values come from the fluid type (Forge's viscosity, density, temperature and light level), its client extension (textures, tint, fog colour and distance) and the user's `config/shaderscompanion/fluids.txt` (one liquid per line, its id then `key=value` settings: `tint`, `fog`, `sight`, `glow`, `heat`, `viscosity`, `waves`, `drops`, `look`; the mod adds a commented line with the values it read for every liquid the file doesn't name yet). A look left at `auto` is molten from 900 kelvin, else water-like when translucent, else thick. Config `fluids` turns it off.
+
 ## Far terrain (3.0.0, far protocol 1)
 
 ```properties
@@ -332,6 +354,8 @@ The rows are written every frame for this frame's camera, also between redraws. 
 ## Versions
 
 Minecraft 1.20.1, Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; Distant Horizons optional (from 3.0.0 the mod only asks its public API whether it draws far terrain; 2.x read its LOD buffers, 3.3.2 exactly). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
+
+- 3.1.0: `fluid_table` (protocol 1): liquids' slots, block ids and looks, and the camera's liquid ("Fluid table").
 
 - 3.0.0: `far_*` (far protocol 1): the mod's own far terrain in two layers with its depth and a 12-texel info texture, drawn while the pack binds `far_info` or `far_info_still` ("Far terrain"), and `far_shadow`, its shadow map ("The far shadow map"). The cube and the mirror views draw that far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767, as the chunk terrain's), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is the far terrain's range in the views (0 when they hold none); the cube and mirror protocols keep their numbers (2 and 3), since a pack written for them reads the far terrain as terrain. The other protocols and textures are 2.0.0's. Comes with ABZA Shader 3.0.0, which reads all of it.
 

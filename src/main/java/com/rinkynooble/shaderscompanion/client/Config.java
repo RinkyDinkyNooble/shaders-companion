@@ -26,6 +26,7 @@ public final class Config {
     public static final ForgeConfigSpec.IntValue LATTICE_BUDGET;
     public static final ForgeConfigSpec.BooleanValue LIGHT_LEAK_FIX;
     public static final ForgeConfigSpec.BooleanValue MATERIALS;
+    public static final ForgeConfigSpec.BooleanValue FLUIDS;
     public static final ForgeConfigSpec.BooleanValue FAR_STORE;
     public static final ForgeConfigSpec.IntValue FAR_STORE_BUDGET;
     public static final ForgeConfigSpec.IntValue FAR_STORE_CACHE_MB;
@@ -109,6 +110,9 @@ public final class Config {
         MATERIALS = builder
                 .comment("Give blocks without their own PBR maps material values (how smooth, how reflective, whether metal) for a shader pack that reads them: vanilla blocks and some tech mods' machines from the mod's own tables, other modded blocks from their sound, tags and name, and any block from config/shaderscompanion-materials.json. A resource pack's own PBR maps win. Takes effect when the shader pack is next loaded.")
                 .define("materials", true);
+        FLUIDS = builder
+                .comment("Tell a shader pack that reads them about liquids: which liquid each modded liquid block is, each liquid's look (colour, fog inside it, glow, heat, thickness, waves, drops on the screen) from the liquid itself and config/shaderscompanion/fluids.txt, and which liquid you are in or last left. Takes effect when the shader pack is next loaded.")
+                .define("fluids", true);
         FAR_STORE = builder
                 .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader 3. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);

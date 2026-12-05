@@ -203,6 +203,7 @@ public final class DebugOverlay {
                 "Rain cover: " + RainCover.status,
                 "Lattice: " + Lattice.status,
                 "Materials: " + Materials.status,
+                "Fluids: " + Fluids.statusLine(),
                 "Light leak fix: " + LightLeaks.status(),
                 "Closed doors: " + DoorLight.status(),
                 "Far store: " + FarStore.status(),

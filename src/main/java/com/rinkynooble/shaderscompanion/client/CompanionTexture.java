@@ -40,9 +40,11 @@ final class CompanionTexture extends AbstractTexture {
     static final int FAR_INFO_STILL = FAR + 2;
     /** The far terrain's shadow map ({@code far_shadow}). */
     static final int FAR_SHADOW = FAR + 3;
+    /** The liquids' table ({@link Fluids}). */
+    static final int FLUIDS = FAR_SHADOW + 1;
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[FAR_SHADOW + 1];
+    private static final long[] requests = new long[FLUIDS + 1];
 
     private final int group;
     private final int internalFormat;

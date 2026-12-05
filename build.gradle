@@ -50,6 +50,13 @@ minecraft {
                 property 'shaderscompanion.devLift', project.property('devLift')
             }
             // -PdevScene=pool: a water pool under a ceiling, screenshotted with the mod on and off; mobs: still mobs around the camera.
+            if (project.hasProperty('devTfth')) {
+                property 'shaderscompanion.devTfth', 'true'
+            }
+            // -PdevFluid=mekanism:brine: the liquid in the fluids scene's third pool
+            if (project.hasProperty('devFluid')) {
+                property 'shaderscompanion.devFluid', project.property('devFluid')
+            }
             if (project.hasProperty('devScene')) {
                 property 'shaderscompanion.devScene', project.property('devScene')
             }
@@ -446,6 +453,14 @@ dependencies {
     if (project.hasProperty('devBlockz')) {
         runtimeOnly fg.deobf("local:betterblockz:0.2.10")
         runtimeOnly fg.deobf("local:lathe:0.3.0")
+    }
+    // -PdevTfth: The Flesh That Hates (libs/tfth-1.1b.jar, the instance's "TFTH 1.1b.jar" renamed) and GeckoLib, for its
+    // pus: a modded liquid with no fog, no fluid tag and a solid render layer (the fluids scene)
+    if (project.hasProperty('devTfth')) {
+        runtimeOnly fg.deobf("local:tfth:1.1b")
+        if (!project.hasProperty('devSbw')) {
+            runtimeOnly fg.deobf("local:geckolib:4.8.4")
+        }
     }
     // -PdevMek: Mekanism and Mekanism Generators (libs/mekanism-10.4.16.80.jar and libs/mekanismgenerators-10.4.16.80.jar,
     // the instance's Mekanism-1.20.1-10.4.16.80.jar and MekanismGenerators-1.20.1-10.4.16.80.jar renamed): machines

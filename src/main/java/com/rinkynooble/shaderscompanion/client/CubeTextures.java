@@ -38,6 +38,7 @@ public final class CubeTextures {
     public static final ResourceLocation RAIN_COVER_ID = id("rain_cover");
     public static final ResourceLocation MATERIAL_TABLE_ID = id(Materials.TABLE);
     public static final ResourceLocation LATTICE_INFO_ID = id("lattice_info");
+    public static final ResourceLocation FLUID_TABLE_ID = id(Fluids.TABLE);
 
     static final CompanionTexture ALBEDO = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
     static final CompanionTexture DATA = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, GL11C.GL_NEAREST);
@@ -57,6 +58,8 @@ public final class CubeTextures {
     /** Each material class's LabPBR values ({@link Materials}). */
     static final CompanionTexture MATERIAL_TABLE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
     /** The lattice's and its openness field's magic, protocol, size and window corner (four texels; {@link Lattice}). */
+    /** Each liquid's look and the camera's liquid ({@link Fluids}). */
+    static final CompanionTexture FLUID_TABLE = new CompanionTexture(CompanionTexture.FLUIDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     static final CompanionTexture LATTICE_INFO = new CompanionTexture(CompanionTexture.LATTICE, GL30C.GL_RGBA32I, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, GL11C.GL_NEAREST);
 
     private CubeTextures() {
@@ -90,6 +93,8 @@ public final class CubeTextures {
         try (PixelTransfer transfer = PixelTransfer.bind2D(MATERIAL_TABLE.glId())) {
             Materials.uploadTable();
         }
+        manager.register(FLUID_TABLE_ID, FLUID_TABLE);
+        FLUID_TABLE.allocate(Fluids.SLOTS, Fluids.ROWS);
         manager.register(LATTICE_INFO_ID, LATTICE_INFO);
         LATTICE_INFO.allocate(8, 1);
         INFO.allocate(INFO_WIDTH, 1);
@@ -104,6 +109,6 @@ public final class CubeTextures {
         RAIN_COVER.allocate(1, 1);
         FarTextures.register();
         ShadersCompanion.LOGGER.info("Shaders Companion: cube textures registered (protocol {}), mirror view textures (protocol {}), rain cover (protocol {}), "
-                + "far terrain (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL);
+                + "far terrain (protocol {}), fluid table (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL, Fluids.PROTOCOL);
     }
 }

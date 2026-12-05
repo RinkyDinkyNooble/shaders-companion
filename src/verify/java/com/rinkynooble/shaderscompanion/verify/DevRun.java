@@ -324,6 +324,8 @@ public final class DevRun {
     /** The boat scene's vehicle (-PdevBoat; Superb Warfare's speed boat needs -PdevSbw). */
     private static final String BOAT = System.getProperty("shaderscompanion.devBoat", "superbwarfare:speedboat");
     private static net.minecraft.world.phys.Vec3 boatStand;
+    /** The fluids scene's overview camera (feet), where its pools are laid out from. */
+    private static net.minecraft.world.phys.Vec3 fluidsStand;
     private static float boatYaw;
     private static float boatPitch;
     private static volatile String boatSummon;
@@ -609,6 +611,7 @@ public final class DevRun {
         boolean exposure = SCENE.equals("exposure");
         boolean move = SCENE.equals("move");
         boolean boat = SCENE.equals("boat");
+        boolean fluids = SCENE.equals("fluids");
         boolean aquarium = SCENE.equals("aquarium");
         boolean overlay = SCENE.equals("overlay");
         boolean turn = SCENE.equals("turn");
@@ -1591,6 +1594,23 @@ public final class DevRun {
                             + Integer.getInteger("shaderscompanion.devPitch", 25)));
                 });
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the boat scene on the ocean");
+            } else if (fluids) {
+                // Three pools 3 deep ahead and below, looking down at them: lava, water and (with -PdevTfth) The Flesh That
+                // Hates' pus, a modded liquid without fog (water without it), and a lava fall beside the lava pool
+                mc.options.hideGui = true;
+                // -PdevFluid=<block>: another liquid in that pool (-PdevMek -PdevFluid=mekanism:brine, a translucent one)
+                String modded = System.getProperty("shaderscompanion.devFluid", Boolean.getBoolean("shaderscompanion.devTfth") ? "the_flesh_that_hates:pus" : "minecraft:water");
+                for (String command : new String[]{
+                        "time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule doDaylightCycle false",
+                        "gamerule doMobSpawning false", "gamerule doFireTick false",
+                        "tp @s ~ ~30 ~ 0 " + Integer.getInteger("shaderscompanion.devPitch", 35),
+                        "fill ~-12 ~-9 ~2 ~12 ~-5 ~16 minecraft:stone", "fill ~-12 ~-4 ~2 ~12 ~3 ~16 minecraft:air",
+                        "fill ~-10 ~-7 ~4 ~-4 ~-5 ~14 minecraft:lava", "fill ~-3 ~-7 ~4 ~3 ~-5 ~14 minecraft:water",
+                        "fill ~4 ~-7 ~4 ~10 ~-5 ~14 " + modded,
+                        "fill ~-8 ~-4 ~15 ~-6 ~2 ~16 minecraft:stone", "setblock ~-7 ~2 ~15 minecraft:lava", "setblock ~-7 ~3 ~15 minecraft:stone"}) {
+                    mc.player.connection.sendCommand(command);
+                }
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the fluids scene ({})", modded);
             } else if (boat) {
                 for (String command : new String[]{
                         "time set 9000", "weather clear", "gamerule doDaylightCycle false", "gamerule doMobSpawning false",
@@ -1876,6 +1896,61 @@ public final class DevRun {
             if (t >= 180) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
                 finish(mc);
+            }
+        } else if (phase == 1 && fluids) {
+            // After WAIT_TICKS: the overview, then inside each pool, then out of each into the air with drops on the lens;
+            // then the -PdevToggle rounds from the overview, if any
+            int s = ticks - phaseTick - WAIT_TICKS;
+            if (s < 0) {
+                return;
+            }
+            String tag = System.getProperty("shaderscompanion.devTag", "run");
+            if (s == 0) {
+                fluidsStand = mc.player.position();
+            }
+            net.minecraft.world.phys.Vec3 o = fluidsStand;
+            String overview = String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f 0 %d", o.x, o.y, o.z, Integer.getInteger("shaderscompanion.devPitch", 35));
+            // Feet on the pools' floor, the eye about 1.4 blocks under the surface, looking along the pool
+            java.util.function.IntFunction<String> into = x -> String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f 0 8", o.x + x, o.y - 7.0, o.z + 5.0);
+            String lava = into.apply(-7);
+            String water = into.apply(0);
+            String modded = into.apply(7);
+            String command = switch (s) {
+                case 1 -> modded;
+                case 41 -> lava;
+                case 81 -> water;
+                case 141, 291, 441, 541 -> overview;
+                case 230 -> modded;
+                case 380 -> lava;
+                default -> null;
+            };
+            if (command != null) {
+                mc.player.connection.sendCommand(command);
+                mc.player.getAbilities().flying = true;
+                mc.player.onUpdateAbilities();
+            }
+            if (s == 81) {
+                // In the water's slot of the table for 3 seconds, then out (lens drops); likewise pus and lava
+                mc.player.connection.sendCommand("effect give @s minecraft:fire_resistance 120 0 true");
+            }
+            String name = s == 0 ? "overview" : s == 40 ? "in-modded" : s == 80 ? "in-lava" : s == 140 ? "in-water"
+                    : s == 147 ? "drops-water-a" : s == 165 ? "drops-water-b" : s == 200 ? "drops-water-c"
+                    : s == 297 ? "drops-modded-a" : s == 315 ? "drops-modded-b" : s == 350 ? "drops-modded-c"
+                    : s == 447 ? "drops-lava-a" : s == 465 ? "drops-lava-b" : s == 500 ? "drops-lava-c" : s == 560 ? "overview-end" : null;
+            if (name != null) {
+                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fluids-" + tag + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, fluids {} {} at {}: {}", tag, name, mc.player.position(), String.join(" | ", DebugOverlay.statusLines()));
+            }
+            if (s == 561) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
+                if (!TOGGLE.isEmpty()) {
+                    timingRound = 0;
+                    setPackRound(0);
+                    phase = 4;
+                    phaseTick = ticks;
+                } else {
+                    finish(mc);
+                }
             }
         } else if (phase == 1 && boat) {
             // Stand beside the boat, ride it, leave it, and stand where the run began: shots before, riding and after,

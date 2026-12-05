@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rinkynooble.shaderscompanion.client.CubeView;
+import com.rinkynooble.shaderscompanion.client.Fluids;
 import com.rinkynooble.shaderscompanion.client.Lattice;
 import com.rinkynooble.shaderscompanion.client.RainCover;
 import com.rinkynooble.shaderscompanion.client.far.FarRenderer;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Draws the cube and mirror views (and updates the lattice, the rain cover and the far store, and draws the far terrain's layer) each frame just before the world is
+ * Draws the cube and mirror views (and updates the lattice, the rain cover, the fluid table and the far store, and draws the far terrain's layer) each frame just before the world is
  * rendered, outside Oculus's world pass, and just after it shows the far terrain's debug view and collects the entities for the next frame's views.
  */
 @Mixin(GameRenderer.class)
@@ -29,6 +30,7 @@ public abstract class GameRendererMixin {
     private void shaderscompanion$beforeLevel(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
         Lattice.update(((GameRenderer) (Object) this).getMainCamera());
         RainCover.update(((GameRenderer) (Object) this).getMainCamera());
+        Fluids.update(((GameRenderer) (Object) this).getMainCamera());
         FarStore.frame(((GameRenderer) (Object) this).getMainCamera());
         FarRenderer.render(((GameRenderer) (Object) this).getMainCamera(), poseStack.last().pose());
         CubeView.renderFrame(((GameRenderer) (Object) this).getMainCamera(), partialTick, new Matrix4f(poseStack.last().pose()));
