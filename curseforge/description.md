@@ -13,10 +13,10 @@ It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocaly
 <table>
 <tr><th align="left">What</th><th align="left">Version</th></tr>
 <tr><td><strong>Side</strong></td><td><span style="color:#3598db"><strong>Client</strong></span>; on a server <span style="color:#3598db"><strong>optional</strong></span>, for sharing far terrain</td></tr>
-<tr><td><strong>Minecraft 1.20.1</strong></td><td>Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
-<tr><td><strong>Minecraft 1.21.1, 1.21.11, 26.1, 26.2, 26.3</strong></td><td>NeoForge, or Fabric with Fabric API (Quilt too), and <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a> and <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a></td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#3598db"><strong>Optional</strong></span>, tested with 3.3.2 on 1.20.1</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>3.1.0 on 1.20.1 and 3.0.3 on the other versions, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
+<tr><td><strong>Minecraft 1.20.1</strong></td><td>Version 4.0.0: Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
+<tr><td><strong>Minecraft 1.21.1, 1.21.11, 26.1, 26.2, 26.3</strong></td><td>Version 3.0.4, without the liquids: NeoForge, or Fabric with Fabric API (Quilt too), and <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a> and <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a></td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#e03e2d"><strong>Not supported</strong></span> from 4.0.0: the mod's own far terrain replaces it, so remove it when you update</td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>4.0.0 on 1.20.1 and 3.0.3 on the other versions, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
 </table>
 
 ***
@@ -46,12 +46,11 @@ The land past your render distance, out to 1,024 blocks, drawn by the mod and li
 
 *   **Singleplayer:** the far terrain fills from your world's saved chunks as soon as you join, so land you explored long ago or pre-generated with Chunky shows at once.
 *   **Servers:** it is what you have seen there, and with the mod on the server too, everything the server has saved around you (see below).
-*   **With Distant Horizons:** while Distant Horizons draws the far terrain, the mod stays out of its way on screen and still puts far terrain in reflections.
-*   **Disk:** the far terrain is kept in `shaderscompanion/lod`, at most 4 GB for every world and server together; the worlds you visited longest ago make room first.
+*   **Disk:** the far terrain is kept in the shaderscompanion/lod folder, at most 4 GB for every world and server together; the worlds you visited longest ago make room first.
 
 ### Far Terrain From Servers
 
-Put the mod on your server too, and every player who has it sees the land other players have explored, not only their own: the server sends the world's saved chunks around each player in the background, and new and changed chunks as it saves them. Ores and hidden rooms deep inside the rock are never sent, so it can't be used as x-ray. Players without the mod can still join, a player can turn it off for one server, and the server's owner sets how far and how fast in `config/shaderscompanion-common.toml`.
+Put the mod on your server too, and every player who has it sees the land other players have explored, not only their own: the server sends the world's saved chunks around each player in the background, and new and changed chunks as it saves them. Ores and hidden rooms deep inside the rock are never sent, so it can't be used as x-ray. Players without the mod can still join, a player can turn it off for one server, and the server's owner sets how far and how fast in config/shaderscompanion-common.toml.
 
 ### Real Mirrors
 
@@ -78,7 +77,7 @@ The mod keeps a copy of the blocks around you, so the shading in corners, under 
 
 ### Auto-PBR Material Engine
 
-Blocks without a resource pack's PBR maps get a material, so glass, ice, polished stone, metals and gems reflect and shine as they should. Vanilla blocks and Mekanism's, Superb Warfare's and Ad Astra's machines come from the mod's tables, other modded blocks from their sound, tags and name. Rules of your own go in `config/shaderscompanion/*.rules` (an example file is written there). In ABZA Shader: the Max preset, or "Auto-PBR Material Engine" on the Shaders Companion screen.
+Blocks without a resource pack's PBR maps get a material, so glass, ice, polished stone, metals and gems reflect and shine as they should. Vanilla blocks and Mekanism's, Superb Warfare's and Ad Astra's machines come from the mod's tables, other modded blocks from their sound, tags and name. Rules of your own go in .rules files in config/shaderscompanion (an example file is written there). In ABZA Shader: the Max preset, or "Auto-PBR Material Engine" on the Shaders Companion screen.
 
 ### Held Items That Reflect
 
@@ -90,7 +89,7 @@ Light no longer leaks through the closed sides of stairs and slabs into dark roo
 
 ### Liquids
 
-On Minecraft 1.20.1, modded liquids get their own look in ABZA Shader: their colour, waves and gloss, fog in their colour while you are inside them, and the same colour in the far terrain. Drops of the liquid you just left cling to your screen, then slide, smear and fly off as you turn, move and shake the view (on in the Max preset). Each liquid can be changed in `config/shaderscompanion/fluids.txt`.
+On Minecraft 1.20.1, modded liquids get their own look in ABZA Shader: their colour, waves and gloss, fog in their colour while you are inside them, and the same colour in the far terrain. Drops of the liquid you just left cling to your screen, then slide, smear and fly off as you turn, move and shake the view (on in the Max preset). Each liquid can be changed in config/shaderscompanion/fluids.txt.
 
 ### Dry Under Glass Roofs
 
@@ -98,7 +97,7 @@ In rain, the ground under glass roofs stays dry, where the rain itself stops.
 
 ### No Cost When Unused
 
-The mod only draws while the active shader pack uses it. `/shaderscompanion off` stops it at once, and `/shaderscompanion on` starts it again.
+The mod only draws while the active shader pack uses it. **/shaderscompanion off** stops it at once, and **/shaderscompanion on** starts it again.
 
 <span style="color:#e03e2d"><strong>NOTE</strong></span>: clear glass is see-through and doesn't act as a mirror. Stained and tinted glass, ice and water do.
 
@@ -131,10 +130,10 @@ The mod only draws while the active shader pack uses it. `/shaderscompanion off`
 
 ## ABZA Shader Included
 
-The mod puts ABZA Shader into your `shaderpacks` folder as "ABZA Shader.zip" when the game starts. This copy has the mod's options on its Shaders Companion screen and an extra Max preset; the standalone download of the pack has them off.
+The mod puts ABZA Shader into your shaderpacks folder as "ABZA Shader.zip" when the game starts. This copy has the mod's options on its Shaders Companion screen and an extra Max preset; the standalone download of the pack has them off.
 
 *   **Updates:** a newer version of the mod replaces its own copy of the pack and keeps your shader settings.
-*   **Turning it off:** set `installBundledPack = false` in `config/shaderscompanion-client.toml`.
+*   **Turning it off:** set **installBundledPack = false** in config/shaderscompanion-client.toml.
 
 ***
 
@@ -163,14 +162,14 @@ Any shader pack can use the mod's views, its far terrain, its copy of the blocks
 
 ## Known Limits
 
-*   **The mirror view** is <span style="color:#e67e23"><strong>experimental</strong></span>. To turn it off, switch off "Shaders Companion mirror view" (Shaders Companion screen) or set `mirror = false` in `config/shaderscompanion-client.toml`; the other reflections keep working.
+*   **The mirror view** is <span style="color:#e67e23"><strong>experimental</strong></span>. To turn it off, switch off "Shaders Companion mirror view" (Shaders Companion screen) or set **mirror = false** in config/shaderscompanion-client.toml; the other reflections keep working.
 *   **Far terrain** has one colour per block face, not textures, and leaves out grass and flowers.
-*   **Distant Horizons' own terrain** isn't drawn into reflections any more; Shaders Companion 2.0.0 still does that.
+*   **Distant Horizons** isn't supported from 4.0.0. The mod no longer checks for it, so with both installed both draw far terrain: remove Distant Horizons.
 *   **Particles** aren't reflected, and a mirror doesn't show another mirror's reflection.
 *   **Four mirrors at most:** other reflecting surfaces on screen get the less sharp reflection.
-*   **Other versions** of Oculus, Embeddium and Distant Horizons than the ones above may not work.
-*   **Liquids** are on Minecraft 1.20.1 only for now.
-*   **Minecraft 26.2 and later:** only with the OpenGL backend; with Vulkan the mod stays off. Distant Horizons is untested on 26.x.
+*   **Other versions** of Oculus and Embeddium than the ones above may not work.
+*   **Liquids and 4.0.0's fixes** are on Minecraft 1.20.1 only for now; the other versions stay at 3.0.4 until a later update.
+*   **Minecraft 26.2 and later:** only with the OpenGL backend; with Vulkan the mod stays off.
 
 ***
 

@@ -11,7 +11,8 @@ displayURL="${mod_url}"
 logoFile="shaderscompanion.png"
 authors="${mod_authors}"
 credits="Draws Embeddium's chunk meshes for shader packs running in Oculus. Embeddium is made by embeddedt; Oculus by NanoLive, dima_dencep and the Iris team. Neither is affiliated with this mod. Includes ABZA Shader as a separate file under its own licence (GPL-3.0; a fork of Sundial Lite by GeForceLegend; source at https://github.com/RinkyDinkyNooble/abza-shader-pack)."
-# Client only: a server doesn't need it, and a client with it can join any server.
+# Optional on a server, where it shares far terrain with the players who have the mod: clients and servers join each
+# other with or without it.
 displayTest="IGNORE_ALL_VERSION"
 description='''${mod_description}'''
 

@@ -131,7 +131,7 @@ The view's rays don't always start at that origin: with view bobbing on, Oculus 
 | 2 | xyz: the mirrored camera (the view's origin) relative to the camera; w: frame counter mod 4096. |
 | 3 to 6 | Columns 0 to 3 of the matrix that takes a point relative to the camera to the view's clip space: `clip = mat4(t3, t4, t5, t6) * vec4(p, 1.0)`, texture coordinate `clip.xy / clip.w * 0.5 + 0.5`. |
 | 7 | `(near plane, far plane, chunk terrain range, far terrain range)`, as the cube's texel 7: the far terrain's range is 0 when this frame's views hold none |
-| 8 | x: how far the plane has faded in, 0 to 1 over 0.15 seconds after the mod starts mirroring it. For a pack that blends the mirror view's reflection with its own by it, so a surface doesn't jump between them in one frame. yz: the corner of the view's tile in the textures, in texels (y is 0 for now). w: 0. |
+| 8 | x: how far the plane has faded in, 0 to 1 over 0.15 seconds after the mod starts mirroring it. For a pack that blends the mirror view's reflection with its own by it, so a surface doesn't jump between them in one frame. y and z: the lower left corner of the view's tile in the textures, in texels (y the column, z the row; z is 0 for now, as the tiles sit side by side). w: 0. |
 
 A pixel uses a plane's view when its position lies on the plane (`abs(dot(plane.xyz, p) + plane.w)` within a few hundredths of a block, more with distance for depth precision) and its geometry normal is the plane's. Try the rows in order; at most one plane fits a pixel. Other reflecting surfaces fall back to whatever the pack did before.
 
@@ -254,7 +254,7 @@ Classes come from the user's rules (`config/shaderscompanion/*.rules`, one rule 
 
 **Entities** (2.0.0-dev21). When the pack reads the table, entity types the mod classes get `16384 | class` in Oculus's entity id map (`entityId`) the same way: minecarts iron (the jar's entity table), vehicles (an entity class or superclass named `...Vehicle...`, such as Superb Warfare's) paint, inferred when the first of a type is drawn, and the user's `entity` rules. Armour, items held by mobs and other players, dropped items and items in frames are drawn with their item's id, as above.
 
-## Fluid table (3.1.0, protocol 1)
+## Fluid table (3.1.0, protocol 1; Minecraft 1.20.1 only for now)
 
 ```properties
 customTexture.scFluids = shaderscompanion:fluid_table
@@ -317,7 +317,7 @@ customTexture.scFarInfo = shaderscompanion:far_info_still
 
 All layer textures use nearest filtering; read them with `texelFetch` at the pixel, or `textureLod` at its centre.
 
-**Checking the link.** Without the mod Oculus binds Minecraft's 16 x 16 missing texture. Use the layers only when texel 0 is `(4242, 1, 1, ...)` and texel 3 equals the screen size (on the frame of a window resize it doesn't). The layers are 1 x 1 while nothing was drawn yet or far terrain is off.
+**Checking the link.** Without the mod Oculus binds Minecraft's 16 x 16 missing texture. Use the layers only when texel 0 is `(4242, 1, 1, ...)` and texel 3 equals the screen size (on the frame of a window resize it doesn't). The layers are 1 x 1 while nothing was drawn yet or far terrain is off, and again after 10 frames in a row without them drawn.
 
 **Jitter** (with `far_info`): `i = frameCounter % 16`, `jitter = vec2(fract(0.5 + i * 0.7548776269) * 2 - 1, fract(0.5 + i * 0.5698402524) * 2 - 1) / vec2(viewWidth, viewHeight)`, Sundial Lite's `taaOffset`. The mod works out Oculus's frame counter before the world is drawn; on the frame Oculus reloads a pack it starts its counter again, and that one frame's layers carry the old counter's jitter (texel 0 shows it).
 
@@ -360,11 +360,11 @@ The rows are written every frame for this frame's camera, also between redraws. 
 
 ## Versions
 
-Minecraft 1.20.1, Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; not compatible with Distant Horizons (from 4.0.0; the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
+The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table`, which is on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
 
-- 4.0.0: the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0); `farTerrain = auto` stands back only for a Voxy mod.
+- 4.0.0 (Minecraft 1.20.1): the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant, so packs that name it still compile, and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0; such a value now decodes as an entity). `farTerrain = auto` stands back only for a Voxy mod. Memory the pack can't be reading is given back: the mirror view's textures go back to 1 x 1 while the mirror view is off or not bound (the behind textures while they aren't bound), the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, and the lattice's textures when the lattice is unlinked (magic 0, as before).
 
-- 3.1.0: `fluid_table` (protocol 1): liquids' slots, block ids and looks, and the camera's liquid ("Fluid table").
+- 3.1.0 (Minecraft 1.20.1): `fluid_table` (protocol 1): liquids' slots, block ids and looks, and the camera's liquid ("Fluid table").
 
 - 3.0.0: `far_*` (far protocol 1): the mod's own far terrain in two layers with its depth and a 12-texel info texture, drawn while the pack binds `far_info` or `far_info_still` ("Far terrain"), and `far_shadow`, its shadow map ("The far shadow map"). The cube and the mirror views draw that far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767, as the chunk terrain's), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is the far terrain's range in the views (0 when they hold none); the cube and mirror protocols keep their numbers (2 and 3), since a pack written for them reads the far terrain as terrain. The other protocols and textures are 2.0.0's. Comes with ABZA Shader 3.0.0, which reads all of it.
 
