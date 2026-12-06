@@ -14,6 +14,14 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.17.21' apply false
 }
 
+// gradlew shims -Pmc=none: each line's shim folders as settings.gradle resolved them from the folder names
+tasks.register('shims') {
+    var lines = gradle.mcLines.collectEntries { line, spec -> [(line): spec.shims.join(', ')] }
+    doLast {
+        lines.each { line, shims -> println "${line}: [${shims}]" }
+    }
+}
+
 def loaderProjects = subprojects.findAll { it.name in ['forge', 'neoforge', 'fabric'] }
 
 configure(loaderProjects) {

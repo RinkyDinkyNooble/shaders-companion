@@ -12,31 +12,86 @@ rootProject.name = 'shaderscompanion'
 // :mc26_3:fabric and so on) in versions/<line>/<loader>, configured by the root build.gradle and its own build.gradle;
 // the line's versions are in versions/<line>/gradle.properties. Each compiles, against that line's Minecraft:
 //   common/src/main                 the code every line compiles unchanged
-//   common/src/<shim>               the line's shims, in the order listed below
+//   common/src/<shim>               the line's shims (below)
 //   loader/<loader>/src/main        the loader's code that every line of that loader compiles unchanged
 //   loader/<loader>/src/<shim>      the same shims for the loader's code
 // and the dev checks likewise from common/src/verify, common/src/verify_<shim>, loader/<loader>/src/verify and
 // loader/<loader>/src/verify_<shim>. Each folder holds java/, resources/ or both.
 //
 // A shim folder holds the one variant of each of its files that exactly the lines in its name compile: a class that
-// differs between lines has a variant in one shim folder per group of lines, and no line lists two folders holding
+// differs between lines has a variant in one shim folder per group of lines, and no line compiles two folders holding
 // the same file. Its name is the line set, lines written with underscores (1.21.11 -> 1_21_11):
 //   mc<line>                one line                          mc1_20_1, mc26_3
 //   mc<first>up             <first> and every newer line      mc1_21_1up, mc26_2up
 //   mc<first>_to_<last>     <first> to <last>, both included  mc1_21_1_to_1_21_11
 //   <set>_and_<set>         line sets that aren't adjacent    mc1_20_1_and_26_1
-// The folders are placed by research/v4/tools/place.py (it writes the shim lists below too): every path's variants
-// grouped by the lines that compile them, each group in the folder named for its lines.
+// Each line compiles every shim folder whose name covers it (found in common/src and loader/*/src, main and verify
+// alike), narrowest first; a folder whose name isn't a line set stops the build. research/v4/tools/place.py places the
+// variants (every path's variants grouped by the lines that compile them, each group in the folder named for its lines).
 //
-// The lines: the loaders each is built for, the Java it compiles with, and its shim folders (narrowest first).
+// The lines, oldest first (the order the shim names count in): the loaders each is built for and the Java it compiles
+// with. A new line goes at the end; the ...up folders then serve it too.
 gradle.ext.mcLines = [
-        '1.20.1': [loaders: ['forge'], java: 17, shims: ['mc1_20_1', 'mc1_20_1_to_1_21_1', 'mc1_20_1_to_1_21_11']],
-        '1.21.1': [loaders: ['neoforge', 'fabric'], java: 21, shims: ['mc1_21_1', 'mc1_20_1_to_1_21_1', 'mc1_21_1_to_1_21_11', 'mc1_20_1_to_1_21_11', 'mc1_21_1up']],
-        '1.21.11': [loaders: ['neoforge', 'fabric'], java: 21, shims: ['mc1_21_11', 'mc1_21_1_to_1_21_11', 'mc1_21_11_to_26_1', 'mc1_20_1_to_1_21_11', 'mc1_21_11_to_26_2', 'mc1_21_11up', 'mc1_21_1up']],
-        '26.1': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_1', 'mc1_21_11_to_26_1', 'mc1_21_11_to_26_2', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
-        '26.2': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_2', 'mc26_2up', 'mc1_21_11_to_26_2', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
-        '26.3': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_3', 'mc26_2up', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
+        '1.20.1': [loaders: ['forge'], java: 17],
+        '1.21.1': [loaders: ['neoforge', 'fabric'], java: 21],
+        '1.21.11': [loaders: ['neoforge', 'fabric'], java: 21],
+        '26.1': [loaders: ['neoforge', 'fabric'], java: 25],
+        '26.2': [loaders: ['neoforge', 'fabric'], java: 25],
+        '26.3': [loaders: ['neoforge', 'fabric'], java: 25],
 ]
+
+// A shim folder's name (without verify_) -> the lines it serves, oldest first; null if it isn't a line set
+def lineOrder = gradle.ext.mcLines.keySet() as List
+def lineIndex = { String id -> lineOrder.findIndexOf { it.replace('.', '_') == id } }
+def shimLines = { String name ->
+    if (!name.startsWith('mc') || name.length() == 2) {
+        return null
+    }
+    def indexes = []
+    for (String part : name.substring(2).split('_and_', -1)) {
+        int first
+        int last
+        if (part.endsWith('up')) {
+            first = lineIndex(part.substring(0, part.length() - 2))
+            last = lineOrder.size() - 1
+        } else if (part.contains('_to_')) {
+            def ends = part.split('_to_', -1)
+            if (ends.length != 2) {
+                return null
+            }
+            first = lineIndex(ends[0])
+            last = lineIndex(ends[1])
+        } else {
+            first = lineIndex(part)
+            last = first
+        }
+        // Each part a run of known lines, after the part before it and not touching it
+        boolean run = first >= 0 && last >= 0 && (part.contains('_to_') ? last > first : last >= first)
+        if (!run || !indexes.isEmpty() && first <= indexes.last() + 1) {
+            return null
+        }
+        indexes.addAll(first..last)
+    }
+    return indexes.collect { lineOrder[it] }
+}
+def shimNames = [] as Set
+([file('common/src')] + (file('loader').listFiles()?.findAll { it.isDirectory() }?.collect { new File(it, 'src') } ?: [])).each { File root ->
+    root.listFiles()?.findAll { it.isDirectory() }?.each { File folder ->
+        String name = folder.name
+        if (name == 'main' || name == 'verify') {
+            return
+        }
+        String shim = name.startsWith('verify_') ? name.substring('verify_'.length()) : name
+        if (shimLines(shim) == null) {
+            throw new GradleException("${folder}: not a source folder (main, verify) or a shim folder named for its lines (mc<line>, mc<first>up, mc<first>_to_<last>, joined with _and_; settings.gradle)")
+        }
+        shimNames << shim
+    }
+}
+gradle.ext.mcLines.each { String line, Map spec ->
+    spec.shims = shimNames.findAll { shimLines(it).contains(line) }
+            .sort { a, b -> shimLines(a).size() <=> shimLines(b).size() ?: lineOrder.indexOf(shimLines(a)[0]) <=> lineOrder.indexOf(shimLines(b)[0]) ?: a <=> b }
+}
 
 // -Pmc=1.20.1 builds only that line (several with commas), -Ploader=forge only that loader (forge, neoforge, fabric;
 // several with commas): quicker builds and dev runs.
