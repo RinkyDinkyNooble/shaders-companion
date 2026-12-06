@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.shaderscompanion.neoforge.mixin",
+  "plugin": "com.rinkynooble.shaderscompanion.neoforge.mixin.NeoForgeMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "TaczArmMixin",
+    "TaczFirstPersonMixin",
+    "TaczGunVboMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

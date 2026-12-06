@@ -97,13 +97,11 @@ Not compatible with Distant Horizons (from 4.0.0): the mod's own far terrain rep
 
 ## Building
 
-One Gradle build (9.5.1, through the wrapper) makes every jar. The code every Minecraft line shares is in `common/src/main` (the dev checks in `common/src/verify`), each line's loader project in `versions/<line>/<loader>`, and each line's versions in `versions/<line>/gradle.properties`; `settings.gradle` lists the lines.
+One Gradle build (9.5.1, through the wrapper) makes every jar: Minecraft 1.20.1 on Forge, and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 on NeoForge and Fabric. The code every line shares is in `common/src/main` (the dev checks in `common/src/verify`), what only some lines compile in shim folders beside it (`common/src/mc1_21_1up` and so on), each loader's own code in `loader/<loader>/src` with the same folders, each line's loader project in `versions/<line>/<loader>`, and each line's versions in `versions/<line>/gradle.properties`; `settings.gradle` lists the lines, their shim folders and how the folders are named.
 
 1. Put the jars it compiles against in `libs/` (gitignored), named `oculus-1.8.0.jar`, `embeddium-0.3.31.jar` and `tacz-1.1.8.jar` (copied from the ABZA instance's `mods` folder; TaCZ without its nested jars). TaCZ 1.2.0-hotfix for Forge 1.20.1 (for `TaczGunVboMixin`) comes from the Modrinth maven by its version id (`tacz12_version` in `versions/1.20.1/gradle.properties`).
 2. Build ABZA Shader in its repo next to this one (`python tools/build.py <version>`): the build copies `../abza-shader/dist/ABZA Shader v<bundled_pack_version>-companion.zip` into the jar and stops if it is missing (`bundled_pack_version` and `bundled_pack_dir` in `gradle.properties`).
-3. `gradlew :mc1_20_1:forge:build` with Java 17. The jar is `versions/1.20.1/forge/build/libs/shaderscompanion-<version>+mc1.20.1-forge.jar`, and a copy goes to `releases/` (gitignored) once the build's jar check has passed. A plain `gradlew build` builds every line; `-Pmc=1.20.1` and `-Ploader=forge` (several with commas) leave the others out.
-
-The other versions build from their branches (`port/1.21.1`, `port/1.21.11`, `port/26`) with Java 21 or 25; their READMEs say how.
+3. `gradlew build -Pmc=1.20.1` (or `-Pmc=26.3`, and so on; several with commas, `-Ploader=fabric` for one loader) with Gradle running on Java 21 or newer (Fabric's Loom needs it). Each line compiles with its own JDK (17 for 1.20.1, 21 for 1.21.x, 25 for 26.x), which Gradle never downloads: `org.gradle.java.installations.paths` in `gradle.properties` names them. A jar is `versions/<line>/<loader>/build/libs/shaderscompanion-<version>+mc<line>-<loader>.jar`, and a copy goes to `releases/` (gitignored) once the build's jar check has passed. A plain `gradlew build` builds every line. Iris, Sodium and the other 1.21.1-and-newer dependencies come from the Modrinth maven, the loaders from their own mavens.
 
 ### Dev check
 

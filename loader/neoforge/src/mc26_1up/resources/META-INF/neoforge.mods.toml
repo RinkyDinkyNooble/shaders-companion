@@ -1,0 +1,56 @@
+modLoader="javafml"
+loaderVersion="${loader_version_range}"
+license="${mod_license}"
+issueTrackerURL="${mod_issues}"
+
+[[mods]]
+modId="${mod_id}"
+version="${mod_version}"
+displayName="${mod_name}"
+displayURL="${mod_url}"
+logoFile="shaderscompanion.png"
+# NeoForge 26.2 and later read iconFile (a square icon) and warn about logoFile alone; 26.1 reads logoFile
+iconFile="shaderscompanion.png"
+authors="${mod_authors}"
+credits="Draws Sodium's chunk meshes for shader packs running in Iris. Sodium is made by JellySquid and IMS212; Iris by coderbot, IMS212 and the Iris team. Neither is affiliated with this mod. Includes ABZA Shader as a separate file under its own licence (GPL-3.0; a fork of Sundial Lite by GeForceLegend; source at https://github.com/RinkyDinkyNooble/abza-shader-pack)."
+# A server doesn't need it (with it, it shares far terrain with players who have it), and a client with it can join any server.
+displayTest="IGNORE_ALL_VERSION"
+description='''${mod_description}'''
+
+[[mixins]]
+config="shaderscompanion.mixins.json"
+
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="${neoforge_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="iris"
+    type="required"
+    versionRange="${iris_version_range}"
+    ordering="AFTER"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="sodium"
+    type="required"
+    versionRange="${sodium_version_range}"
+    ordering="AFTER"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="distanthorizons"
+    type="optional"
+    versionRange="*"
+    ordering="NONE"
+    side="CLIENT"

@@ -1,0 +1,34 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.shaderscompanion.mixin",
+  "plugin": "com.rinkynooble.shaderscompanion.mixin.MixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "shaderscompanion.refmap.json",
+  "mixins": [
+    "ChunkMapMixin"
+  ],
+  "client": [
+    "AoFaceDataMixin",
+    "ClientChunkCacheMixin",
+    "ClientLevelMixin",
+    "EntityRenderDispatcherAccessor",
+    "EntityRenderDispatcherMixin",
+    "FogRendererMixin",
+    "GameRendererMixin",
+    "IrisVertexFormatMixin",
+    "LatticeTextureMixin",
+    "LightDataAccessMixin",
+    "LightEngineMixin",
+    "MaterialIdsMixin",
+    "MaterialMappingMixin",
+    "ModelManagerMixin",
+    "RenderBuffersMixin",
+    "SpriteContentsAccessor",
+    "ShadowCullingMixin",
+    "SodiumChunkUpdateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

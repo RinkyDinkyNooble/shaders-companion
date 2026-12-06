@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.shaderscompanion.fabric.mixin",
+  "plugin": "com.rinkynooble.shaderscompanion.fabric.mixin.FabricMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "FabricMinecraftMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

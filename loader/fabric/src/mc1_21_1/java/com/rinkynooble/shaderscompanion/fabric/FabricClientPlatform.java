@@ -1,0 +1,46 @@
+package com.rinkynooble.shaderscompanion.fabric;
+
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
+import java.util.List;
+import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * {@link ClientPlatform} on Fabric: vanilla's models, which draw in their block's one chunk render type (Fabric has no
+ * model data; a model's quads are all its render type's).
+ */
+public final class FabricClientPlatform implements ClientPlatform {
+    @Override
+    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable BlockAndTintGetter level,
+                                      @Nullable BlockPos pos, @Nullable RenderType type) {
+        if (type != null && type != ItemBlockRenderTypes.getChunkRenderType(state)) {
+            return List.of();
+        }
+        return model.getQuads(state, side, random);
+    }
+
+    @Override
+    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+        return List.of(ItemBlockRenderTypes.getChunkRenderType(state));
+    }
+
+    @Override
+    public TextureAtlasSprite particleIcon(BakedModel model) {
+        return model.getParticleIcon();
+    }
+
+    @Override
+    public int lightEmission(BlockState state, BlockGetter level, BlockPos pos) {
+        return state.getLightEmission();
+    }
+}

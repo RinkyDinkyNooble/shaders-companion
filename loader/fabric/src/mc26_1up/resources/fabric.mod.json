@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${mod_version}",
+  "name": "${mod_name}",
+  "description": "${mod_description}",
+  "authors": ["${mod_authors}"],
+  "contributors": [],
+  "contact": {
+    "homepage": "${mod_url}",
+    "sources": "${mod_url}",
+    "issues": "${mod_issues}"
+  },
+  "license": "${mod_license}",
+  "icon": "shaderscompanion.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.rinkynooble.shaderscompanion.fabric.ShadersCompanionFabric"],
+    "client": ["com.rinkynooble.shaderscompanion.fabric.ShadersCompanionFabricClient"]
+  },
+  "mixins": [
+    "shaderscompanion.mixins.json",
+    "shaderscompanion.fabric.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": "${fabric_loader_version_range}",
+    "minecraft": "${fabric_minecraft_version_range}",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "recommends": {
+    "iris": "${iris_fabric_version_range}",
+    "sodium": "${sodium_fabric_version_range}"
+  },
+  "suggests": {
+    "distanthorizons": "*"
+  },
+  "custom": {
+    "credits": "Draws Sodium's chunk meshes for shader packs running in Iris. Sodium is made by JellySquid and IMS212; Iris by coderbot, IMS212 and the Iris team. Neither is affiliated with this mod. Includes ABZA Shader as a separate file under its own licence (GPL-3.0; a fork of Sundial Lite by GeForceLegend; source at https://github.com/RinkyDinkyNooble/abza-shader-pack)."
+  }
+}

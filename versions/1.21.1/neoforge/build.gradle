@@ -1,0 +1,9 @@
+// Configured by the root build.gradle (every loader, then the neoforge section); this line's versions are in
+// ../gradle.properties.
+
+dependencies {
+    // -PdevTacz: TaCZ's official NeoForge 1.21.1 build in the dev client (its mixins apply only with it)
+    if (project.hasProperty('devTacz')) {
+        devMods "maven.modrinth:timeless-and-classics-zero:${tacz_version}"
+    }
+}

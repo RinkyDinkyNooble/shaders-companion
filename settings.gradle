@@ -8,14 +8,34 @@ pluginManagement {
 
 rootProject.name = 'shaderscompanion'
 
-// Shaders Companion for every Minecraft line from one source. Each line and loader is a project (:mc1_20_1:forge and
-// so on) in versions/<line>/<loader>, configured by the root build.gradle and its own build.gradle; the line's versions
-// are in versions/<line>/gradle.properties. Each compiles the shared code (common/src/main), its line's shims
-// (common/src/<shim>, in the order listed) and its own code (versions/<line>/<loader>/src) against that line's Minecraft.
+// Shaders Companion for every Minecraft line from one source. Each line and loader is a project (:mc1_20_1:forge,
+// :mc26_3:fabric and so on) in versions/<line>/<loader>, configured by the root build.gradle and its own build.gradle;
+// the line's versions are in versions/<line>/gradle.properties. Each compiles, against that line's Minecraft:
+//   common/src/main                 the code every line compiles unchanged
+//   common/src/<shim>               the line's shims, in the order listed below
+//   loader/<loader>/src/main        the loader's code that every line of that loader compiles unchanged
+//   loader/<loader>/src/<shim>      the same shims for the loader's code
+// and the dev checks likewise from common/src/verify, common/src/verify_<shim>, loader/<loader>/src/verify and
+// loader/<loader>/src/verify_<shim>. Each folder holds java/, resources/ or both.
 //
-// The lines: the loaders each is built for, the Java it compiles with, and its shim folders.
+// A shim folder holds the one variant of each of its files that exactly the lines in its name compile: a class that
+// differs between lines has a variant in one shim folder per group of lines, and no line lists two folders holding
+// the same file. Its name is the line set, lines written with underscores (1.21.11 -> 1_21_11):
+//   mc<line>                one line                          mc1_20_1, mc26_3
+//   mc<first>up             <first> and every newer line      mc1_21_1up, mc26_2up
+//   mc<first>_to_<last>     <first> to <last>, both included  mc1_21_1_to_1_21_11
+//   <set>_and_<set>         line sets that aren't adjacent    mc1_20_1_and_26_1
+// The folders are placed by research/v4/tools/place.py (it writes the shim lists below too): every path's variants
+// grouped by the lines that compile them, each group in the folder named for its lines.
+//
+// The lines: the loaders each is built for, the Java it compiles with, and its shim folders (narrowest first).
 gradle.ext.mcLines = [
-        '1.20.1': [loaders: ['forge'], java: 17, shims: []],
+        '1.20.1': [loaders: ['forge'], java: 17, shims: ['mc1_20_1', 'mc1_20_1_to_1_21_1', 'mc1_20_1_to_1_21_11']],
+        '1.21.1': [loaders: ['neoforge', 'fabric'], java: 21, shims: ['mc1_21_1', 'mc1_20_1_to_1_21_1', 'mc1_21_1_to_1_21_11', 'mc1_20_1_to_1_21_11', 'mc1_21_1up']],
+        '1.21.11': [loaders: ['neoforge', 'fabric'], java: 21, shims: ['mc1_21_11', 'mc1_21_1_to_1_21_11', 'mc1_21_11_to_26_1', 'mc1_20_1_to_1_21_11', 'mc1_21_11_to_26_2', 'mc1_21_11up', 'mc1_21_1up']],
+        '26.1': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_1', 'mc1_21_11_to_26_1', 'mc1_21_11_to_26_2', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
+        '26.2': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_2', 'mc26_2up', 'mc1_21_11_to_26_2', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
+        '26.3': [loaders: ['neoforge', 'fabric'], java: 25, shims: ['mc26_3', 'mc26_2up', 'mc26_1up', 'mc1_21_11up', 'mc1_21_1up']],
 ]
 
 // -Pmc=1.20.1 builds only that line (several with commas), -Ploader=forge only that loader (forge, neoforge, fabric;

@@ -1,11 +1,17 @@
-// Shaders Companion: one build for every Minecraft line and loader (see settings.gradle for the lines, README.md and
-// research/HANDOFF.md for the commands). What every loader project shares is configured here; each loader project's
-// own build.gradle adds its loader plugin, dependencies, metadata, dev runs and jar check. Each project builds its jar
-// in its own build/libs, named shaderscompanion-<version>+mc<line>-<loader>.jar, and `build` copies it into releases/
-// once its check has passed.
+// Shaders Companion: one build for every Minecraft line and loader (see settings.gradle for the lines and the source
+// layout, README.md and research/HANDOFF.md for the commands). What every loader project shares is configured here,
+// then what every NeoForge and every Fabric project shares; Forge 1.20.1's own build.gradle adds its loader plugin,
+// dependencies, metadata, dev runs and jar check, and the other projects' build.gradle files add what only their line
+// needs. Each project builds its jar in its own build/libs, named shaderscompanion-<version>+mc<line>-<loader>.jar, and
+// `build` copies it into releases/ once its check has passed.
 
 plugins {
     id 'net.neoforged.moddev.legacyforge' version '2.0.149' apply false
+    id 'net.neoforged.moddev' version '2.0.149' apply false
+    // 1.21.x is obfuscated: this Loom remaps (Mojang's names to intermediary ones, with a mixin refmap)
+    id 'fabric-loom' version '1.17.21' apply false
+    // 26.x is unobfuscated: this Loom remaps nothing (no mappings, no remapJar, no refmaps)
+    id 'net.fabricmc.fabric-loom' version '1.17.21' apply false
 }
 
 def loaderProjects = subprojects.findAll { it.name in ['forge', 'neoforge', 'fabric'] }
@@ -31,18 +37,22 @@ configure(loaderProjects) {
         options.compilerArgs.addAll(['-Xmaxerrs', '3000'])
     }
 
-    // The shared code, this line's shims and this loader's own code (and the same three for the dev checks), all
-    // compiled into this one jar against this line's Minecraft
+    // The shared code and this line's shims, then this loader's code and its shims (and the same for the dev checks),
+    // all compiled into this one jar against this line's Minecraft (settings.gradle describes the folders)
     var common = rootProject.file('common/src')
+    var own = rootProject.file("loader/${loader}/src")
+    var folders = { File root, String kind, String prefix ->
+        [new File(root, "${kind}")] + line.shims.collect { new File(root, "${prefix}${it}") }
+    }
     sourceSets {
         main {
-            java.srcDirs = [new File(common, 'main/java')] + line.shims.collect { new File(common, "${it}/java") } + [file('src/main/java')]
-            resources.srcDirs = [new File(common, 'main/resources')] + line.shims.collect { new File(common, "${it}/resources") } + [file('src/main/resources')]
+            java.srcDirs = (folders(common, 'main', '') + folders(own, 'main', '')).collect { new File(it, 'java') }
+            resources.srcDirs = (folders(common, 'main', '') + folders(own, 'main', '')).collect { new File(it, 'resources') }
         }
         // Dev-only checks (scenes, probes; see the README): loaded in the dev runs, never packed into the jar
         verify {
-            java.srcDirs = [new File(common, 'verify/java')] + line.shims.collect { new File(common, "verify_${it}/java") } + [file('src/verify/java')]
-            resources.srcDirs = [new File(common, 'verify/resources')] + line.shims.collect { new File(common, "verify_${it}/resources") } + [file('src/verify/resources')]
+            java.srcDirs = (folders(common, 'verify', 'verify_') + folders(own, 'verify', 'verify_')).collect { new File(it, 'java') }
+            resources.srcDirs = (folders(common, 'verify', 'verify_') + folders(own, 'verify', 'verify_')).collect { new File(it, 'resources') }
             compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
             runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
         }
@@ -70,7 +80,7 @@ configure(loaderProjects) {
         }
     }
 
-    // The jar that ships (set by the loader's build.gradle) into releases/ (gitignored), once checkJar has passed, so
+    // The jar that ships (set by the loader's configuration) into releases/ (gitignored), once checkJar has passed, so
     // every built jar is kept whatever happens to build/
     tasks.register('releaseJar', Copy) {
         dependsOn 'checkJar'
@@ -92,4 +102,355 @@ configure(loaderProjects) {
     ext.devFlags = providers.gradlePropertiesPrefixedBy('dev').get()
             .findAll { k, v -> k.length() > 3 && Character.isUpperCase(k.charAt(3)) }
             .collectEntries { k, v -> [(k): v.isEmpty() ? 'true' : v] }
+}
+
+def irisLoaderProjects = loaderProjects.findAll { it.name in ['neoforge', 'fabric'] }
+
+// NeoForge and Fabric (1.21.1 and newer): Iris and Sodium
+configure(irisLoaderProjects) {
+    var loader = project.name
+    // 1.21.x is obfuscated (versions/<line>/gradle.properties): its Fabric jar is remapped to intermediary names
+    var obfuscated = project.findProperty('mc_obfuscated') == 'true'
+    var remapped = loader == 'fabric' && obfuscated
+
+    repositories {
+        mavenCentral()
+        // Iris, Sodium, Distant Horizons and TaCZ (the Modrinth maven: maven.modrinth:<project>:<version>)
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'Modrinth'
+                    url = 'https://api.modrinth.com/maven'
+                }
+            }
+            filter {
+                includeGroup 'maven.modrinth'
+            }
+        }
+    }
+
+    tasks.named('processResources', ProcessResources).configure {
+        var replaceProperties = [
+                minecraft_version_range: minecraft_version_range, neoforge_version_range: neoforge_version_range,
+                loader_version_range: loader_version_range, iris_version_range: iris_version_range, sodium_version_range: sodium_version_range,
+                fabric_minecraft_version_range: fabric_minecraft_version_range, fabric_loader_version_range: fabric_loader_version_range,
+                iris_fabric_version_range: iris_fabric_version_range, sodium_fabric_version_range: sodium_fabric_version_range,
+                mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version, mod_authors: mod_authors,
+                mod_description: mod_description, mod_url: mod_url, mod_issues: mod_issues, bundled_pack_version: bundled_pack_version,
+        ]
+        inputs.properties replaceProperties
+        filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml', 'bundled/pack.properties']) {
+            expand replaceProperties
+        }
+        // Only Fabric reads the refmap the shared mixin config names on 1.21.x: NeoForge runs Mojang's names, as the
+        // code is compiled
+        if (obfuscated && loader == 'neoforge') {
+            filesMatching('shaderscompanion.mixins.json') {
+                filter { String text -> text.contains('"refmap"') ? null : text }
+            }
+        }
+    }
+}
+
+configure(irisLoaderProjects.findAll { it.name == 'neoforge' }) {
+    apply plugin: 'net.neoforged.moddev'
+
+    configurations {
+        // Sodium's NeoForge jar is a small launcher with the mod itself nested inside (META-INF/jarjar); the code
+        // compiles against the nested jar (see sodiumMojang below)
+        sodiumNeoForge {
+            canBeConsumed = false
+            transitive = false
+        }
+        // Mods the dev client loads from run/mods, as the real game does (Sodium's jar only works from there: it nests
+        // the mod and finds it with its own locator)
+        devMods {
+            canBeConsumed = false
+            transitive = false
+        }
+    }
+
+    dependencies {
+        sodiumNeoForge "maven.modrinth:sodium:${sodium_version}-neoforge"
+        compileOnly "maven.modrinth:iris:${iris_version}-neoforge"
+        compileOnly fileTree(dir: layout.buildDirectory.dir('sodium-mojang'), include: '*.jar').builtBy('sodiumMojang')
+        // Iris and Sodium's public APIs reference these
+        compileOnly 'org.anarres:jcpp:1.4.14'
+        compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
+        verifyCompileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
+
+        devMods "maven.modrinth:iris:${iris_version}-neoforge"
+        // -PdevSodium=<version>: another Sodium than the one compiled against
+        devMods "maven.modrinth:sodium:${project.findProperty('devSodium') ?: sodium_version}-neoforge"
+        if (project.hasProperty('devDh')) {
+            devMods "maven.modrinth:distanthorizons:${distanthorizons_version}"
+        }
+    }
+
+    // The nested Sodium mod jar out of Sodium's NeoForge jar (Mojang names, as the code compiles with)
+    tasks.register('sodiumMojang', Sync) {
+        from(zipTree(configurations.sodiumNeoForge.singleFile)) {
+            include 'META-INF/jarjar/*-mod.jar'
+            eachFile { it.path = it.name }
+        }
+        into layout.buildDirectory.dir('sodium-mojang')
+        includeEmptyDirs = false
+    }
+
+    neoForge {
+        version = neoforge_version
+
+        runs {
+            client {
+                client()
+                gameDirectory = project.file('run')
+                systemProperty 'neoforge.enabledGameTestNamespaces', mod_id
+                if (mc_line.toString().startsWith('26.')) {
+                    // Dev runs only: vanilla's dev-only draw validation (on in NeoForge dev runs, off for players) trips
+                    // over Iris's draws (26.1 and 26.2 read the first flag, 26.3's renderpearl the second)
+                    systemProperty 'neoforge.disableGlValidation', 'true'
+                    systemProperty 'neoforge.disableBlaze3DValidation', 'true'
+                }
+                project.devFlags.each { k, v ->
+                    systemProperty "shaderscompanion.${k}", v
+                }
+                // -PdevSize=1920x1009: the game window's size
+                if (project.hasProperty('devSize')) {
+                    var size = project.property('devSize').toString().split('x')
+                    programArguments.addAll('--width', size[0], '--height', size[1])
+                }
+                // -PdevJfr=research/city.jfr: a Java Flight Recorder profile of the run (the path from the repo's root)
+                if (project.hasProperty('devJfr')) {
+                    jvmArgument "-XX:StartFlightRecording=filename=${rootProject.file(project.property('devJfr'))},settings=profile"
+                }
+                jvmArgument '-Xmx4G'
+            }
+        }
+
+        mods {
+            "${mod_id}" {
+                sourceSet sourceSets.main
+                sourceSet sourceSets.verify
+            }
+        }
+    }
+
+    // Iris and Sodium (and Distant Horizons with -PdevDh) into run/mods for the dev client
+    tasks.register('devMods', Sync) {
+        from configurations.devMods
+        into 'run/mods'
+    }
+    tasks.matching { it.name == 'runClient' }.configureEach {
+        dependsOn 'devMods'
+    }
+
+    ext.shippedJar = 'jar'
+    ext.productionJar = tasks.named('jar')
+}
+
+configure(irisLoaderProjects.findAll { it.name == 'fabric' }) {
+    var remapped = project.findProperty('mc_obfuscated') == 'true'
+    apply plugin: remapped ? 'fabric-loom' : 'net.fabricmc.fabric-loom'
+
+    configurations {
+        // The mods besides this one in the dev client (runProdClient), as they ship: Iris, Sodium, Fabric API
+        prodMods {
+            canBeConsumed = false
+            transitive = false
+        }
+    }
+
+    loom {
+        if (remapped) {
+            // modVerifyCompileOnly and friends for the dev checks' own mod dependencies (Distant Horizons)
+            createRemapConfigurations(sourceSets.verify)
+            // Mixin's annotation processor writes the intermediary refmap (Loom 1.17 would otherwise remap the
+            // annotations in the jar itself, with no refmap); checkJar checks it
+            mixin {
+                useLegacyMixinAp = true
+                defaultRefmapName = "${mod_id}.refmap.json"
+                add sourceSets.main, "${mod_id}.refmap.json"
+                add sourceSets.verify, "${mod_id}-verify.refmap.json"
+            }
+        }
+        mods {
+            "${mod_id}" {
+                sourceSet sourceSets.main
+            }
+            "${mod_id}verify" {
+                sourceSet sourceSets.verify
+            }
+        }
+        // No Loom dev runs: the dev client is a production run (runProdClient below), which runs the very jar that
+        // ships (on 1.21.x with its intermediary names and refmap; Iris 1.8.14-beta.1 also fails one of its own mixins
+        // under Fabric Loader's development remapper, a selector without a descriptor)
+        runs {
+            remove client
+            remove server
+        }
+    }
+
+    dependencies {
+        minecraft "com.mojang:minecraft:${minecraft_version}"
+        if (remapped) {
+            mappings loom.officialMojangMappings()
+            modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+            // Fabric API's events, commands and networking (the parts the mod uses; the whole of it in the dev runs)
+            modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+            modCompileOnly "maven.modrinth:iris:${iris_version}-fabric"
+            modCompileOnly "maven.modrinth:sodium:${sodium_version}-fabric"
+        } else {
+            implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+            implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+            compileOnly "maven.modrinth:iris:${iris_version}-fabric"
+            compileOnly "maven.modrinth:sodium:${sodium_version}-fabric"
+        }
+        compileOnly 'org.anarres:jcpp:1.4.14'
+        compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
+        prodMods "maven.modrinth:iris:${iris_version}-fabric"
+        // -PdevSodium=<version>: another Sodium than the one compiled against
+        prodMods "maven.modrinth:sodium:${project.findProperty('devSodium') ?: sodium_version}-fabric"
+        prodMods "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+        if (remapped) {
+            modVerifyCompileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
+        } else {
+            verifyCompileOnly "maven.modrinth:distanthorizons:${distanthorizons_version}"
+        }
+        if (project.hasProperty('devDh')) {
+            prodMods "maven.modrinth:distanthorizons:${distanthorizons_version}"
+        }
+    }
+
+    // The dev checks as a mod of their own (shaderscompanionverify), on 1.21.x remapped to intermediary names like the
+    // mod's jar
+    tasks.register('verifyJar', Jar) {
+        from sourceSets.verify.output
+        archiveClassifier = remapped ? 'verify-dev' : 'verify'
+        destinationDirectory = layout.buildDirectory.dir(remapped ? 'devlibs' : 'verify-libs')
+    }
+    if (remapped) {
+        tasks.register('remapVerifyJar', net.fabricmc.loom.task.RemapJarTask) {
+            inputFile = tasks.named('verifyJar').flatMap { it.archiveFile }
+            classpath.from(sourceSets.verify.compileClasspath)
+            archiveClassifier = 'verify'
+            destinationDirectory = layout.buildDirectory.dir('verify-libs')
+            addNestedDependencies = false
+        }
+    }
+    var shippedJar = remapped ? 'remapJar' : 'jar'
+    var verifyModJar = remapped ? 'remapVerifyJar' : 'verifyJar'
+    ext.shippedJar = shippedJar
+
+    // The dev client (gradlew -Pmc=26.1 -Ploader=fabric :mc26_1:fabric:runProdClient -PdevDump=600 ...): Fabric Loader
+    // as players run it, with this mod's jar, the dev checks' jar, Iris, Sodium and Fabric API in run/mods
+    tasks.register('runProdClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+        // -PdevWithoutMod: Iris, Sodium and Fabric API alone (to tell the game's own problems from the mod's; nothing
+        // quits that client by itself). Loom adds the project's jar on its own, so the list is replaced.
+        if (project.hasProperty('devWithoutMod')) {
+            mods.setFrom(configurations.prodMods)
+        } else {
+            mods.from(configurations.prodMods)
+            mods.from(tasks.named(shippedJar))
+            mods.from(tasks.named(verifyModJar))
+        }
+        runDir = file('run')
+        jvmArgs.add('-Xmx4G')
+        project.devFlags.each { k, v ->
+            jvmArgs.add("-Dshaderscompanion.${k}=${v}".toString())
+        }
+        if (project.hasProperty('devJfr')) {
+            jvmArgs.add("-XX:StartFlightRecording=filename=${rootProject.file(project.property('devJfr'))},settings=profile".toString())
+        }
+        if (project.hasProperty('devSize')) {
+            var size = project.property('devSize').toString().split('x')
+            programArgs.addAll('--width', size[0], '--height', size[1])
+        }
+    }
+
+    tasks.named('processVerifyResources', ProcessResources).configure {
+        inputs.property 'mod_version', mod_version
+        filesMatching('fabric.mod.json') {
+            expand mod_version: mod_version
+        }
+    }
+
+    ext.productionJar = tasks.named(shippedJar)
+}
+
+// Every NeoForge and Fabric jar is checked before it is copied into releases/
+configure(irisLoaderProjects) {
+    var loader = project.name
+    var remapped = loader == 'fabric' && project.findProperty('mc_obfuscated') == 'true'
+
+    // The jar must hold its metadata, its mixin configs with every mixin class they list, the bundled pack and its
+    // pack.properties, and none of the files the dev checks compile to; the remapped Fabric jar also the intermediary
+    // refmap naming the game's methods the frame hook and the chunk save hook attach to, and no other jar a refmap.
+    tasks.register('checkJar') {
+        dependsOn project.shippedJar, 'verifyClasses'
+        var jarFile = tasks.named(project.shippedJar, AbstractArchiveTask).flatMap { it.archiveFile }
+        var verifyOutput = sourceSets.verify.output
+        var metadata = loader == 'fabric' ? 'fabric.mod.json' : 'META-INF/neoforge.mods.toml'
+        var refmapName = "${mod_id}.refmap.json"
+        doLast {
+            var file = jarFile.get().asFile
+            var devOnly = [] as Set
+            verifyOutput.each { root ->
+                if (root.isDirectory()) {
+                    root.eachFileRecurse(groovy.io.FileType.FILES) { devOnly << root.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
+                }
+            }
+            // The dev checks' own Fabric mod has a fabric.mod.json too
+            devOnly.remove('fabric.mod.json')
+            var zip = new java.util.zip.ZipFile(file)
+            try {
+                var verify = zip.entries().findAll { devOnly.contains(it.name) || it.name.contains('/verify/') }
+                if (!verify.isEmpty()) {
+                    throw new GradleException("${file.name} holds dev-only files: ${verify.take(5)*.name}")
+                }
+                for (name in [metadata, 'shaderscompanion.mixins.json', 'bundled/abza-shader.zip', 'bundled/pack.properties']) {
+                    if (zip.getEntry(name) == null) {
+                        throw new GradleException("${file.name} has no ${name}")
+                    }
+                }
+                int mixins = 0
+                var configs = zip.entries().findAll { !it.name.contains('/') && it.name.endsWith('.mixins.json') }*.name
+                for (name in configs) {
+                    var config = new groovy.json.JsonSlurper().parseText(zip.getInputStream(zip.getEntry(name)).getText('UTF-8'))
+                    if (config.refmap != null && !(remapped && config.refmap == refmapName)) {
+                        throw new GradleException("${file.name}'s ${name} names the refmap ${config.refmap}")
+                    }
+                    for (mixin in (config.mixins ?: []) + (config.client ?: []) + (config.server ?: [])) {
+                        var entry = "${config.package.replace('.', '/')}/${mixin.replace('.', '/')}.class"
+                        if (zip.getEntry(entry) == null) {
+                            throw new GradleException("${file.name}: ${name} lists ${mixin}, which the jar doesn't hold")
+                        }
+                        mixins++
+                    }
+                }
+                if (remapped) {
+                    var entry = zip.getEntry(refmapName)
+                    if (entry == null) {
+                        throw new GradleException("${file.name} has no ${refmapName}: its mixins would do nothing in the real game.")
+                    }
+                    var refmap = zip.getInputStream(entry).getText('UTF-8')
+                    // GameRenderer.renderLevel and LevelRenderer.renderLevel (the frame hook), ChunkMap.save (the chunk
+                    // save hook), in intermediary names
+                    for (name in ['method_3188', 'method_22710', 'method_17228']) {
+                        if (!refmap.contains(name)) {
+                            throw new GradleException("${refmapName} in ${file.name} doesn't map ${name}: a hook would not attach in the real game.")
+                        }
+                    }
+                    if (!new groovy.json.JsonSlurper().parseText(zip.getInputStream(zip.getEntry('shaderscompanion.mixins.json')).getText('UTF-8')).refmap) {
+                        throw new GradleException("${file.name}'s shaderscompanion.mixins.json doesn't name ${refmapName}")
+                    }
+                } else if (zip.entries().any { it.name.endsWith('.refmap.json') }) {
+                    throw new GradleException("${file.name} holds a refmap, which nothing reads")
+                }
+                logger.lifecycle("checkJar: ${file.name} has its metadata, ${configs.size()} mixin configs (${mixins} mixins, all there${remapped ? ', the intermediary refmap' : ', no refmap'}) and the bundled pack, and none of the ${devOnly.size()} dev-only files.")
+            } finally {
+                zip.close()
+            }
+        }
+    }
 }
