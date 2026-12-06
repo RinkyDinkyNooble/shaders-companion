@@ -50,7 +50,7 @@ final class MirrorView {
             views[slot] = new MirrorPlaneView(slot);
         }
         for (int planes = 2; planes <= MAX_PLANES; planes++) {
-            planeDemands[planes] = new TextureDemand(CompanionTexture.mirrorPlanesGroup(planes));
+            planeDemands[planes] = new TextureDemand(CompanionTexture.mirrorPlanesGroup(planes), true);
         }
     }
 
@@ -153,6 +153,32 @@ final class MirrorView {
                 views[slot].draw(target, behind ? behindTarget : null, slot * tileWidth, camera, regions, farViews);
             }
         }
+    }
+
+    /**
+     * Shrinks the views' textures to one texel while nothing is drawn into them: all of them when the mirror view isn't
+     * drawn (turned off, or the pack doesn't read it), the copies behind water and glass when the pack doesn't read
+     * those. A frame without a reflecting surface in view keeps them. Called after the frame's drawing, on the render
+     * thread; the GL state is put back.
+     */
+    static void shrinkUnused(boolean mirrorDrawn, boolean behindDrawn) {
+        boolean mirror = !mirrorDrawn && target.holdsMemory();
+        boolean behind = !behindDrawn && behindTarget.holdsMemory();
+        if (!mirror && !behind) {
+            return;
+        }
+        GlState saved = GlState.capture();
+        try {
+            if (mirror) {
+                target.shrink();
+            }
+            if (behind) {
+                behindTarget.shrink();
+            }
+        } finally {
+            saved.restore();
+        }
+        ShadersCompanion.LOGGER.info("Shaders Companion: {} shrunk while unused", mirror ? "mirror view textures" : "mirror view textures behind water and glass");
     }
 
     private static String describe() {

@@ -73,9 +73,9 @@ public final class CubeView {
     private static float lastFar;
     private static float lastMaxDistance;
     /** Whether the pack reads the cube, the mirror view, and the mirror view's surfaces behind water and glass. */
-    private static final TextureDemand cubeDemand = new TextureDemand(CompanionTexture.CUBE);
-    private static final TextureDemand mirrorDemand = new TextureDemand(CompanionTexture.MIRROR);
-    private static final TextureDemand behindDemand = new TextureDemand(CompanionTexture.MIRROR_BEHIND);
+    private static final TextureDemand cubeDemand = new TextureDemand(CompanionTexture.CUBE, true);
+    private static final TextureDemand mirrorDemand = new TextureDemand(CompanionTexture.MIRROR, true);
+    private static final TextureDemand behindDemand = new TextureDemand(CompanionTexture.MIRROR_BEHIND, true);
     /** Mobs and block entities, collected after the world is drawn for the next frame's views. */
     private static final EntityCapture entities = new EntityCapture();
     /** The camera those vertices are relative to, and the frame hook's count when they were collected. */
@@ -106,16 +106,18 @@ public final class CubeView {
         collectAfterFrame = false;
         // Whether the pack reads the views, for the far store's next frame (set again below while it does)
         FarViews.viewsRead(false);
-        if (failed) {
-            return;
-        }
         int drew = 0;
-        try {
-            drew = renderFrameUnguarded(camera, partialTick, view);
-        } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped drawing after an error", t);
+        // After an error nothing is drawn: the views are marked gone below, so the pack stops reading them
+        if (!failed) {
+            try {
+                drew = renderFrameUnguarded(camera, partialTick, view);
+                boolean mirrorDrawn = (drew & DREW_MIRROR) != 0;
+                MirrorView.shrinkUnused(mirrorDrawn, mirrorDrawn && behindDemand.wanted());
+            } catch (Throwable t) {
+                failed = true;
+                status = "stopped after an error: " + t;
+                ShadersCompanion.LOGGER.error("Shaders Companion stopped drawing after an error", t);
+            }
         }
         boolean cubeGone = (drew & DREW_CUBE) == 0;
         boolean mirrorGone = (drew & DREW_MIRROR) == 0;

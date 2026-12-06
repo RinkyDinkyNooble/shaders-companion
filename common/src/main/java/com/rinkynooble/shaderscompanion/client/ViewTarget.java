@@ -68,6 +68,18 @@ final class ViewTarget {
         return true;
     }
 
+    /** Whether the textures and the depth buffer hold more than one texel. */
+    boolean holdsMemory() {
+        return this.width * this.height > 1;
+    }
+
+    /** Shrinks the textures and the depth buffer to one texel while nothing is drawn into them; ensureSize grows them again. */
+    void shrink() {
+        if (this.framebuffer != 0) {
+            this.ensureSize(1, 1);
+        }
+    }
+
     void bind() {
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, this.framebuffer);
     }
