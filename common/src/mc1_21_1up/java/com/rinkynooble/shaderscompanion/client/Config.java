@@ -86,7 +86,7 @@ public final class Config {
                 .comment("Resolution of the mirror view, in percent of the screen's. Lower is faster and blurrier.")
                 .defineInRange("mirrorScale", 100, 25, 100);
         MIRROR_LOD = builder
-                .comment("Draw a mirror's view at a lower resolution while the mirror covers little of the screen (three quarters below about a third of the screen's centre, half below about a sixth), like Distant Horizons' detail levels.")
+                .comment("Draw a mirror's view at a lower resolution while the mirror covers little of the screen (three quarters below about a third of the screen's centre, half below about a sixth),.")
                 .define("mirrorLod", true);
         MIRROR_SHADOWS = builder
                 .comment("Keep the shadows of what the mirror view shows. Oculus draws only the shadows that can fall into your own view, so without this, things behind you lose their shadows in reflections, and the shadows come and go as you move. Off draws fewer shadows while a mirror is on screen.")
@@ -134,7 +134,7 @@ public final class Config {
                 .comment("Most video memory for the far terrain's geometry, in MB. The buffer grows to this as terrain is meshed.")
                 .defineInRange("farGpuMb", 256, 32, 4096);
         FAR_TERRAIN = builder
-                .comment("Whose far terrain is drawn past the chunk terrain while farStore is on: auto draws the mod's own unless Distant Horizons draws far terrain or a Voxy mod is loaded, companion draws the mod's own always, off draws none. /shaderscompanion far mode changes this in game.")
+                .comment("Whose far terrain is drawn past the chunk terrain while farStore is on: auto draws the mod's own unless a Voxy mod is loaded, companion draws the mod's own always, off draws none. /shaderscompanion far mode changes this in game.")
                 .defineInList("farTerrain", "auto", java.util.List.of("auto", "companion", "off"));
         FAR_EDGE_FADE = builder
                 .comment("Fade the far terrain out over the last tenth of farRange with a pattern the shader pack's TAA smooths into a soft edge (only while the pack jitters it for TAA).")
@@ -143,7 +143,7 @@ public final class Config {
                 .comment("The far terrain's shadow map, drawn while the shader pack reads it (ABZA Shader 3's \"Far terrain shadows\"): pixels along a side of each of its two maps, the near one (512 blocks around you) and the far one (out to farRange). Larger is sharper and takes more video memory (2048: 32 MB).")
                 .defineInRange("farShadowSize", 2048, 512, 4096);
         FAR_TERRAIN_IN_VIEWS = builder
-                .comment("Draw the far terrain into the mod's own views (the cube and the mirror view, which the shader pack's reflections read) while farStore is on and farTerrain isn't off. The views draw it also while Distant Horizons or a Voxy mod draws the far terrain on screen: nothing else draws far terrain into them (Shaders Companion 2.x drew Distant Horizons' terrain there).")
+                .comment("Draw the far terrain into the mod's own views (the cube and the mirror view, which the shader pack's reflections read) while farStore is on and farTerrain isn't off. The views draw it also while a Voxy mod draws the far terrain on screen: nothing else draws far terrain into them.")
                 .define("farTerrainInViews", true);
         FAR_AUTO_IMPORT = builder
                 .comment("In singleplayer, add generated chunks to the far terrain without /shaderscompanion lod import: every chunk the world saves complete (a pre-generator's such as Chunky's, or anything generated away from you) as it is saved, and on joining, the world's saved chunks within farRange that are new or changed since the far store last read them. Runs in the background while little else waits. In multiplayer only what the server sends you is stored.")

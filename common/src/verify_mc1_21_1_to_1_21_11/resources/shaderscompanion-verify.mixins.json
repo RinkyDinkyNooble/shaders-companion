@@ -5,8 +5,6 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "ProfileComputeUseMixin",
-    "ProfileDhGenericMixin",
-    "ProfileDhProgramMixin",
     "ProfileFarMixin",
     "ProfileFarStoreMixin",
     "ProfileGameRendererMixin",

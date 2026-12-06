@@ -65,15 +65,14 @@ import org.lwjgl.opengl.GL33C;
  * that reflections light surfaces as the screen does.</li>
  * <li>-PdevScene=ocean: the nearest deep ocean, the camera about 2.7 blocks above the water (standing on a barrier) looking out to the horizon
  * (-PdevLift=6 stands that many blocks higher; -PdevPitch, 5 degrees down by default here; -PdevYaw, by default the way the ocean runs farthest), screenshotted with the mod drawing ("-on") and turned off ("-off").
- * With Distant Horizons (-PdevDh -PdevWait=1400) the far water is LOD water: distant water should look the same in
- * both shots, with no stripes. -PdevImport=&lt;file&gt; places a scan of the user's world there instead ("dx y dz state"
+ * Distant water should look the same in both shots, with no stripes. -PdevImport=&lt;file&gt; places a scan of the user's world there instead ("dx y dz state"
  * per line, heights as in their world, so its water lines up with the ocean's) with the camera's feet at -PdevCamX,
  * -PdevCamY (height) and -PdevCamZ, flying and held at -PdevYaw (0 to 359) and -PdevPitch. -PdevTrunk adds a walkway
  * and a cherry tree just ahead (with -PdevStrafe, the view behind its trunk opens up during each burst).</li>
  * <li>-PdevToggle=WATER_WAVE_FILTER (any scene but city and shadows): after the "-on" shot, six alternating timing rounds
  * with that shader pack option off and on, each with a screenshot ("-WATER_WAVE_FILTER-off0" and so on), instead of the
- * "-off" shot: costs and looks compared within one run (two runs differ by more than most changes, mostly through
- * Distant Horizons' loading). -PdevToggle=config.distantHorizons toggles one of the mod's own on/off settings instead.
+ * "-off" shot: costs and looks compared within one run (two runs differ by more than most changes).
+ * -PdevToggle=config.lightLeakFix toggles one of the mod's own on/off settings instead.
  * To compare code, patch a copy of the pack so an option that does nothing in the scene switches between old and new.</li>
  * </ul>
  * <ul>
@@ -117,20 +116,18 @@ import org.lwjgl.opengl.GL33C;
  * after the client relights those spots, "-fixed". With the pack's open-sky light the two should match.
  * <p>
  * -PdevScene=lodmirror: a black glass wall 4 blocks ahead, 30 blocks up (-PdevLift), so the glass shows the land behind
- * the camera out to Distant Horizons' LODs (-PdevDh); -PdevTime, -PdevCycle, -PdevYaw, -PdevPitch.
+ * the camera out to the far terrain; -PdevTime, -PdevCycle, -PdevYaw, -PdevPitch.
  * <p>
- * -PdevScene=far (M0 of the far-terrain work, research/lod/BASELINE.md): a high vantage over mountains and sea in its
- * own world (run/saves/shaderscompanion-far, kept between runs so Distant Horizons' database grows in it), the feet on
- * a barrier, looking east. With -PdevDh it waits until Distant Horizons' LODs hold steady (at most -PdevWait ticks,
- * logging DhProbe's line and the video memory every 10 seconds), then times twelve rounds: Distant Horizons drawing and
- * not, then two black glass walls beside the camera with the pack's mirror off, at 1 and at 2 planes (FAR_ROUNDS).
- * -PdevFarFreeze pauses Distant Horizons' generation; -PdevFarSearch logs candidate vantages and quits; -PdevFarFill
- * times how LODs fill fresh terrain, held still and then flown at 30 blocks a second (a fresh world each run);
+ * -PdevScene=far: a high vantage over mountains and sea in its own world (run/saves/shaderscompanion-far, kept between
+ * runs), the feet on a barrier, looking east. Without -PdevFarStore it waits 30 seconds (and while Chunky runs, at most
+ * -PdevWait ticks), logging the frame and the video memory every 10 seconds, then dumps the cube and takes a shot.
+ * -PdevFarSearch logs candidate vantages and quits; -PdevFarFill holds still over fresh terrain and then flies at 30
+ * blocks a second, logging the frame every second and the far store every 10 (a fresh world each run);
  * -PdevChunky -PdevFarChunky=R has Chunky generate real chunks in R blocks around the vantage first.
  * <p>
  * -PdevScene=far -PdevFarStore (M1a of the far-terrain work, research/lod/M1.md): the far store on for the run (not
  * saved; its cache -PdevFarStoreCache MB, the config's by default since M1b) and -PdevFarRender=N the render
- * distance for the run (16 loads the whole 512-block square around the vantage at once). Instead of the M0 rounds it
+ * distance for the run (16 loads the whole 512-block square around the vantage at once). Instead of the dump it
  * waits at least a minute until the store has settled (FarStore.settledForChecks for 5 seconds), logging the main
  * thread's time per frame every second while sections wait; then writes the maps of levels 0 to 4 of the same 512-block
  * square (screenshots/shaderscompanion-lod-far-L0.png to -L4.png) and the command's own map, logs the stats, turns
@@ -148,8 +145,8 @@ import org.lwjgl.opengl.GL33C;
  * (shaderscompanion-lod-import-L0.png, -L3.png) and of level 3 over Chunky's whole square (-L3-all.png), logs the stats
  * and the compression measurement, then imports the same again (it should store nothing) and quits.
  * <p>
- * -PdevShadersLate=N: the world loads with Oculus's shaders off and they come on N ticks in (Distant Horizons first,
- * then shaders); the scene follows as usual.
+ * -PdevShadersLate=N: the world loads with Oculus's shaders off and they come on N ticks in; the scene follows as
+ * usual.
  * <p>
  * -PdevScene=corridor: a closed corridor at night like the user's (2026-11-21, V1 to v5): a light grey tile floor, grey
  * walls with brick partitions on both sides, a dark ceiling with light panels every 5 blocks, looking along it
@@ -201,8 +198,7 @@ import org.lwjgl.opengl.GL33C;
  * -PdevQuit (without -PdevDump) logs the status at the title screen and quits: a quick check of the bundled shader
  * pack's install (the status line's last part, and Oculus's "Using shaderpack" line in the log).
  * <p>
- * In the default scene the log also describes three texels just below the horizon of the +X face: with Distant
- * Horizons (-PdevDh) they are LODs (id 49152 and up) lit by daylight (sky light 255, block light 0).
+ * In the default scene the log also describes three texels just below the horizon of the +X face (far ground).
  * Logs the status every 10 seconds, so a run that never draws shows why, and the frame time and the GPU's time per
  * frame (medians of the last 120 frames) at each screenshot.
  */
@@ -251,18 +247,13 @@ public final class DevRun {
     private static final int START_FRAME = 60;
     /** Ticks per timing round: long enough for the 120 timed frames to be all from that round. */
     private static final int TIMING_TICKS = 120;
-    /** The far scene (M0 of the far-terrain work): a high vantage over mountains and sea, -PdevDh for Distant Horizons. */
+    /** The far scene: a high vantage over mountains and sea in its own world. */
     private static final boolean FAR = SCENE.equals("far");
     /** -PdevFarFill: the far scene's fill check instead (a fresh world each run, deleted and made again). */
     private static final boolean FAR_FILL = Boolean.getBoolean("shaderscompanion.devFarFill");
-    /**
-     * -PdevFarFreeze: the far scene pauses Distant Horizons' generation of unvisited terrain from the start (through its
-     * API, not saved), so it times the LODs its database already holds with no generation load.
-     */
-    private static final boolean FAR_FREEZE = Boolean.getBoolean("shaderscompanion.devFarFreeze");
     /** -PdevFarSearch: the far scene logs candidate vantages around the spawn and quits. */
     private static final boolean FAR_SEARCH = Boolean.getBoolean("shaderscompanion.devFarSearch");
-    /** -PdevFarStore: the far scene checks the far store (M1a) instead of timing Distant Horizons. */
+    /** -PdevFarStore: the far scene checks the far store (M1a) instead of the plain wait and dump. */
     private static final boolean FAR_STORE = Boolean.getBoolean("shaderscompanion.devFarStore");
     /** -PdevFarRejoin: the far store check leaves the world and joins it again (M1b). */
     private static final boolean FAR_REJOIN = Boolean.getBoolean("shaderscompanion.devFarRejoin");
@@ -289,8 +280,8 @@ public final class DevRun {
     private static final int DEV_FOV = Integer.getInteger("shaderscompanion.devFov", 0);
     private static int fovBefore = -1;
     /**
-     * The far scene's world is kept between runs (Distant Horizons' database in it grows run by run, so later runs draw
-     * the same terrain); the fill check's is made fresh every run; every other scene's is the usual dev world.
+     * The far scene's world is kept between runs (so later runs draw the same terrain, with Chunky's chunks); the fill
+     * check's is made fresh every run; every other scene's is the usual dev world.
      */
     private static final String WORLD = FAR ? (FAR_FILL ? "shaderscompanion-fill" : System.getProperty("shaderscompanion.devFarWorld", "shaderscompanion-far")) : "shaderscompanion-dev";
     private static boolean worldRequested;
@@ -302,8 +293,8 @@ public final class DevRun {
     /** -PdevNoShaders: the scene may start (100 ticks in the world). */
     private static boolean noShadersReady;
     /**
-     * -PdevShadersLate=N: the world loads with shaders off (Distant Horizons draws its LODs on its own) and Oculus turns
-     * them on N ticks in; the scene follows as usual.
+     * -PdevShadersLate=N: the world loads with shaders off and Oculus turns them on N ticks in; the scene follows as
+     * usual.
      */
     private static final int SHADERS_LATE = Integer.getInteger("shaderscompanion.devShadersLate", 0);
     private static boolean shadersOn = SHADERS_LATE <= 0;
@@ -395,7 +386,7 @@ public final class DevRun {
             setShaders(mc, false);
         }
         if (FAR && !FAR_FILL && mc.getLevelSource().levelExists(WORLD)) {
-            // The far scene's world from an earlier run: loaded, with Distant Horizons' database
+            // The far scene's world from an earlier run: loaded as it is
             mc.schedule(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: loading world {}", WORLD);
                 mc.createWorldOpenFlows().openWorld(WORLD, () -> mc.setScreen(new TitleScreen()));
@@ -472,7 +463,7 @@ public final class DevRun {
     }
 
     private static String frameTiming() {
-        PassProfiler.log(profileTitle != null ? profileTitle : TOGGLE.isEmpty() ? SCENE : TOGGLE + " round " + timingRound);
+        PassProfiler.log(TOGGLE.isEmpty() ? SCENE : TOGGLE + " round " + timingRound);
         return String.format("frame %.2f ms, GPU %.2f ms, the mod's GPU %.2f ms, entities' CPU %.3f ms (medians of the last %d frames)", median(frameMillis),
                 median(gpuMillis), median(modGpuMillis), median(entityMillis), Math.min(framesTimed, TIMED_FRAMES));
     }
@@ -813,10 +804,6 @@ public final class DevRun {
                     // Fresh terrain far from the spawn, looking +X, the way the flight goes
                     mc.player.connection.sendCommand("tp @s " + FILL_X + ".5 " + FILL_Y + " 0.5 -90 " + FAR_PITCH);
                 } else {
-                    if (FAR_FREEZE && dhLoaded()) {
-                        DhProbe.setGeneration(false);
-                        ShadersCompanion.LOGGER.info("Shaders Companion dev run: far scene with Distant Horizons' generation paused");
-                    }
                     server.execute(() -> {
                         var level = server.overworld();
                         if (farY < 0) {
@@ -830,7 +817,6 @@ public final class DevRun {
                         for (int y = farY; y <= farY + 2; y++) {
                             level.setBlock(new BlockPos(FAR_X, y, FAR_Z), Blocks.AIR.defaultBlockState(), 3);
                         }
-                        farGlass(level, false);
                         if (FAR_STORE && Boolean.getBoolean("shaderscompanion.devFarShapes")) {
                             farShapes(level, true);
                         }
@@ -844,8 +830,7 @@ public final class DevRun {
                         mc.schedule(() -> mc.player.connection.sendCommand("tp @s " + FAR_X + ".5 " + farY + " " + FAR_Z + ".5 " + FAR_YAW + " " + FAR_PITCH));
                     });
                 }
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the far scene (DH {}, range {} blocks)", dhLoaded() ? "loaded" : "not loaded",
-                        dhLoaded() ? farDhRange() : 0);
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the far scene");
             } else if (ocean) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000), "weather clear", "gamerule advance_time false"}) {
@@ -1652,7 +1637,7 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the meadow scene");
             } else if (lodMirror) {
                 // A black glass wall ahead, high above the land, so the glass shows the land behind the camera out to
-                // Distant Horizons' LODs
+                // the far terrain
                 mc.options.hideGui = true;
                 int lift = Integer.getInteger("shaderscompanion.devLift", 30);
                 for (String command : new String[]{
@@ -1768,80 +1753,16 @@ public final class DevRun {
             }
             phase = far && FAR_SEARCH ? 9 : far && FAR_FILL ? 7 : 1;
             phaseTick = ticks;
-            farRefTick = ticks;
         } else if (phase == 9) {
             // -PdevFarSearch: the search runs on the server and quits
-        } else if ((phase == 1 || phase >= 10) && far && FAR_STORE && !FAR_DH_SHOT) {
+        } else if ((phase == 1 || phase >= 10) && far && FAR_STORE) {
             farStoreCheck(mc);
-        } else if (phase == 1 && far && FAR_DH_SHOT) {
-            // -PdevFarDhShot: one shot once Distant Horizons has settled, for comparing with the far terrain's (M2b); with
-            // -PdevFarStore -PdevFarDraw the far terrain is on too and must draw nothing (M3a: farTerrain = auto)
-            if (ticks - phaseTick == 1 && FAR_GLASS) {
-                placeGlass(mc, new BlockPos(FAR_X, farY, FAR_Z), FAR_GLASS_YAW);
-            }
-            if (ticks - phaseTick == 200 && FAR_DRAW) {
-                dhGlFramesFrom = FarRenderer.glFramesForChecks();
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons: Far terrain: {}", FarTerrain.terrainStatus());
-            }
-            if (farSettled(mc) && (!FAR_DRAW || ticks - phaseTick > 200)) {
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dh.png",
-                        mc.getMainRenderTarget(), 1, message -> { });
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene: Distant Horizons shot taken | {} | {}", vram(), farProbe(mc, true));
-                if (FAR_DRAW) {
-                    ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons drawing: frames whose hook made far terrain GL calls "
-                                    + "since 10 s in: {} (of {} s); Far terrain: {} | Far store: {}", FarRenderer.glFramesForChecks() - dhGlFramesFrom,
-                            (ticks - phaseTick - 200) / 20, FarTerrain.terrainStatus(), FarStore.status());
-                    // M4: the mod's views draw its far terrain while Distant Horizons draws the screen
-                    ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in the views with Distant Horizons drawing: {} | {}", viewsLine(),
-                            String.join(" | ", DebugOverlay.statusLines()));
-                    try {
-                        ShadersCompanion.LOGGER.info("Shaders Companion dev run, views dumped with Distant Horizons drawing as {}", CubeDump.dump());
-                    } catch (java.io.IOException e) {
-                        ShadersCompanion.LOGGER.error("Shaders Companion dev run: dump failed", e);
-                    }
-                }
-                phase = 2000;
-                phaseTick = ticks;
-            }
-        } else if (phase == 2000) {
-            // M4: with the far terrain on, Distant Horizons' rendering turned off through its API for 10 s (Distant Horizons
-            // writes it to its config file: put the file back afterwards): the mod's check (FarCoexistence, by reflection) must
-            // see it and draw the screen's far terrain again
-            boolean dhOff = FAR_DRAW && dhLoaded();
-            // Ports, checked later: -PdevFarDhOffTicks (600, 30 s) of it, the frames with far terrain GL calls counted from 5 s
-            // in (the mod meshes and uploads first) and a shot at the end
-            int offTicks = Integer.getInteger("shaderscompanion.devFarDhOffTicks", 600);
-            if (dhOff && ticks - phaseTick == 1) {
-                DhProbe.setRendering(false);
-            } else if (dhOff && ticks - phaseTick == 100) {
-                dhGlFramesFrom = FarRenderer.glFramesForChecks();
-            } else if (dhOff && ticks - phaseTick == offTicks) {
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene with Distant Horizons' rendering turned off: frames whose hook made far terrain GL calls "
-                                + "since 5 s in: {} (of {} s); Far terrain: {} | Far store: {}", FarRenderer.glFramesForChecks() - dhGlFramesFrom, (offTicks - 100) / 20,
-                        FarTerrain.terrainStatus(), FarStore.status());
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far terrain in the views with Distant Horizons' rendering off: {}", viewsLine());
-                Screenshot.grab(mc.gameDirectory, "shaderscompanion-fardraw-" + System.getProperty("shaderscompanion.devTag", "run") + "-dhoff.png",
-                        mc.getMainRenderTarget(), 1, message -> { });
-                DhProbe.clearRendering();
-            }
-            if (ticks - phaseTick >= (dhOff ? offTicks + 40 : 40)) {
-                finish(mc);
-            }
-        } else if (phase == 1 && far && !farSettled(mc)) {
-            // The far scene waits until Distant Horizons' LODs (and Chunky's chunks) have settled, at most -PdevWait ticks
+        } else if (phase == 1 && far && !farSettled()) {
+            // The far scene waits 30 seconds, and while Chunky runs at most -PdevWait ticks
         } else if (phase == 7) {
             farFill(mc, false);
         } else if (phase == 8) {
             farFill(mc, true);
-        } else if (phase == 6 && !farRoundReady && ticks - phaseTick >= FAR_SETTLE_TICKS) {
-            // Distant Horizons rebuilds its render data from its database when its rendering comes back on: the round's
-            // timed frames start once the uploaded sections are back to the settled count and bytes
-            farRoundReady = farLodsBack(mc);
-            if (farRoundReady) {
-                phaseTick = ticks - FAR_SETTLE_TICKS;
-            }
-        } else if (phase == 6 && farRoundReady && ticks - phaseTick >= FAR_SETTLE_TICKS + TIMING_TICKS) {
-            farRoundEnd(mc);
         } else if (phase == 1 && corner && ticks - phaseTick < WAIT_TICKS) {
             // Turn from 60 to 30 degrees right of +Z across the glass block's front edge (at 45 degrees) and back
             float progress = 2.0F * (ticks - phaseTick) / WAIT_TICKS;
@@ -2122,7 +2043,7 @@ public final class DevRun {
                     // The chest at +X 4, +Z 2 (face 0), its lid about 0.75 blocks below eye level
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, chest (+X): {}", CubeDump.describeTexel(size * 778 / 1000, size * 39 / 100));
                 } else if (!pool && !hand && !glass && !ocean && !far) {
-                    // Just below the horizon of the +X face (face 0: column 0, row 0): far ground, LODs with Distant Horizons
+                    // Just below the horizon of the +X face (face 0: column 0, row 0): far ground
                     for (int percent : new int[]{46, 43, 40}) {
                         ShadersCompanion.LOGGER.info("Shaders Companion dev run, +X horizon {}%: {}", percent, CubeDump.describeTexel(size / 2, size * percent / 100));
                     }
@@ -2140,14 +2061,7 @@ public final class DevRun {
                 logRayCoverage(mc);
             }
             ShadersCompanion.LOGGER.info("Shaders Companion dev run timing with the mod on: {}", frameTiming());
-            if (far) {
-                // Timing rounds with Distant Horizons on and off, then with the glass walls and the mirror view
-                ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene rounds start: {} | {}", vram(), farProbe(mc, true));
-                timingRound = 0;
-                farRound(mc, 0);
-                phase = 6;
-                phaseTick = ticks;
-            } else if (!TOGGLE.isEmpty() && !shadows) {
+            if (!TOGGLE.isEmpty() && !shadows) {
                 // Timing rounds with the option off, on, off, on..., each with a screenshot
                 timingRound = 0;
                 setPackRound(0);
@@ -2268,7 +2182,7 @@ public final class DevRun {
         }
     }
 
-    // The far scene (-PdevScene=far: M0 of the far-terrain work, research/lod/BASELINE.md)
+    // The far scene (-PdevScene=far)
 
     /**
      * The far scene's vantage and view, the best candidate of -PdevFarSearch in the dev worlds' seed (20261108; 2026-11-22:
@@ -2282,13 +2196,10 @@ public final class DevRun {
     private static int farY = FAR_Y_FIXED;
     /** The far scene's pitch (-PdevPitch, 6 degrees down by default): the horizon a little above the middle. */
     private static final float FAR_PITCH = Integer.getInteger("shaderscompanion.devPitch", 6);
-    /** -PdevWait for the far scene: the longest it waits for Distant Horizons' LODs to settle (30 minutes by default). */
+    /** -PdevWait for the far scene: the longest it waits for Chunky (-PdevFarChunky) to finish (30 minutes by default). */
     private static final int FAR_WAIT_TICKS = Integer.getInteger("shaderscompanion.devWait", 36000);
-    /** Settled: the uploaded LOD sections' count and bytes within 0.5% for this long, after at least FAR_MIN_WAIT. */
-    private static final int FAR_STABLE_TICKS = 2400;
-    private static final int FAR_MIN_WAIT_TICKS = 1200;
-    /** -PdevFarSettle: ticks a far round waits after its changes (a pack reload) before its timed frames. */
-    private static final int FAR_SETTLE_TICKS = Integer.getInteger("shaderscompanion.devFarSettle", 200);
+    /** The far scene's wait without Chunky (30 seconds). */
+    private static final int FAR_PLAIN_WAIT_TICKS = 600;
     /** The fill check: fresh terrain this far along +X from the spawn, at this height, held still and then flown. */
     private static final int FILL_X = 30000;
     private static final int FILL_Y = 300;
@@ -2296,49 +2207,6 @@ public final class DevRun {
     private static final int FILL_FLY_TICKS = Integer.getInteger("shaderscompanion.devFillFly", 2400);
     /** 30 blocks a second. */
     private static final double FILL_SPEED = 1.5;
-    /**
-     * The far scene's timing rounds: Distant Horizons drawing (1, its own rendering and the mod's views) or not (0); the
-     * two black glass walls (1) or none (0); the mirror view's planes (0: the pack's mirror off). Each round reloads the
-     * shader pack.
-     */
-    private static final int[][] FAR_ROUNDS = {
-            {1, 0, 0}, {0, 0, 0}, {1, 0, 0}, {0, 0, 0},
-            {1, 1, 0}, {0, 1, 0}, {1, 1, 1}, {0, 1, 1}, {1, 1, 2}, {0, 1, 2}, {1, 1, 0}, {0, 1, 0}};
-    private static int farRefTick;
-    private static long farRefCount = -1;
-    private static long farRefBytes = -1;
-    private static boolean farGlassPlaced;
-    private static boolean farRoundReady;
-    private static int farBackTicks;
-    private static String profileTitle;
-
-    /** Distant Horizons loaded (-PdevDh): checked here, so DhProbe and its Distant Horizons classes load only then. */
-    private static boolean dhLoaded() {
-        return com.rinkynooble.shaderscompanion.platform.Platform.INSTANCE.isModLoaded("distanthorizons");
-    }
-
-    private static String farLabel(int[] spec) {
-        return "DH " + (spec[0] == 1 ? "on" : "off") + ", " + (spec[1] == 1 ? "glass walls" : "no glass") + ", "
-                + (spec[2] == 0 ? "mirror off" : "mirror " + spec[2] + (spec[2] == 1 ? " plane" : " planes"));
-    }
-
-    private static int farDhRange() {
-        return dhLoaded() ? DhProbe.range() : 0;
-    }
-
-    /** Distant Horizons' LOD sections (DhProbe) seen from the camera along the view, or why there are none. */
-    private static String farProbe(Minecraft mc, boolean f3) {
-        if (!dhLoaded() || mc.player == null) {
-            return "DH probe: Distant Horizons not loaded";
-        }
-        try {
-            float yaw = FAR_FILL ? -90.0F : FAR_YAW;
-            return DhProbe.status(mc.player.getX(), mc.player.getZ(), -Math.sin(Math.toRadians(yaw)), Math.cos(Math.toRadians(yaw)), f3);
-        } catch (RuntimeException e) {
-            return "DH probe failed: " + e;
-        }
-    }
-
     /** Video memory from GL_NVX_gpu_memory_info (the whole GPU's, as the driver reports it), in MiB. */
     private static String vram() {
         if (!org.lwjgl.opengl.GL.getCapabilities().GL_NVX_gpu_memory_info) {
@@ -2354,140 +2222,26 @@ public final class DevRun {
     }
 
     /**
-     * The far scene's wait: logs every 10 seconds and is done once Distant Horizons' uploaded sections have held steady
-     * for two minutes (and Chunky has finished, with -PdevFarChunky), or after -PdevWait ticks.
+     * The far scene's wait: logs every 10 seconds and is done after FAR_PLAIN_WAIT_TICKS (or -PdevWait if less), and with
+     * -PdevFarChunky once Chunky has finished too, or after -PdevWait ticks.
      */
-    private static boolean farSettled(Minecraft mc) {
+    private static boolean farSettled() {
         int waited = ticks - phaseTick;
         if (waited % 200 == 0) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene waiting {} s: frame {} ms, GPU {} ms | {} | {}{}", waited / 20,
-                    String.format("%.2f", median(frameMillis)), String.format("%.2f", median(gpuMillis)), vram(), farProbe(mc, waited % 1200 == 0),
-                    chunkyRunning() ? " | Chunky running" : "");
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene waiting {} s: frame {} ms, GPU {} ms | {}{}", waited / 20,
+                    String.format("%.2f", median(frameMillis)), String.format("%.2f", median(gpuMillis)), vram(), chunkyRunning() ? " | Chunky running" : "");
         }
         if (waited >= FAR_WAIT_TICKS) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene: waited {} s (the most -PdevWait allows); LODs last changed {} s ago{}",
-                    waited / 20, (ticks - farRefTick) / 20, chunkyRunning() ? ", Chunky still running" : "");
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene: waited {} s (the most -PdevWait allows){}", waited / 20,
+                    chunkyRunning() ? ", Chunky still running" : "");
             return true;
         }
-        if (chunkyRunning()) {
-            farRefTick = ticks;
-            return false;
-        }
-        if (!dhLoaded()) {
-            return waited >= Math.min(FAR_WAIT_TICKS, 600);
-        }
-        if (waited % 20 == 0) {
-            long[] now = DhProbe.counts();
-            if (Math.abs(now[0] - farRefCount) > Math.max(2, farRefCount / 200) || Math.abs(now[1] - farRefBytes) > Math.max(65536, farRefBytes / 200)) {
-                farRefCount = now[0];
-                farRefBytes = now[1];
-                farRefTick = ticks;
-            }
-        }
-        if (waited >= FAR_MIN_WAIT_TICKS && ticks - farRefTick >= FAR_STABLE_TICKS) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene settled after {} s: {} uploaded sections, {} MiB, steady for {} s", waited / 20,
-                    farRefCount, String.format("%.1f", farRefBytes / 1048576.0), (ticks - farRefTick) / 20);
-            return true;
-        }
-        return false;
-    }
-
-    /** Applies a far round: Distant Horizons drawing or not, the glass walls, the pack's mirror and its planes (a reload). */
-    private static void farRound(Minecraft mc, int round) {
-        int[] spec = FAR_ROUNDS[round];
-        boolean dh = spec[0] == 1;
-        boolean glassWanted = spec[1] == 1;
-        if (glassWanted != farGlassPlaced) {
-            MinecraftServer server = mc.getSingleplayerServer();
-            server.execute(() -> farGlass(server.overworld(), glassWanted));
-            farGlassPlaced = glassWanted;
-        }
-        try {
-            Iris.getShaderPackOptionQueue().put("COMPANION_MIRROR", Boolean.toString(spec[2] > 0));
-            if (spec[2] > 0) {
-                Iris.getShaderPackOptionQueue().put("COMPANION_MIRROR_PLANES", Integer.toString(spec[2]));
-            }
-            // Distant Horizons' rendering changed through its API: Oculus's own check reloads the pack (with the queued
-            // options) when it sees the change. A reload of our own at the same time, before that check, compiled
-            // dh_terrain with the old state and failed ("dhMaterialId" declared twice), so Oculus reloads it here
-            boolean before = net.irisshaders.iris.compat.dh.DHCompat.hasRenderingEnabled();
-            if (dhLoaded()) {
-                DhProbe.setRendering(dh);
-            }
-            if (!dhLoaded() || before == dh) {
-                Iris.reload();
-            } else {
-                net.irisshaders.iris.compat.dh.DHCompat.checkFrame();
-            }
-        } catch (Exception e) {
-            ShadersCompanion.LOGGER.error("Shaders Companion dev run: far round {} failed", round, e);
-        }
-        farRoundReady = false;
-        farBackTicks = 0;
-        ShadersCompanion.LOGGER.info("Shaders Companion dev run: far round {}: {}", round, farLabel(spec));
-    }
-
-    /**
-     * A far round with Distant Horizons on may start timing once its uploaded sections are back to at least 99% of the
-     * settled count and 98% of the settled bytes (checked once a second), or after a minute (logged either way).
-     */
-    private static boolean farLodsBack(Minecraft mc) {
-        if (!dhLoaded() || FAR_ROUNDS[timingRound][0] == 0 || farRefCount <= 0) {
-            return true;
-        }
-        if (++farBackTicks % 20 != 0) {
-            return false;
-        }
-        long[] now = DhProbe.counts();
-        boolean back = now[0] >= farRefCount * 0.99 && now[1] >= farRefBytes * 0.98;
-        if (back || farBackTicks >= 1200) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, far round {}: LODs {} after {} s more ({} of {} sections, {} of {} MiB)", timingRound,
-                    back ? "back" : "not back", farBackTicks / 20, now[0], farRefCount, String.format("%.1f", now[1] / 1048576.0),
-                    String.format("%.1f", farRefBytes / 1048576.0));
-            return true;
-        }
-        return false;
-    }
-
-    private static void farRoundEnd(Minecraft mc) {
-        int[] spec = FAR_ROUNDS[timingRound];
-        String[] lines = DebugOverlay.statusLines();
-        profileTitle = "far round " + timingRound + ": " + farLabel(spec);
-        ShadersCompanion.LOGGER.info("Shaders Companion dev run timing, far round {} ({}): {} | {} | {} | {}", timingRound, farLabel(spec), frameTiming(), vram(),
-                lines.length > 4 ? lines[1] + " | " + lines[3] + " | " + lines[4] : "", farProbe(mc, false));
-        profileTitle = null;
-        Screenshot.grab(mc.gameDirectory, prefix + "-far" + timingRound + ".png", mc.getMainRenderTarget(), 1, message -> { });
-        if (HEAP) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, heap in far round {} ({}): {}", timingRound, farLabel(spec), heapLine());
-        }
-        phaseTick = ticks;
-        if (++timingRound < FAR_ROUNDS.length) {
-            farRound(mc, timingRound);
-            return;
-        }
-        // Back to Distant Horizons drawing, the mod's setting on, no glass
-        if (dhLoaded()) {
-            DhProbe.clearRendering();
-            DhProbe.clearGeneration();
-        }
-        MinecraftServer server = mc.getSingleplayerServer();
-        server.execute(() -> farGlass(server.overworld(), false));
-        ShadersCompanion.LOGGER.info("Shaders Companion dev run, far scene done: {} | {}", vram(), farProbe(mc, true));
-        finish(mc);
-    }
-
-    /**
-     * The far scene's two black glass walls, 4 blocks to either side of the camera along the view, from 3 blocks below
-     * the feet to 6 above and from 3 behind to 12 ahead: placed only in air, removed only where they are glass.
-     */
-    private static void farGlass(net.minecraft.server.level.ServerLevel level, boolean place) {
-        glassWalls(level, new BlockPos(FAR_X, farY, FAR_Z), FAR_YAW, place);
+        return !chunkyRunning() && waited >= Math.min(FAR_WAIT_TICKS, FAR_PLAIN_WAIT_TICKS);
     }
 
     /**
      * Two black glass walls, 4 blocks to either side of a spot along a heading, from 3 blocks below it to 6 above and
-     * from 3 behind to 12 ahead: placed only in air, removed only where they are glass (the far scene's, and M4's at a
-     * held camera).
+     * from 3 behind to 12 ahead: placed only in air, removed only where they are glass (M4's at a held camera).
      */
     private static void glassWalls(net.minecraft.server.level.ServerLevel level, BlockPos at, float yaw, boolean place) {
         double forwardX = -Math.sin(Math.toRadians(yaw));
@@ -2511,8 +2265,8 @@ public final class DevRun {
 
     /**
      * The fill check (-PdevFarFill), in a fresh world: from FILL_X (30,000 blocks along +X, never generated) held still
-     * for -PdevFillHold ticks, then flown along +X at 30 blocks a second for -PdevFillFly ticks; Distant Horizons'
-     * sections logged once a second (DhProbe: the count, and how far along the flight line they reach).
+     * for -PdevFillHold ticks, then flown along +X at 30 blocks a second for -PdevFillFly ticks; the frame logged once a
+     * second, the far store every 10 seconds.
      */
     private static void farFill(Minecraft mc, boolean flying) {
         if (mc.player == null) {
@@ -2528,9 +2282,9 @@ public final class DevRun {
         mc.player.setXRot(FAR_PITCH);
         mc.player.xRotO = FAR_PITCH;
         if (t % 20 == 0) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, fill {} {} s at x {}: frame {} ms, GPU {} ms | {}", flying ? "fly" : "hold", t / 20,
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, fill {} {} s at x {}: frame {} ms, GPU {} ms{}", flying ? "fly" : "hold", t / 20,
                     String.format("%.0f", mc.player.getX()), String.format("%.2f", median(frameMillis)), String.format("%.2f", median(gpuMillis)),
-                    farProbe(mc, t % 200 == 0));
+                    t % 200 == 0 ? " | Far store: " + FarStore.status() : "");
         }
         if (!flying && t >= FILL_HOLD_TICKS) {
             phase = 8;
@@ -2742,7 +2496,7 @@ public final class DevRun {
                 level.setBlock(at.offset(x, y - at.getY(), 90), y == 65 && Math.floorMod(x, 8) == 0 ? light : wall, 2);
             }
         }
-        // -PdevMetal: iron towers (Distant Horizons' METAL block material, beyond the chunk terrain at render distance 5)
+        // -PdevMetal: iron towers (metal far terrain, beyond the chunk terrain at render distance 5)
         var tower = Boolean.getBoolean("shaderscompanion.devMetal") ? Blocks.IRON_BLOCK.defaultBlockState() : wall;
         for (int tx = -60; tx <= 60; tx += 10) {
             int height = 10 + Math.floorMod(tx * 7, 4) * 5;
@@ -3848,15 +3602,12 @@ public final class DevRun {
 
     /** -PdevFarDraw: the far store check draws the far terrain in its debug view (M2b). */
     private static final boolean FAR_DRAW = Boolean.getBoolean("shaderscompanion.devFarDraw");
-    /** -PdevFarDhShot: the far scene with Distant Horizons takes one shot once it has settled, and quits. */
-    private static final boolean FAR_DH_SHOT = Boolean.getBoolean("shaderscompanion.devFarDhShot");
     /** -PdevFarOverlay (M3a): the debug view even while the pack binds the far textures. */
     private static final boolean FAR_OVERLAY = Boolean.getBoolean("shaderscompanion.devFarOverlay");
     /** -PdevFarShort (M3a): no second round with level 0's caves filled. */
     private static final boolean FAR_SHORT = Boolean.getBoolean("shaderscompanion.devFarShort");
     /** -PdevFarDim: the far terrain check ends with a trip to the Nether and back (M3a: nothing drawn there). */
     private static final boolean FAR_DIM = Boolean.getBoolean("shaderscompanion.devFarDim");
-    private static long dhGlFramesFrom;
     private static long dimGlFramesFrom;
     private static long[] jitterFrom;
 
@@ -4111,9 +3862,9 @@ public final class DevRun {
     private static final int FAR_HOLD_Y = Integer.getInteger("shaderscompanion.devFarHoldY", 0);
     private static boolean farHolding;
     /**
-     * M4: -PdevFarGlass puts two black glass walls (glassWalls) at the held camera (-PdevFarHoldY) or, with
-     * -PdevFarDhShot, at the vantage, along -PdevFarGlassYaw (the camera's heading by default), so the mirror view
-     * shows the far terrain; removed at the end. The vantage's view then turns to -PdevYaw.
+     * M4: -PdevFarGlass puts two black glass walls (glassWalls) at the held camera (-PdevFarHoldY), along
+     * -PdevFarGlassYaw (the camera's heading by default), so the mirror view shows the far terrain; removed at the end.
+     * The vantage's view turns to -PdevYaw from the start.
      */
     private static final boolean FAR_GLASS = Boolean.getBoolean("shaderscompanion.devFarGlass");
     private static final float FAR_GLASS_YAW = Integer.getInteger("shaderscompanion.devFarGlassYaw", (int) FAR_SHIFT_YAW);
@@ -4795,9 +4546,6 @@ public final class DevRun {
         }
         if (!shadersOn) {
             setShaders(mc, true);
-        }
-        if (System.getProperty("shaderscompanion.devDh") != null) {
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run: Distant Horizons range {}", farDhRange());
         }
         if (Boolean.getBoolean("shaderscompanion.devCommands")) {
             // Which of the mod's handlers the patched game classes hold (a mixin that never applied leaves none)

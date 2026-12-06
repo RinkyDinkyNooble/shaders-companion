@@ -32,9 +32,6 @@
     "iris": "${iris_fabric_version_range}",
     "sodium": "${sodium_fabric_version_range}"
   },
-  "suggests": {
-    "distanthorizons": "*"
-  },
   "custom": {
     "credits": "Draws Sodium's chunk meshes for shader packs running in Iris. Sodium is made by JellySquid and IMS212; Iris by coderbot, IMS212 and the Iris team. Neither is affiliated with this mod. Includes ABZA Shader as a separate file under its own licence (GPL-3.0; a fork of Sundial Lite by GeForceLegend; source at https://github.com/RinkyDinkyNooble/abza-shader-pack)."
   }

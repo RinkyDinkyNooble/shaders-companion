@@ -47,10 +47,3 @@ config="shaderscompanion.mixins.json"
     versionRange="${sodium_version_range}"
     ordering="AFTER"
     side="CLIENT"
-
-[[dependencies.${mod_id}]]
-    modId="distanthorizons"
-    type="optional"
-    versionRange="*"
-    ordering="NONE"
-    side="CLIENT"

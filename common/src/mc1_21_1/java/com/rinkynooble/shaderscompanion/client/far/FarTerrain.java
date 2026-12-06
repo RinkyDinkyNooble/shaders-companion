@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.shaders.FogShape;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -24,8 +25,8 @@ import net.minecraft.world.level.material.FogType;
  * ({@link StateColors}), and the finished meshes taken from the residency's outbox and, while the far terrain is drawn,
  * sent to the GPU ({@link FarGpuBuffers}, within a byte budget a frame) for {@link FarRenderer} and {@link FarViews}.
  * With meshing alone ({@code far mesh on}, the dev checks) the meshes are only held and counted (M2a). Also the commands
- * that switch it. It is drawn with the store running, {@code farTerrain} not off and, with {@code auto}, neither Distant
- * Horizons drawing far terrain nor a Voxy mod loaded, in every dimension.
+ * that switch it. It is drawn with the store running, {@code farTerrain} not off and, with {@code auto}, no Voxy mod
+ * loaded, in every dimension.
  */
 public final class FarTerrain {
     // Far terrain meshing (M2a): the switch (not saved), the last view posted, and the meshes the render thread holds
@@ -57,17 +58,18 @@ public final class FarTerrain {
     /** For the debug view over the frame (the pack doesn't read the far terrain), or alone. */
     public static final int MODE_OVERLAY = 3;
     private static int drawMode;
-    /** Why far terrain isn't drawn here (farTerrain off, Distant Horizons, Voxy), or null. */
+    /** Why far terrain isn't drawn here (farTerrain off, a Voxy mod), or null. */
     private static String blocked;
-    /** Distant Horizons' rendering, asked through its API every 30 frames. */
-    private static boolean dhDrawing;
-    private static int dhCheckIn;
+    /** Mod ids a Voxy build may use (Voxy's Modrinth slug first; no public page states the id). */
+    private static final String[] VOXY_IDS = {"voxy", "neovoxy", "neo_voxy"};
+    private static String voxy;
+    private static boolean voxyChecked;
     /** Dev checks: the debug view even while the pack reads the far terrain (-PdevFarOverlay). */
     static boolean forcedOverlay;
     /**
      * The far terrain is drawn into the mod's own views this frame (M4, FarViews): far terrain on, farTerrainInViews on and
-     * the shader pack reading the cube or the mirror view; also while Distant Horizons or a Voxy mod draws the screen's
-     * far terrain, since nothing else draws far terrain into the views.
+     * the shader pack reading the cube or the mirror view; also while a Voxy mod draws the screen's far terrain, since
+     * nothing else draws far terrain into the views.
      */
     private static boolean viewsOn;
 
@@ -84,8 +86,8 @@ public final class FarTerrain {
      * here; for the pack while it binds the info texture (as far_info, jittered, or far_info_still); otherwise the debug
      * view when it is on ({@code farTerrainDebug}, the dev checks, {@code far show alone}, which also wins over the pack).
      */
-    private static int decideMode(Minecraft mc) {
-        blocked = blockedReason(mc);
+    private static int decideMode() {
+        blocked = blockedReason();
         if (!FarStore.active || FarStore.failure != null || !Config.ENABLED.get() || blocked != null) {
             return MODE_NONE;
         }
@@ -144,25 +146,32 @@ public final class FarTerrain {
     }
 
     /** Why far terrain isn't drawn here, or null (M3-PLAN.md, "Coexistence"). */
-    private static String blockedReason(Minecraft mc) {
+    private static String blockedReason() {
         String setting = farTerrainSetting();
         if (setting.equals("off")) {
             return "farTerrain is off (/shaderscompanion far on, or far mode auto)";
         }
         if (setting.equals("auto")) {
-            if (--dhCheckIn <= 0) {
-                dhCheckIn = 30;
-                dhDrawing = FarCoexistence.distantHorizonsDrawing();
-            }
-            if (dhDrawing) {
-                return "Distant Horizons draws far terrain (farTerrain = companion draws the mod's too)";
-            }
-            String voxy = FarCoexistence.voxyLoaded();
+            String voxy = voxyLoaded();
             if (voxy != null) {
                 return "a Voxy mod (" + voxy + ") is loaded (farTerrain = companion draws the mod's far terrain too)";
             }
         }
         return null;
+    }
+
+    /** The id of a loaded Voxy mod, or null (by mod id only, through the loader's mod list). */
+    private static String voxyLoaded() {
+        if (!voxyChecked) {
+            voxyChecked = true;
+            for (String id : VOXY_IDS) {
+                if (Platform.INSTANCE.isModLoaded(id)) {
+                    voxy = id;
+                    break;
+                }
+            }
+        }
+        return voxy;
     }
 
     /** Meshing runs: the far terrain is drawn on screen or into the views (unless it can't draw here), or {@code far mesh on}. */
@@ -229,7 +238,7 @@ public final class FarTerrain {
     /** The far terrain's part of the frame: the switch, the camera for the residency, the colour table, the finished meshes. */
     static void frame(Minecraft mc, Camera camera) {
         FarWorker w = FarStore.worker;
-        drawMode = decideMode(mc);
+        drawMode = decideMode();
         viewsOn = viewsWanted();
         boolean on = meshingOn();
         if (w.meshingWanted != on) {
@@ -347,8 +356,8 @@ public final class FarTerrain {
                     : FarRenderer.problem() != null ? "off: " + FarRenderer.problem()
                     : "off: the shader pack doesn't read far terrain and the debug view is hidden (/shaderscompanion far show)";
         };
-        if (drawMode != MODE_NONE && farTerrainSetting().equals("companion") && (FarCoexistence.distantHorizonsDrawing() || FarCoexistence.voxyLoaded() != null)) {
-            path += " (farTerrain = companion: " + (FarCoexistence.voxyLoaded() != null ? "a Voxy mod" : "Distant Horizons") + " draws far terrain too)";
+        if (drawMode != MODE_NONE && farTerrainSetting().equals("companion") && voxyLoaded() != null) {
+            path += " (farTerrain = companion: a Voxy mod draws far terrain too)";
         }
         if (viewsOn) {
             path += drawMode == MODE_NONE ? "; drawn into the mod's views only: " + FarViews.status() : "; in the mod's views: " + FarViews.status();
@@ -389,15 +398,15 @@ public final class FarTerrain {
                 + "a shader pack that reads it (ABZA Shader 3) draws it; /shaderscompanion far show shows it without one, in the debug view" : "Far terrain off (what is stored stays on disk)";
     }
 
-    /** The {@code far mode auto|companion|off} command: whose far terrain is drawn (saved in the config). */
+    /** The {@code far mode auto|companion|off} command: whether the mod's far terrain is drawn (saved in the config). */
     public static String setFarTerrainMode(String mode) {
         Config.FAR_TERRAIN.set(mode);
         Config.FAR_TERRAIN.save();
         String needs = !(FarStore.forcedOn || Config.FAR_STORE.get()) ? "; it needs farStore on (/shaderscompanion far on)" : "";
         return switch (mode) {
-            case "companion" -> "Far terrain: the mod's own, even while Distant Horizons draws far terrain or a Voxy mod is loaded" + needs;
+            case "companion" -> "Far terrain: the mod's own, even while a Voxy mod is loaded" + needs;
             case "off" -> "Far terrain: none of the mod's (the store keeps filling while farStore is on)";
-            default -> "Far terrain: the mod's own, unless Distant Horizons draws far terrain or a Voxy mod is loaded" + needs;
+            default -> "Far terrain: the mod's own, unless a Voxy mod is loaded" + needs;
         };
     }
 

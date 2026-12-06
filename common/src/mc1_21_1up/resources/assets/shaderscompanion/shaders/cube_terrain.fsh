@@ -6,7 +6,7 @@ uniform float u_AlphaCutoff; // the pass's: 0.1 for cut-out blocks (Iris's verte
 uniform int u_HasNormal; // 0: the shader pack uses no normals, so Iris's vertices carry none: worked out here
 
 uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
-uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the LOD range
+uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the far range
 uniform float u_Near;
 
 in vec2 v_TexCoord;

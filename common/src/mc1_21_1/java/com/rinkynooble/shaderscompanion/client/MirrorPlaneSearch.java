@@ -47,8 +47,8 @@ import org.joml.Vector4f;
  * stopped most rays into a strip of water seen past a grassy bank. A ray going down that reaches nothing in that
  * distance is followed on to the water levels seen so far and the sea level, checked for solid blocks along the way, so a lake far
  * below (seen from a tower) still counts. One that leaves the chunk terrain's range going down without meeting
- * anything may meet a lower water level's Distant Horizons LODs past it: its cell counts towards the drawn part of the
- * view for those levels and keeps a mirrored one from being let go, and at half weight towards the share of those that
+ * anything may meet a lower water level's far water (the far terrain's) past it: its cell counts towards the drawn part
+ * of the view for those levels and keeps a mirrored one from being let go, and at half weight towards the share of those that
  * rays hit too (it may as well be land).
  * <p>
  * Screen positions here are in screen halves: -1 to 1 across the screen, as a tangent of the view's angle.
@@ -96,7 +96,7 @@ final class MirrorPlaneSearch {
     private static final float MAX_STEP_SECONDS = 0.1F;
     /**
      * A cell whose ray leaves the terrain's range above a water level that rays hit counts this much towards the level's
-     * share: its Distant Horizons water may go on there, or land.
+     * share: its far water may go on there, or land.
      */
     private static final float PAST_TERRAIN_WEIGHT = 0.5F;
     /** Share of the weighted screen a plane must cover to be mirrored; a chosen one stays down to half of it. */
@@ -666,8 +666,8 @@ final class MirrorPlaneSearch {
             if (plane == NO_PLANE) {
                 continue;
             }
-            // A water level is seen too where rays leave the terrain's range above it (its Distant Horizons water may
-            // go on), for PAST_TERRAIN_HOLD_NANOS after a ray last hit it
+            // A water level is seen too where rays leave the terrain's range above it (its far water may go on), for
+            // PAST_TERRAIN_HOLD_NANOS after a ray last hit it
             boolean holdsPastTerrain = now - slotHit[slot] < PAST_TERRAIN_HOLD_NANOS && isWaterLevel(plane);
             for (int cell = 0; cell < CELLS; cell++) {
                 if (cellPlanes[cell] == plane) {
