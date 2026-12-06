@@ -227,7 +227,7 @@ public final class DebugOverlay {
         int x0 = 4;
         int y0 = 4;
         graphics.fill(x0 - 2, y0 - 2, x0 + face * 3 + 2, y0 + face * 2 + 2, 0xC0101010);
-        if (textureWidth > 0) {
+        if (textureWidth > 1) {
             // GL textures start at the bottom row, the GUI at the top, so the image is drawn flipped.
             graphics.blit(CubeTextures.PREVIEW_ID, x0, y0, face * 3, face * 2, 0.0F, textureHeight, textureWidth, -textureHeight, textureWidth, textureHeight);
         }

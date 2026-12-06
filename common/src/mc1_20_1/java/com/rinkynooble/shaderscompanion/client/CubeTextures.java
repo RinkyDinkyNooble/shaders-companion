@@ -102,7 +102,12 @@ public final class CubeTextures {
         LATTICE_INFO.allocate(8, 1);
         INFO.allocate(INFO_WIDTH, 1);
         MIRROR_INFO.allocate(MIRROR_INFO_WIDTH, MirrorView.MAX_PLANES);
-        // Until the mirror view is first drawn, its textures are 1 x 1, so a pack binding them never gets Minecraft's missing texture
+        // Until a view is first drawn, its textures are 1 x 1 (zeroed): a pack binding them gets neither Minecraft's missing
+        // texture nor a name without a texture (the views wait for the pack to read them before they first draw)
+        ALBEDO.allocate(1, 1);
+        DATA.allocate(1, 1);
+        DISTANCE.allocate(1, 1);
+        PREVIEW.allocate(1, 1);
         MIRROR_ALBEDO.allocate(1, 1);
         MIRROR_DATA.allocate(1, 1);
         MIRROR_DISTANCE.allocate(1, 1);
