@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.forge;
 
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.client.Fluids;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
@@ -49,6 +50,9 @@ final class ForgeClient {
 
     private static void onLevelUnload(LevelEvent.Unload event) {
         ClientInit.levelUnloaded(event.getLevel());
+        if (event.getLevel().isClientSide()) {
+            Fluids.forgetWorld();
+        }
     }
 
     private static void onChunkLoad(ChunkEvent.Load event) {

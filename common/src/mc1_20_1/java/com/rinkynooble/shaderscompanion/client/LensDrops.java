@@ -209,8 +209,8 @@ final class LensDrops {
     }
 
     /**
-     * One frame: reads the camera's turn and movement since the last frame (skipping pauses and teleports) and steps the
-     * drops. Render thread.
+     * One frame: reads the camera's turn and movement since the last frame (skipping pauses, the pause menu and
+     * teleports) and steps the drops. Render thread.
      */
     static void frame(Camera camera, long now) {
         Minecraft mc = Minecraft.getInstance();
@@ -219,7 +219,8 @@ final class LensDrops {
         float pitch = camera.getXRot();
         Vec3 position = camera.getPosition();
         float seconds = (now - lastNanos) / 1.0e9F;
-        boolean jumped = Float.isNaN(lastYaw) || lastPosition == null || position.distanceToSqr(lastPosition) > 4.0 || seconds <= 0.0F || seconds > 0.25F;
+        boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || position.distanceToSqr(lastPosition) > 4.0 || seconds <= 0.0F
+                || seconds > 0.25F;
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
         Vector3f look = camera.getLookVector();
@@ -441,8 +442,8 @@ final class LensDrops {
     }
 
     /**
-     * Writes the drops, trails and grid into the table's rows 5 to 31 and the counts into row 0, texel 3 (after the
-     * camera row is put in place). Nothing to write once the lens is empty and that was written.
+     * Writes the drops, trails and grid into the table's rows 5 to 31 (their counts are in the camera row, row 0, texel
+     * 3). Nothing to write once the lens is empty and that was written.
      */
     static void upload(int textureId) {
         if (count == 0 && trails == 0) {
@@ -503,7 +504,7 @@ final class LensDrops {
         data[at + 3] = e;
     }
 
-    /** Trail i's two texels: rows 2 and 3 for the first 256, 4 and 5 for the rest (as rows of the trail block). */
+    /** Trail i's two texels: the table's rows 7 and 9 for the first 256, 8 and 10 for the rest (rows 2 to 5 of {@link #data}). */
     private static void putTrail(int i, float x0, float y0, float x1, float y1, float w0, float w1, float fade, float trailSeed) {
         int column = i % Fluids.SLOTS;
         int row = TRAIL_ROW - FIRST_ROW + i / Fluids.SLOTS;

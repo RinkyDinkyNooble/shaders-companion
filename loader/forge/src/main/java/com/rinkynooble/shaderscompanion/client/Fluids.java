@@ -95,6 +95,8 @@ public final class Fluids {
     private static final Map<FluidType, Integer> slots = new IdentityHashMap<>();
     private static final List<Entry> entries = new ArrayList<>();
     private static FloatBuffer cameraRow;
+    /** Whether row 0 holds a camera row (magic set), which {@link #unlink} zeroes. */
+    private static boolean linked;
     private static int frame;
     private static int cameraSlot;
     private static long enteredNanos;
@@ -158,15 +160,27 @@ public final class Fluids {
             return;
         }
         if (!Config.ENABLED.get() || !Config.FLUIDS.get()) {
+            clearTable();
             status = "turned off in the config";
             return;
         }
         try {
             build(ids);
         } catch (Throwable t) {
+            clearTable();
             status = "stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't build the fluid table", t);
         }
+    }
+
+    /** No table for this pipeline: no slots, nothing to upload (the next frame unlinks it), no liquid the camera is in or left. */
+    private static void clearTable() {
+        slots.clear();
+        entries.clear();
+        tableRows = null;
+        uploadPending = false;
+        cameraSlot = 0;
+        lastSlot = 0;
     }
 
     private static void build(Object2IntMap<BlockState> ids) {
@@ -183,19 +197,29 @@ public final class Fluids {
         }
         Map<FluidType, Fluid> sources = new IdentityHashMap<>();
         for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
-            if (fluid.isSource(fluid.defaultFluidState()) || !sources.containsKey(fluid.getFluidType())) {
-                sources.put(fluid.getFluidType(), fluid);
+            try {
+                if (fluid.isSource(fluid.defaultFluidState()) || !sources.containsKey(fluid.getFluidType())) {
+                    sources.put(fluid.getFluidType(), fluid);
+                }
+            } catch (RuntimeException | LinkageError t) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: can't read the fluid {}", ForgeRegistries.FLUIDS.getKey(fluid), t);
             }
         }
         add(new ResourceLocation("minecraft", "water"), ForgeMod.WATER_TYPE.get(), sources);
         add(new ResourceLocation("minecraft", "lava"), ForgeMod.LAVA_TYPE.get(), sources);
         int skipped = 0;
+        int broken = 0;
         for (Map.Entry<ResourceLocation, FluidType> e : types.entrySet()) {
             if (entries.size() >= SLOTS - 1) {
                 skipped++;
                 continue;
             }
-            add(e.getKey(), e.getValue(), sources);
+            try {
+                add(e.getKey(), e.getValue(), sources);
+            } catch (RuntimeException | LinkageError t) {
+                broken++;
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {} left out of the table after an error", e.getKey(), t);
+            }
         }
         List<String> problems = new ArrayList<>();
         readUserFile(problems);
@@ -209,7 +233,13 @@ public final class Fluids {
             if (slot == null || slot == WATER || slot == LAVA) {
                 continue;
             }
-            Block block = fluid.defaultFluidState().createLegacyBlock().getBlock();
+            Block block;
+            try {
+                block = fluid.defaultFluidState().createLegacyBlock().getBlock();
+            } catch (RuntimeException | LinkageError t) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: no block for the fluid {}", ForgeRegistries.FLUIDS.getKey(fluid), t);
+                continue;
+            }
             if (block == Blocks.AIR || !done.add(block)) {
                 continue;
             }
@@ -235,8 +265,9 @@ public final class Fluids {
         }
         tableRows = rows;
         uploadPending = true;
-        status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s; %.0f ms", entries.size(), blocks, states,
-                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", (System.nanoTime() - start) / 1.0e6)
+        status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s%s; %.0f ms", entries.size(), blocks, states,
+                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", broken > 0 ? ", " + broken + " left out after an error (see the log)" : "",
+                (System.nanoTime() - start) / 1.0e6)
                 + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in " + FILE + " (see the log)");
         ShadersCompanion.LOGGER.info("Shaders Companion fluids: {}", status);
         for (Entry entry : entries) {
@@ -255,11 +286,9 @@ public final class Fluids {
         rows[at + 3] = a;
     }
 
-    /** A liquid's slot, with the values the game gives it. */
+    /** A liquid's slot, with the values the game gives it; nothing is added when reading them throws. */
     private static void add(ResourceLocation id, FluidType type, Map<FluidType, Fluid> sources) {
         Entry entry = new Entry(entries.size() + 1, id);
-        entries.add(entry);
-        slots.put(type, entry.slot);
         entry.viscosity = Math.max(0.0F, type.getViscosity() / 1000.0F);
         entry.density = type.getDensity() / 1000.0F;
         entry.heat = type.getTemperature();
@@ -321,9 +350,10 @@ public final class Fluids {
         }
         System.arraycopy(fog, 0, entry.fog, 0, 3);
         entry.sight = fogEnd > 0.0F ? fogEnd : molten ? 1.5F : translucent ? 12.0F : 3.0F;
+        entries.add(entry);
+        slots.put(type, entry.slot);
     }
 
-    /** Mean colour (linear) and alpha of a block atlas sprite's first frame. */
     /**
      * A modded liquid's colour (linear) and opacity, for the far terrain: its table entry's (the user's file applied), or
      * else worked out from the liquid as the table would. Null for water and lava, which keep their own (render thread).
@@ -363,6 +393,7 @@ public final class Fluids {
         return false;
     }
 
+    /** Mean colour (linear) and alpha of a block atlas sprite's first frame. */
     private static float[] spriteColour(ResourceLocation texture) {
         TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(texture);
         int width = sprite.contents().width();
@@ -516,9 +547,11 @@ public final class Fluids {
     private static void updateUnguarded(Minecraft mc, Camera camera) {
         if (mc.level == null || !Config.ENABLED.get() || !IrisApi.getInstance().isShaderPackInUse()) {
             demand.reset();
+            unlink();
             return;
         }
         if (!demand.update() || tableRows == null) {
+            unlink();
             return;
         }
         CubeTextures.FLUID_TABLE.allocate(SLOTS, ROWS);
@@ -592,12 +625,42 @@ public final class Fluids {
             org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
                     org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
         }
+        linked = true;
         LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
+    }
+
+    /** Takes the drops off the lens and, once, zeroes the camera row (magic 0: the pack reads no table). */
+    private static void unlink() {
+        LensDrops.clear();
+        if (!linked) {
+            return;
+        }
+        linked = false;
+        if (cameraRow == null) {
+            cameraRow = MemoryUtil.memAllocFloat(16);
+        }
+        cameraRow.clear();
+        for (int i = 0; i < 16; i++) {
+            cameraRow.put(0.0F);
+        }
+        cameraRow.flip();
+        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
+            org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
+                    org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
+        }
+    }
+
+    /** Lets the world go (it is unloading): the camera is in no liquid and left none, and the lens is clear. */
+    public static void forgetWorld() {
+        cameraSlot = 0;
+        lastSlot = 0;
+        lastSeconds = 0.0F;
+        LensDrops.clear();
     }
 
     /** For the debug overlay: the table's state and the liquid the camera is in. */
     static String statusLine() {
-        String camera = cameraSlot == 0 ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
+        String camera = cameraSlot == 0 || cameraSlot > entries.size() ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
         return status + camera + LensDrops.status();
     }
 
