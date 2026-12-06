@@ -10,8 +10,9 @@ import org.lwjgl.system.MemoryStack;
 
 /**
  * The GL state the mod's drawing changes, read from GL before drawing and put back afterwards, in GL and in
- * Minecraft's record alike (see {@link Gl}). From capture to restore texture unit 0 is the active one, and it has no
- * sampler object bound: since 1.21.5 Minecraft binds a sampler object to every unit it draws with and leaves it there,
+ * Minecraft's record alike (see {@link Gl}); the vertex array and the array buffer aren't read but left unbound, and
+ * the clip distances are left to whoever enables them. From capture to restore texture unit 0 is the active one, and it
+ * has no sampler object bound: since 1.21.5 Minecraft binds a sampler object to every unit it draws with and leaves it there,
  * and a sampler overrides the texture's own filtering (an integer texture under a linear sampler even reads as zero).
  */
 public record GlState(int drawFramebuffer, int readFramebuffer, int[] viewport, int[] scissorBox, int program, int activeTexture,

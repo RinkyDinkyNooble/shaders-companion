@@ -38,7 +38,7 @@ import net.minecraft.world.phys.shapes.Shapes;
  * by the sky in the day, by a lamp outside the door at night. While the light leak fix is on ({@link LightLeaks}) and the
  * shader pack's {@link #OPTION} is on (off by default: the room's light changes at once when a door opens or closes), the
  * client works out near each closed door the light as it would be with the door solid, and chunk meshes
- * ({@code WorldSliceLightMixin}), entities, block entities and the shader pack's eye brightness ({@code LightEngineMixin})
+ * ({@code LightDataAccessMixin}), entities, block entities and the shader pack's eye brightness ({@code LightEngineMixin})
  * take that light. The server's light, and so mob spawning, is untouched.
  * <p>
  * How: the light engine's own way of taking light out when a block turns solid. From each closed door the light that

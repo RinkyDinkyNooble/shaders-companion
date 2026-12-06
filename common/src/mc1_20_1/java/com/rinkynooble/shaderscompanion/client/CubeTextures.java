@@ -57,9 +57,12 @@ public final class CubeTextures {
     static final CompanionTexture RAIN_COVER = new CompanionTexture(CompanionTexture.RAIN, GL30C.GL_R32F, GL11C.GL_RED, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     /** Each material class's LabPBR values ({@link Materials}). */
     static final CompanionTexture MATERIAL_TABLE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
-    /** The lattice's and its openness field's magic, protocol, size and window corner (four texels; {@link Lattice}). */
     /** Each liquid's look and the camera's liquid ({@link Fluids}). */
     static final CompanionTexture FLUID_TABLE = new CompanionTexture(CompanionTexture.FLUIDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    /**
+     * The lattice's, its openness field's and its detail's magic, protocol, sizes and window corners (five texels;
+     * {@link Lattice}).
+     */
     static final CompanionTexture LATTICE_INFO = new CompanionTexture(CompanionTexture.LATTICE, GL30C.GL_RGBA32I, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, GL11C.GL_NEAREST);
 
     private CubeTextures() {
