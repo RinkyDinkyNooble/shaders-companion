@@ -13,10 +13,10 @@ It comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocaly
 <table>
 <tr><th align="left">What</th><th align="left">Version</th></tr>
 <tr><td><strong>Side</strong></td><td><span style="color:#3598db"><strong>Client</strong></span>; on a server <span style="color:#3598db"><strong>optional</strong></span>, for sharing far terrain</td></tr>
-<tr><td><strong>Minecraft 1.20.1</strong></td><td>Version 4.0.0: Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
+<tr><td><strong>Minecraft 1.20.1</strong></td><td>Version 4.0.0-beta: Forge 47, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0 and <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly this version)</td></tr>
 <tr><td><strong>Minecraft 1.21.1, 1.21.11, 26.1, 26.2, 26.3</strong></td><td>Version 3.0.4, without the liquids: NeoForge, or Fabric with Fabric API (Quilt too), and <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a> and <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a></td></tr>
 <tr><td><strong><a href="https://www.curseforge.com/minecraft/mc-mods/distant-horizons">Distant Horizons</a></strong></td><td><span style="color:#e03e2d"><strong>Not supported</strong></span> from 4.0.0: the mod's own far terrain replaces it, so remove it when you update</td></tr>
-<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>4.0.0 on 1.20.1 and 3.0.3 on the other versions, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
+<tr><td><strong><a href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork">ABZA Shader</a></strong></td><td>4.0.0-beta on 1.20.1 and 3.0.3 on the other versions, <span style="color:#2dc26b"><strong>included</strong></span></td></tr>
 </table>
 
 ***

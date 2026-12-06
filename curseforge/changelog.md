@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.0.0 (in development)
+## 4.0.0-beta (2026-12-06)
 
 For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now. Your settings carry over.
 
@@ -17,7 +17,7 @@ For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now. You
 - Fixed: with latticeSize = 64, ambient occlusion could be too bright in places about 20 blocks away.
 - New: /shaderscompanion status ends with a "Patches:" line, how many of the mod's patches to the game and other mods are in place and which aren't, for bug reports after one of them updates.
 - The mod now reads and writes its config files itself, with the same names, keys and comments. A config file it can't read is kept as a .bak copy and the defaults are used, instead of the game stopping.
-- Comes with ABZA Shader 4.0.0: Distant Horizons support removed, a new "Star-tinted moonlight" option (off by default), fixes for far terrain and hot liquids in reflections, and the Max preset with World-space reflections loads again.
+- Comes with ABZA Shader 4.0.0-beta: Distant Horizons support removed, a new "Star-tinted moonlight" option (off by default), fixes for far terrain and hot liquids in reflections, and the Max preset with World-space reflections loads again.
 
 ## 3.1.0 (2026-12-05)
 
