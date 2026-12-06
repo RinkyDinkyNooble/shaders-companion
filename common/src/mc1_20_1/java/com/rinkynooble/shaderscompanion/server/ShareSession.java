@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.server;
 
+import com.rinkynooble.shaderscompanion.far.ColumnWire;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
@@ -17,10 +18,12 @@ import net.minecraft.world.level.Level;
 /**
  * One player's far terrain sharing for the level they are in ({@link FarShare}): reset by every hello (joining, a
  * dimension change, a respawn), started by the client's reply. Owned by the server thread, but for the two queues the
- * worker fills ({@link #plans}, {@link #ready}) and the reads in flight. Everything it holds is bounded: the columns to
- * offer by the radius, the pushes by {@link #MAX_PUSHES}, the offer by {@link FarNet#MAX_OFFER}, the wanted columns by
- * {@link #MAX_WANTED}, the packed ones by {@link #MAX_READY}; what a client sends can only pick from the one offer it
- * was sent, so a client can never make the server read anything it didn't offer.
+ * worker fills ({@link #plans}, {@link #ready}) and the reads in flight. What it holds is bounded: the plan by the
+ * radius (walked with a cursor, at most {@link #MAX_EXAMINED} entries a tick), the pushes by {@link #MAX_PUSHES}, the
+ * offer and the columns of a timed-out one by {@link FarNet#MAX_OFFER}, the wanted columns by {@link #MAX_WANTED}, the
+ * packed ones by {@link #MAX_READY}; only {@link #offered} grows, with every column offered in the level (until the next
+ * hello). What a client sends can only pick from the one offer it was sent, so a client can never make the server read
+ * anything it didn't offer.
  */
 final class ShareSession {
     /** Columns wanted but not read yet, at most (the next offer waits while more wait). */
@@ -39,8 +42,10 @@ final class ShareSession {
     static final long START_DELAY = 3_000_000_000L;
     /** Replies that start sending, at most this often (nanoseconds). */
     static final long REPLY_INTERVAL = 5_000_000_000L;
-    /** An offer not answered for this long is given up (nanoseconds). */
+    /** An offer not answered for this long is given up, its columns offered again (nanoseconds). */
     static final long OFFER_TIMEOUT = 30_000_000_000L;
+    /** Plan entries looked at for one offer, at most (the rest wait for the next tick). */
+    static final int MAX_EXAMINED = 8192;
 
     /** A plan from the worker: the saved columns around a centre, nearest first, with their save times. */
     record Plan(int epoch, int centerX, int centerZ, long[] chunks, int[] stamps) {
@@ -69,8 +74,12 @@ final class ShareSession {
     boolean planning;
     int planCenterX;
     int planCenterZ;
-    final LongArrayFIFOQueue toOffer = new LongArrayFIFOQueue();
-    final IntArrayFIFOQueue toOfferStamps = new IntArrayFIFOQueue();
+    /** The newest plan, offered from {@link #planAt} on (null: none). */
+    Plan plan;
+    int planAt;
+    /** The columns of an offer that timed out, offered again after the pushes, with their save times. */
+    final LongArrayFIFOQueue again = new LongArrayFIFOQueue();
+    final IntArrayFIFOQueue againStamps = new IntArrayFIFOQueue();
     /** What was offered this level, by column: the save time it was offered with. */
     final Long2IntOpenHashMap offered = new Long2IntOpenHashMap();
     /** New and changed columns to offer before the plan's, with their save times. */
@@ -118,8 +127,10 @@ final class ShareSession {
         this.shares = shares;
         accepted = false;
         planning = false;
-        toOffer.clear();
-        toOfferStamps.clear();
+        plan = null;
+        planAt = 0;
+        again.clear();
+        againStamps.clear();
         offered.clear();
         pushes.clear();
         offerChunks = null;
@@ -139,8 +150,10 @@ final class ShareSession {
      */
     void stopSending() {
         accepted = false;
-        toOffer.clear();
-        toOfferStamps.clear();
+        plan = null;
+        planAt = 0;
+        again.clear();
+        againStamps.clear();
         offered.clear();
         pushes.clear();
         offerChunks = null;
@@ -180,9 +193,24 @@ final class ShareSession {
         }
     }
 
+    /** A new plan from the worker: offered from its start (the one before is dropped). */
+    void newPlan(Plan next) {
+        plan = next;
+        planAt = 0;
+        planning = false;
+        lastPlan = next.chunks().length;
+    }
+
+    /** Columns of the plan not looked at yet, the pushes and the columns to offer again. */
+    int toOffer() {
+        return (plan == null ? 0 : plan.chunks().length - planAt) + pushes.size() + again.size();
+    }
+
     /**
-     * The next offer: pushes first (each at most every {@link #PUSH_INTERVAL} seconds), then the plan's columns, each
-     * only if it is far terrain for the player now and not offered before with that save time. Null when none is due.
+     * The next offer: pushes first (each at most every {@link #PUSH_INTERVAL} seconds), then the columns of an offer
+     * that timed out, then the plan's columns (at most {@link #MAX_EXAMINED} of them looked at), each only if it is far
+     * terrain for the player now and not offered before with that save time (within {@link ColumnWire#SAVE_SLACK} for
+     * the plan's, whose times are the region files'). Null when none is due.
      */
     FarNet.Offer nextOffer(int viewDistance, int nowSeconds) {
         long[] chunks = new long[FarNet.MAX_OFFER];
@@ -207,10 +235,21 @@ final class ShareSession {
                 }
             }
         }
-        while (n < FarNet.MAX_OFFER && !toOffer.isEmpty()) {
-            long pos = toOffer.dequeueLong();
-            int stamp = toOfferStamps.dequeueInt();
-            if (offered.get(pos) == stamp) {
+        while (n < FarNet.MAX_OFFER && !again.isEmpty()) {
+            long pos = again.dequeueLong();
+            int stamp = againStamps.dequeueInt();
+            if (offered.get(pos) != stamp && farFor(pos, viewDistance)) {
+                chunks[n] = pos;
+                stamps[n++] = stamp;
+                offered.put(pos, stamp);
+            }
+        }
+        Plan p = plan;
+        int examined = 0;
+        while (n < FarNet.MAX_OFFER && p != null && planAt < p.chunks().length && examined++ < MAX_EXAMINED) {
+            long pos = p.chunks()[planAt];
+            int stamp = p.stamps()[planAt++];
+            if (ColumnWire.sameSave(offered.get(pos), stamp)) {
                 skippedOffered++;
                 continue;
             }
@@ -221,6 +260,9 @@ final class ShareSession {
             chunks[n] = pos;
             stamps[n++] = stamp;
             offered.put(pos, stamp);
+        }
+        if (p != null && planAt >= p.chunks().length) {
+            plan = null;
         }
         if (n == 0) {
             return null;
@@ -250,5 +292,23 @@ final class ShareSession {
 
     boolean offerOut() {
         return offerChunks != null;
+    }
+
+    /**
+     * The offer out went unanswered: its columns no longer count as offered, and are offered again after the pushes (as
+     * many as one offer holds wait for that; the rest come with the next plan).
+     */
+    void offerTimedOut() {
+        for (int i = 0; i < offerChunks.length; i++) {
+            if (offered.get(offerChunks[i]) == offerStamps[i]) {
+                offered.remove(offerChunks[i]);
+            }
+            if (again.size() < FarNet.MAX_OFFER) {
+                again.enqueue(offerChunks[i]);
+                againStamps.enqueue(offerStamps[i]);
+            }
+        }
+        offerChunks = null;
+        offerStamps = null;
     }
 }

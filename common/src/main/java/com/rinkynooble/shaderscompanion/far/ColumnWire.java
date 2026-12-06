@@ -42,8 +42,18 @@ public final class ColumnWire {
     private static final int LIGHT_FULL = 3;
     /** A level never has more sections than this (4,064 blocks of height). */
     public static final int MAX_SECTIONS = 254;
+    /**
+     * Two save times of a column this close (seconds) are one save: a column offered as the server saves it carries the
+     * time of that save, its region file the time the file was written, a moment later.
+     */
+    public static final int SAVE_SLACK = 5;
 
     private ColumnWire() {
+    }
+
+    /** Whether two save times (seconds; Integer.MIN_VALUE: none) are one save, within {@link #SAVE_SLACK}. */
+    public static boolean sameSave(int a, int b) {
+        return a != Integer.MIN_VALUE && b != Integer.MIN_VALUE && Math.abs((long) a - b) <= SAVE_SLACK;
     }
 
     /** Why a column was turned down. */

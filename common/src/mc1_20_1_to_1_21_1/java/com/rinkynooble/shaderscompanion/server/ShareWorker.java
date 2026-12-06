@@ -19,14 +19,14 @@ import net.minecraft.world.level.Level;
  * The far terrain sharing's thread ("Shaders Companion far share", lowest priority, a daemon): plans each player's
  * offers from the region files' tables (their first 8 KiB, nothing else of them) and packs the columns players want,
  * read through the server's own chunk storage ({@link SavedChunks}). Packed columns are kept in a small cache by
- * column and save time, so players near each other cost one packing. It never touches a level's live chunks or a
+ * column, save time and whether enclosed blocks were hidden, so players near each other cost one packing. It never touches a level's live chunks or a
  * player: results go into the sessions' queues for the server thread ({@link ShareSession#plans}, {@link ShareSession#ready}).
  */
 final class ShareWorker {
     /** Reads of all players in flight, at most. */
     static final int MAX_READS = 32;
 
-    private record Key(ResourceKey<Level> dimension, long pos, int stamp) {
+    private record Key(ResourceKey<Level> dimension, long pos, int stamp, boolean hide) {
     }
 
     private final LinkedBlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
@@ -121,7 +121,7 @@ final class ShareWorker {
     void pack(ShareSession session, int epoch, SavedChunks saved, long pos, int stamp, boolean hide) {
         reads.incrementAndGet();
         session.reads.incrementAndGet();
-        Key key = new Key(saved.level.dimension(), pos, stamp);
+        Key key = new Key(saved.level.dimension(), pos, stamp, hide);
         tasks.add(() -> {
             byte[] hit = cache.get(key);
             if (hit != null) {

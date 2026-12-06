@@ -547,15 +547,29 @@ final class FarDisk {
         open.clear();
     }
 
-    /** Writes what waits and closes the region files. */
+    /** Writes what waits and closes the region files, every one of them even when one fails (the first failure is thrown). */
     void close() throws IOException {
+        IOException failed = null;
         try {
             writeBatch();
+        } catch (IOException e) {
+            failed = e;
         } finally {
             for (FarRegion region : open.values()) {
-                region.close();
+                try {
+                    region.close();
+                } catch (IOException | RuntimeException e) {
+                    if (failed == null) {
+                        failed = e instanceof IOException io ? io : new IOException(e);
+                    } else {
+                        failed.addSuppressed(e);
+                    }
+                }
             }
             open.clear();
+        }
+        if (failed != null) {
+            throw failed;
         }
     }
 
