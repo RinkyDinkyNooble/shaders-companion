@@ -260,11 +260,11 @@ final class LatticeDetail {
     }
 
     /**
-     * The atlas exists with room for this many slots (a larger one is filled again from {@link #baked}); the caller
-     * restores the 3D texture binding.
+     * The atlas exists with room for this many slots and every slot made so far (a new or larger one is filled again
+     * from {@link #baked}); the caller restores the 3D texture binding.
      */
     static void ensureLayers(int slotsNeeded) {
-        int wanted = Math.max(1, (slotsNeeded + LAYER_SLOTS - 1) / LAYER_SLOTS);
+        int wanted = Math.max(1, (Math.max(slotsNeeded, slotCount()) + LAYER_SLOTS - 1) / LAYER_SLOTS);
         if (atlas != 0 && wanted <= layers) {
             return;
         }
@@ -287,6 +287,15 @@ final class LatticeDetail {
             if (baked.get(i) != null) {
                 uploadSlot(i + FIRST_SLOT, baked.get(i));
             }
+        }
+    }
+
+    /** Deletes the atlas (the lattice is unlinked); the shapes are kept, and {@link #ensureLayers} creates it again. */
+    static void release() {
+        if (atlas != 0) {
+            Gl.deleteTexture(atlas);
+            atlas = 0;
+            layers = 0;
         }
     }
 

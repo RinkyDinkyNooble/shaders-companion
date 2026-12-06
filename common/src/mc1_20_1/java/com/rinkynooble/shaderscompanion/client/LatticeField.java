@@ -100,10 +100,6 @@ final class LatticeField {
             uProbeMask = GL20C.glGetUniformLocation(program, "u_ProbeMask");
             uTag = GL20C.glGetUniformLocation(program, "u_Tag");
             uReach = GL20C.glGetUniformLocation(program, "u_Reach");
-            int previous = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-            openA = allocate();
-            openB = allocate();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, previous);
             GL15C.glGenQueries(queries);
             available = true;
             reset();
@@ -120,15 +116,31 @@ final class LatticeField {
         return texture;
     }
 
-    /** A new world or lattice: every probe unknown. */
+    /** A new world or lattice: every probe unknown (the textures created first when there are none). */
     static void reset() {
         if (!available) {
             return;
+        }
+        if (openA == 0) {
+            int previous = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
+            openA = allocate();
+            openB = allocate();
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, previous);
         }
         GL44C.glClearTexImage(openA, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
         GL44C.glClearTexImage(openB, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
         Arrays.fill(slotSection, NONE);
         Arrays.fill(slotStamp, 0L);
+    }
+
+    /** Deletes the field's textures (the lattice is unlinked); {@link #reset} creates them again. */
+    static void release() {
+        if (openA != 0) {
+            Gl.deleteTexture(openA);
+            Gl.deleteTexture(openB);
+            openA = 0;
+            openB = 0;
+        }
     }
 
     /**

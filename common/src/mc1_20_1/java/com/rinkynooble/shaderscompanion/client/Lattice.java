@@ -34,13 +34,13 @@ import org.lwjgl.system.MemoryUtil;
  * The lattice (API.md, "Lattice"): a copy of the blocks around the camera for shader packs, built from the client's
  * world rather than from what is drawn. Per block: its shape in 4 x 4 x 4 cells (from the block's outline shape, so
  * modded blocks keep their own shape), the light engine's block and sky light, the block's own light emission and a
- * few flags. Two 3D textures cover a window of {@link #size} x {@link #HEIGHT} x {@link #size} blocks around the camera;
- * a block's texel is its position modulo the window, so the window follows the camera without moving data, and each
- * texel carries the parity of its window tile per axis, so a pack can tell a block from the one a window away that last
- * used the texel. Work is done per 16-block section, nearest the camera first, within a time budget per frame: when a
- * section enters the window, when a block in it changes, when its light changes or its chunk loads or unloads; one
- * section is read again each frame in turn and uploaded only if it changed, in case a change went unnoticed. Shapes,
- * emission and flags are worked out once per block state.
+ * few flags. Three 3D textures (cells, shapes and detail) cover a window of {@link #size} x {@link #HEIGHT} x
+ * {@link #size} blocks around the camera; a block's texel is its position modulo the window, so the window follows the
+ * camera without moving data, and each texel carries the parity of its window tile per axis, so a pack can tell a block
+ * from the one a window away that last used the texel. Work is done per 16-block section, nearest the camera first,
+ * within a time budget per frame: when a section enters the window, when a block in it changes, when its light changes
+ * or its chunk loads or unloads; one section is read again each frame in turn and uploaded only if it changed, in case
+ * a change went unnoticed. Shapes, emission and flags are worked out once per block state.
  */
 public final class Lattice {
     static final int PROTOCOL = 1;
@@ -208,8 +208,9 @@ public final class Lattice {
 
     /**
      * A stamp of the shapes in a section and its 26 neighbours (the openness field bakes the section again when it
-     * changes), or {@link Long#MIN_VALUE} while any of them inside the window isn't read yet. Neighbours outside the
-     * window count as unchanging.
+     * changes), or {@link Long#MIN_VALUE} while the section itself is outside the window (a 64-block window doesn't
+     * cover the whole field) or any of them inside the window isn't read yet. Neighbours outside the window count as
+     * unchanging.
      */
     static long neighbourhoodStamp(int x, int y, int z, int cameraX, int cameraY, int cameraZ) {
         long stamp = 0x9E3779B97F4A7C15L;
@@ -227,6 +228,8 @@ public final class Lattice {
                             return Long.MIN_VALUE;
                         }
                         hash = slotShapeHash[slot];
+                    } else if ((dx | dy | dz) == 0) {
+                        return Long.MIN_VALUE;
                     }
                     stamp = (stamp ^ hash) * 0x100000001B3L + 0x632BE59BD9B4E019L;
                 }
@@ -407,7 +410,7 @@ public final class Lattice {
     /** A new world or window size: textures allocated and cleared (every texel unknown), every slot empty. */
     private static void start(ClientLevel world, int newSize) {
         level = world;
-        if (newSize != size) {
+        if (newSize != size || cellsTexture == 0) {
             size = newSize;
             log2Size = Integer.numberOfTrailingZeros(size);
             sectionsXZ = size / 16;
@@ -476,13 +479,25 @@ public final class Lattice {
         }
     }
 
-    /** Marks the lattice unusable (the pack falls back), so a later start fills it again. */
+    /**
+     * Marks the lattice unusable (the pack falls back) and deletes its textures, the openness field's and the detail
+     * atlas, so a later start creates and fills them again.
+     */
     private static void unlink() {
-        if (level == null) {
-            return;
+        if (level != null) {
+            level = null;
+            writeInfo(0, 0, 0, 0);
         }
-        level = null;
-        writeInfo(0, 0, 0, 0);
+        if (cellsTexture != 0) {
+            Gl.deleteTexture(cellsTexture);
+            Gl.deleteTexture(shapeTexture);
+            Gl.deleteTexture(detailTexture);
+            cellsTexture = 0;
+            shapeTexture = 0;
+            detailTexture = 0;
+            LatticeField.release();
+            LatticeDetail.release();
+        }
     }
 
     /**
