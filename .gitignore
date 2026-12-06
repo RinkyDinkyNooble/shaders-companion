@@ -5,6 +5,9 @@ build/
 # Forge dev runs
 run/
 
+# Release jars (every jar a build makes, once its check has passed)
+/releases/
+
 # Oculus, Embeddium and the other jars compiled against go here (see README)
 /libs
 

@@ -1,13 +1,44 @@
 pluginManagement {
     repositories {
         gradlePluginPortal()
-        maven { url = 'https://maven.minecraftforge.net/' }
-        maven { url = 'https://repo.spongepowered.org/repository/maven-public/' }
+        maven { url = 'https://maven.neoforged.net/releases' }
+        maven { url = 'https://maven.fabricmc.net/' }
     }
 }
 
-plugins {
-    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
-}
-
 rootProject.name = 'shaderscompanion'
+
+// Shaders Companion for every Minecraft line from one source. Each line and loader is a project (:mc1_20_1:forge and
+// so on) in versions/<line>/<loader>, configured by the root build.gradle and its own build.gradle; the line's versions
+// are in versions/<line>/gradle.properties. Each compiles the shared code (common/src/main), its line's shims
+// (common/src/<shim>, in the order listed) and its own code (versions/<line>/<loader>/src) against that line's Minecraft.
+//
+// The lines: the loaders each is built for, the Java it compiles with, and its shim folders.
+gradle.ext.mcLines = [
+        '1.20.1': [loaders: ['forge'], java: 17, shims: []],
+]
+
+// -Pmc=1.20.1 builds only that line (several with commas), -Ploader=forge only that loader (forge, neoforge, fabric;
+// several with commas): quicker builds and dev runs.
+def selected = { String name ->
+    def value = providers.gradleProperty(name).orNull
+    value == null ? null : value.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+}
+def onlyLines = selected('mc')
+def onlyLoaders = selected('loader')
+gradle.ext.mcLines.each { String line, Map spec ->
+    if (onlyLines != null && !onlyLines.contains(line)) {
+        return
+    }
+    def lineProject = ':mc' + line.replace('.', '_')
+    spec.loaders.each { String loader ->
+        if (onlyLoaders != null && !onlyLoaders.contains(loader)) {
+            return
+        }
+        include "${lineProject}:${loader}"
+        project("${lineProject}:${loader}").projectDir = file("versions/${line}/${loader}")
+    }
+    if (findProject(lineProject) != null) {
+        project(lineProject).projectDir = file("versions/${line}")
+    }
+}
