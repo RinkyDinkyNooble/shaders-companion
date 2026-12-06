@@ -210,7 +210,8 @@ public final class DebugOverlay {
                 "Far terrain: " + FarTerrain.terrainStatus(),
                 "Server far terrain: " + com.rinkynooble.shaderscompanion.client.far.FarLink.status(),
                 "Bundled shader pack: " + BundledPack.status
-                        + (Gl.mismatches == 0 ? "" : "; GL state out of step with Minecraft's record " + Gl.mismatches + " times (see the log)")
+                        + (Gl.mismatches == 0 ? "" : "; GL state out of step with Minecraft's record " + Gl.mismatches + " times (see the log)"),
+                "Patches: " + com.rinkynooble.shaderscompanion.MixinReport.status()
         };
     }
 

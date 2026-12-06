@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
@@ -20,6 +22,10 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * every mixin of the class is in, after the plugins hear of it: a class is therefore checked once the same thread
  * patches another class, or a second later ({@link #flush}, from the client and server ticks), when its class node is
  * final.
+ * <p>
+ * The status command's line ({@link #status}) adds what the log can't show: the mixins a plugin let apply
+ * ({@link #expect}) that were never applied, because their target class wasn't loaded yet or an update removed it
+ * (Mixin itself only warns once, at launch, for a target it can't find), and the changes not applied so far.
  */
 public final class MixinReport {
     private record Pending(String target, ClassNode targetClass, String mixin, List<String> handlers, Thread thread, long added) {
@@ -28,6 +34,11 @@ public final class MixinReport {
     private static final long SETTLED_NANOS = 1_000_000_000L;
     private static final List<Pending> pending = new ArrayList<>();
     private static volatile boolean anyPending;
+    /** Per mixin and target ("Mixin into Target", simple names): whether it was applied. */
+    private static final Map<String, Boolean> mixins = new LinkedHashMap<>();
+    /** Changes that found no target ("Target.handler (Mixin)"), and the count of those that did. */
+    private static final List<String> notApplied = new ArrayList<>();
+    private static int changesApplied;
 
     private static final Set<String> INJECTORS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
@@ -48,7 +59,17 @@ public final class MixinReport {
     private MixinReport() {
     }
 
+    /** A mixin plugin lets this mixin apply to this class (it is reported as not applied until it is). */
+    public static synchronized void expect(String targetClassName, String mixinClassName) {
+        mixins.putIfAbsent(key(mixinClassName, targetClassName), Boolean.FALSE);
+    }
+
+    private static String key(String mixinClassName, String targetClassName) {
+        return mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1) + " into " + targetClassName.substring(targetClassName.lastIndexOf('.') + 1);
+    }
+
     public static synchronized void log(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
+        mixins.put(key(mixinClassName, targetClassName), Boolean.TRUE);
         // The classes this thread patched before this one are complete now
         long now = System.nanoTime();
         pending.removeIf(entry -> {
@@ -110,10 +131,41 @@ public final class MixinReport {
                 missing.add(handler);
             }
         }
+        changesApplied += applied;
+        for (String handler : missing) {
+            notApplied.add(target + "." + handler + " (" + mixin + ")");
+        }
         if (missing.isEmpty()) {
             ShadersCompanion.LOGGER.info("Patched {}: {} of {} changes applied ({}).", target, applied, handlers.size(), mixin);
         } else {
             ShadersCompanion.LOGGER.warn("Patched {}: {} of {} changes applied ({}; not applied: {}).", target, applied, handlers.size(), mixin, missing);
+        }
+    }
+
+    /**
+     * The status command's line: how many mixins are applied, then the ones not applied (yet) and the changes that
+     * found no target, if any (main thread; reports the classes that have settled first).
+     */
+    public static String status() {
+        flush();
+        synchronized (MixinReport.class) {
+            List<String> waiting = new ArrayList<>();
+            int applied = 0;
+            for (Map.Entry<String, Boolean> entry : mixins.entrySet()) {
+                if (entry.getValue()) {
+                    applied++;
+                } else {
+                    waiting.add(entry.getKey());
+                }
+            }
+            StringBuilder line = new StringBuilder(String.format("%d of %d mixins applied (%d changes)", applied, mixins.size(), changesApplied));
+            if (!waiting.isEmpty()) {
+                line.append("; not applied (their class isn't loaded yet, or an update moved it): ").append(String.join(", ", waiting));
+            }
+            if (!notApplied.isEmpty()) {
+                line.append("; changes that found no target (see the log): ").append(String.join(", ", notApplied));
+            }
+            return line.toString();
         }
     }
 
