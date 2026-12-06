@@ -25,7 +25,7 @@ const int SC_MIRROR_PROTOCOL = 3;
 // What a texel shows (ScSurface.kind)
 const int SC_BLOCK = 0;   // terrain from the chunk meshes or the mod's far terrain (3.0.0); id = block.properties id, -1 when not listed
 const int SC_ENTITY = 1;  // mobs, players, items and block entities; id = entity.properties id, -1 when not listed
-const int SC_LOD = 2;     // Distant Horizons far terrain (Shaders Companion 2.x only); id = Distant Horizons' block material (6 lava, 12 water, 15 light source)
+const int SC_LOD = 2;     // reserved, no longer written
 
 struct ScSurface {
     bool hit;          // false: nothing drawn in that direction
@@ -33,7 +33,7 @@ struct ScSurface {
     vec3 normal;       // world-space normal
     float blockLight;  // 0 to 1
     float skyLight;    // 0 to 1
-    int kind;          // SC_BLOCK, SC_ENTITY or SC_LOD
+    int kind;          // SC_BLOCK or SC_ENTITY
     int id;            // see the kinds above
     float emission;    // blocks: their own light level / 15; entities: 1 on glowing layers (eyes)
     float distance;    // blocks from the view's origin (a cube face's capture origin, or the mirrored camera)
@@ -54,10 +54,7 @@ void sc_decode(vec4 albedo, vec4 data, inout ScSurface s) {
     s.normal = sc_octDecode(vec2(float(v.r >> 8u), float(v.r & 255u)) / 255.0);
     s.blockLight = float(v.g >> 8u) / 255.0;
     s.skyLight = float(v.g & 255u) / 255.0;
-    if (v.b >= 0xC000u) {
-        s.kind = SC_LOD;
-        s.id = int(v.b & 0xFFu);
-    } else if (v.b >= 0x8000u) {
+    if (v.b >= 0x8000u) {
         s.kind = SC_ENTITY;
         s.id = int(v.b & 0x3FFFu) - 1;
     } else {

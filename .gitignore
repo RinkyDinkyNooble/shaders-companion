@@ -5,7 +5,7 @@ build/
 # Forge dev runs
 run/
 
-# Oculus, Embeddium and Distant Horizons jars go here (see README)
+# Oculus, Embeddium and the other jars compiled against go here (see README)
 /libs
 
 # IDEs

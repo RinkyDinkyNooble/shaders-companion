@@ -75,7 +75,7 @@ final class FarStats {
                 Node.COMPACT_BYTES + Node.BIOME_BYTES, lookups == 0 ? 0.0 : 100.0 * store.hits / lookups, lookups, store.loads, store.creates, store.written,
                 store.rebuildsWaiting()));
         if (disk != null) {
-            lines.add(String.format("Disk: %.1f MB in %d region files (%.0f bytes per explored chunk column, all levels; Distant Horizons: 3,277 at 4,096 blocks), "
+            lines.add(String.format("Disk: %.1f MB in %d region files (%.0f bytes per explored chunk column, all levels), "
                             + "%d damaged slots dropped", totalDisk / 1048576.0, disk.regionFiles, (double) totalDisk / explored, disk.damaged));
         } else if (store.diskError != null) {
             lines.add("Disk: none (" + store.diskError + "); nodes leaving memory are lost");

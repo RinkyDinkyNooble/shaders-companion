@@ -68,7 +68,7 @@ minecraft {
             if (project.hasProperty('devScene')) {
                 property 'shaderscompanion.devScene', project.property('devScene')
             }
-            // -PdevWait=1200: ticks the scenes wait before saving (160 by default; Distant Horizons needs about 1200).
+            // -PdevWait=1200: ticks the scenes wait before saving (160 by default).
             if (project.hasProperty('devWait')) {
                 property 'shaderscompanion.devWait', project.property('devWait')
             }
@@ -283,20 +283,15 @@ minecraft {
             if (project.hasProperty('devJfr')) {
                 jvmArg "-XX:StartFlightRecording=filename=${project.file(project.property('devJfr'))},settings=profile"
             }
-            // -PdevScene=far (the far-terrain baseline, M0): a high vantage over mountains and sea in its own world, kept between
-            // runs (run/saves/shaderscompanion-far, Distant Horizons' database in it); -PdevFarSearch logs candidate vantages
-            // and quits; -PdevFarFill instead checks how fast LODs fill fresh terrain (a fresh world, held still then flown at
-            // 30 blocks a second); -PdevFarChunky=1024 has Chunky (-PdevChunky) generate real chunks that far around the
-            // vantage first; -PdevFarSettle=200 (ticks per round before timing), -PdevFillHold=4800, -PdevFillFly=2400.
+            // -PdevScene=far: a high vantage over mountains and sea in its own world, kept between runs
+            // (run/saves/shaderscompanion-far); -PdevFarSearch logs candidate vantages and quits; -PdevFarFill instead holds
+            // still over fresh terrain and then flies at 30 blocks a second (a fresh world each run); -PdevFarChunky=1024 has
+            // Chunky (-PdevChunky) generate real chunks that far around the vantage first; -PdevFillHold=4800, -PdevFillFly=2400.
             if (project.hasProperty('devFarSearch')) {
                 property 'shaderscompanion.devFarSearch', 'true'
             }
             if (project.hasProperty('devFarFill')) {
                 property 'shaderscompanion.devFarFill', 'true'
-            }
-            // -PdevFarFreeze: the far scene pauses Distant Horizons' generation (its API), timing the LODs it already has.
-            if (project.hasProperty('devFarFreeze')) {
-                property 'shaderscompanion.devFarFreeze', 'true'
             }
             // -PdevFarStore: the far scene checks the far store (M1a) instead; -PdevFarRender=16 the render distance for the
             // run, -PdevFarStoreCache=1536 the store's cache in MB (the config's by default; research/lod/M1.md).
@@ -338,8 +333,7 @@ minecraft {
             // shading), -PdevFarRange=N (the far range for the run, the config's farRange by default), -PdevFarFillFrom=0 (dark air
             // filled from level 0, not 1), -PdevFarMeshShort (only the join and the maps).
             // gpu-lods M2b: -PdevFarDraw (the far store check draws the far terrain in its debug view: the join's fill and
-            // uploads, shots alone and over the frame, timings with caves kept and then filled, the view hidden), -PdevFarDhShot
-            // (the far scene with -PdevDh takes one shot once Distant Horizons has settled, and quits).
+            // uploads, shots alone and over the frame, timings with caves kept and then filled, the view hidden).
             // gpu-lods M3a (research/lod/M3.md): -PdevFarDraw now means far terrain on for the run (for the shader pack when it
             // binds the far textures, else the debug view); -PdevFarOverlay forces the debug view (comparison shots);
             // -PdevFarShort skips the round with level 0's caves filled; -PdevFarDim (with -PdevFarDraw) ends with a trip to the
@@ -351,7 +345,7 @@ minecraft {
             // Integration round A (research/lod/M3.md): -PdevFarHoldY=230 (with -PdevToggle) runs the toggle rounds from a camera held at
             // -PdevFarShiftX, that height, -PdevFarShiftZ, -PdevYaw and -PdevPitch, once the far terrain there is ready.
             // -PdevToggle=renderDistance:5:8 sets the render distance per round (-PdevToggle=time:6000:12500:18000 the time of day); -PdevFarEncodedAverage averages the far faces' colours as before 3.0.0-dev4.
-            // M4 (research/lod/M4.md): -PdevFarGlass puts two black glass walls at the held camera (or the vantage with -PdevFarDhShot)
+            // M4 (research/lod/M4.md): -PdevFarGlass puts two black glass walls at the held camera
             // along -PdevFarGlassYaw; -PdevFarViewDump dumps the cube and the mirror view in the first two toggle rounds.
             // Fix round 2 (research/lod/M4.md): -PdevFarNearBlocks puts a quartz platform with planks and slabs under the held camera
             // (-PdevFarNearDrop=N blocks below it); -PdevHeap logs the heap after GC per round; -PdevFarAuto (with -PdevChunky) checks the
@@ -361,7 +355,7 @@ minecraft {
             // -PdevFogMatchOff leaves vanilla's fog as it is with the debug view; -PdevFarWorld=<save> runs the far scene in another
             // world (shaderscompanion-hwy: the user's Lost Cities highway, research/lod/FIX-3.0.1.md); -PdevLateTp=x,y,z (with -PdevLatePitch)
             // holds the camera there for the shaders-off shots.
-            ['devFarMesh', 'devFarCornerShading', 'devFarMeshShort', 'devFarDraw', 'devFarDhShot', 'devFarOverlay', 'devFarShort', 'devFarDims', 'devFarEncodedAverage',
+            ['devFarMesh', 'devFarCornerShading', 'devFarMeshShort', 'devFarDraw', 'devFarOverlay', 'devFarShort', 'devFarDims', 'devFarEncodedAverage',
              'devFarGlass', 'devFarViewDump', 'devFarNearBlocks', 'devHeap', 'devFarAuto', 'devLateShots', 'devLateAloneToggle', 'devLateQuit', 'devLateCmdBlocks', 'devSkyRepairOff', 'devFogMatchOff', 'devBrokenLightOff'].each { name ->
                 if (project.hasProperty(name)) {
                     property "shaderscompanion.${name}", 'true'
@@ -369,14 +363,11 @@ minecraft {
             }
             // -PdevFarDiff=200: the log says what differs in the first 200 stored sections that change.
             // -PdevFov=90: the field of view for the run (restored; the dev client's default is 70, the user's 90).
-            ['devFarChunky', 'devFarSettle', 'devFillHold', 'devFillFly', 'devFarRender', 'devFarStoreCache', 'devFarImport', 'devFarDiff', 'devFarRawStore', 'devFarRange', 'devFov', 'devFarFillFrom',
+            ['devFarChunky', 'devFillHold', 'devFillFly', 'devFarRender', 'devFarStoreCache', 'devFarImport', 'devFarDiff', 'devFarRawStore', 'devFarRange', 'devFov', 'devFarFillFrom',
              'devFarShift', 'devFarShiftX', 'devFarShiftY', 'devFarShiftZ', 'devFarDimsRadius', 'devFarHoldY', 'devFarGlassYaw', 'devFarNearDrop', 'devFarAutoX', 'devFarAutoZ', 'devFarAutoRadius', 'devResizeAt', 'devLatePitch', 'devLateLift', 'devFarWorld', 'devLateTp'].each { name ->
                 if (project.hasProperty(name)) {
                     property "shaderscompanion.${name}", project.property(name)
                 }
-            }
-            if (project.hasProperty('devDh')) {
-                property 'shaderscompanion.devDh', 'true'
             }
             // -PdevProfile: per-pass GPU and CPU times next to every timing line (dev-only mixins in src/verify, never shipped).
             if (project.hasProperty('devProfile')) {
@@ -432,19 +423,12 @@ dependencies {
     // Compiled against, and loaded in the dev runs. Never packed into this mod's jar.
     implementation fg.deobf("local:oculus:${oculus_version}")
     implementation fg.deobf("local:embeddium:${embeddium_version}")
-    // Distant Horizons is optional and the mod doesn't compile against it (3.0.0: the far terrain asks its renderer mode by
-    // reflection on its API); the dev checks (src/verify) are compiled against it, and it is loaded in dev runs only with
-    // -PdevDh.
-    verifyCompileOnly files("libs/distanthorizons-${distanthorizons_version}.jar")
     // TaCZ is optional too: compiled against so the mixin processor finds its first-person gun renderer
     // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz. 1.1.8 (the
     // ABZA modpack's) for the first-person mixins, then 1.2.0-hotfix for TaczGunVboMixin's static gun mesh renderer,
     // which 1.1.8 doesn't have (the other classes resolve to 1.1.8's, which comes first).
     compileOnly fg.deobf("local:tacz:1.1.8")
     compileOnly fg.deobf("maven.modrinth:timeless-and-classics-zero:${tacz12_version}") { transitive = false }
-    if (project.hasProperty('devDh')) {
-        runtimeOnly fg.deobf("local:distanthorizons:${distanthorizons_version}")
-    }
     // -PdevChunky: the user's Chunky (libs/chunky-1.3.146.jar, the instance's Chunky-1.3.146.jar), for pre-generating the
     // far scene's world (-PdevFarChunky=R).
     if (project.hasProperty('devChunky')) {
@@ -610,4 +594,9 @@ tasks.register('checkJar') {
 
 tasks.named('build').configure {
     dependsOn 'checkJar'
+}
+
+// The dev checks (src/verify) compile with every build, so a change to the mod that breaks them shows at once.
+tasks.named('check').configure {
+    dependsOn 'compileVerifyJava'
 }

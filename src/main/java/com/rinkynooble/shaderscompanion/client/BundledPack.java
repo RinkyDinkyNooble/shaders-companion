@@ -25,9 +25,9 @@ import org.slf4j.Logger;
  * version, so Oculus's selection ({@code config/oculus.properties}) and the player's settings file
  * ({@code shaderpacks/ABZA Shader.zip.txt}) carry over from one version to the next.
  * <p>
- * Runs once, from the mixin config plugin as the game launches: Oculus reads its pack when the renderer starts (or later
- * with Distant Horizons installed), before mods are constructed and their configs loaded, so the client config's
- * {@code installBundledPack} is read straight from its file here. Only classes outside Minecraft are used. The file is
+ * Runs once, from the mixin config plugin as the game launches: Oculus reads its pack when the renderer starts, before
+ * mods are constructed and their configs loaded, so the client config's {@code installBundledPack} is read straight
+ * from its file here. Only classes outside Minecraft are used. The file is
  * written only when it is missing or is still the copy this mod wrote last time (its SHA-256 is kept in
  * {@code config/shaderscompanion/bundled-pack.properties}) and the jar carries a different one. A file the player put
  * there is left alone. Nothing else in {@code shaderpacks} is touched.

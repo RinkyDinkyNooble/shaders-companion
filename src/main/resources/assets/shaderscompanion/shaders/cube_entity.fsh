@@ -4,7 +4,7 @@ uniform sampler2D u_Texture;
 uniform int u_Translucent; // 1 for translucent render types
 
 uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
-uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the LOD range
+uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the far range
 uniform float u_Near;
 
 in vec2 v_TexCoord;

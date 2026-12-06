@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Dev-only (-PdevProfile): the far terrain's own pass (gpu-lods M2b): its selection and draw as "pass far terrain", beside
- * Distant Horizons' "pass dh_terrain", and its debug view's overlay after the world.
+ * Dev-only (-PdevProfile): the far terrain's own pass (gpu-lods M2b): its selection and draw as "pass far terrain", and
+ * its debug view's overlay after the world.
  */
 @Mixin(value = FarRenderer.class, remap = false)
 public abstract class ProfileFarMixin {
