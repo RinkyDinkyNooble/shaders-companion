@@ -192,7 +192,7 @@ public final class FarTerrain {
         return viewsOn && gpuOn && frameView != null;
     }
 
-    /** Meshes go to the GPU and the debug view draws them (render thread). */
+    /** Meshes go to the GPU, for the screen (the pack or the debug view) or the mod's views (render thread). */
     static boolean gpuOn() {
         return gpuOn;
     }
@@ -291,7 +291,7 @@ public final class FarTerrain {
     /**
      * The render thread's side of the meshes: takes the residency's outbox in order (a mesh replaces the node's last
      * one, a drop removes it), within {@link #TAKE_NANOS} a frame, and marks the nodes for the GPU's uploads while the
-     * debug view is on (FarGpuBuffers.upload, after this, within its byte budget).
+     * GPU path is on (FarGpuBuffers.upload, after this, within its byte budget).
      */
     private static void takeMeshes(FarResidency r) {
         if (r != outboxOf) {

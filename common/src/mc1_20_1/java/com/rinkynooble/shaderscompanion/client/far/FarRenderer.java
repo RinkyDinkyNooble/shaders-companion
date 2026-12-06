@@ -40,8 +40,10 @@ import org.lwjgl.opengl.GLCapabilities;
 
 /**
  * Draws the far terrain (research/lod/M2-PLAN.md, "GPU"; M3-PLAN.md, "The mod side"; render thread only) while the far
- * store has it on ({@link FarStore#drawMode}): for the shader pack, which binds its textures ({@link FarTextures}, far
- * protocol 1, API.md "Far terrain"), or for the debug view when the pack doesn't.
+ * terrain has a mode this frame ({@link FarTerrain#drawMode}): for the shader pack, which binds its textures
+ * ({@link FarTextures}, far protocol 1, API.md "Far terrain"), or for the debug view when the pack doesn't. While the
+ * GPU path stays on for the views alone, the layers and the far shadow map are freed after {@link #IDLE_FRAMES} frames
+ * not drawn.
  * <ol>
  * <li>in the frame hook before the world ({@link #render}): the selection compute pass ({@code far_select.csh}) writes
  * the frame's draw commands from the node records in {@link FarGpuBuffers}, then one
@@ -75,6 +77,8 @@ public final class FarRenderer {
     private static final int HISTORY = 240;
     /** The far edge's fade starts at this share of the far range. */
     private static final float FADE_FROM = 0.9F;
+    /** Frames in a row not drawn (the GPU path on) after which the layers and the far shadow map are freed. */
+    static final int IDLE_FRAMES = 10;
 
     /** The debug view shows the far layer alone (not saved; {@code far show alone}). */
     static boolean alone;
@@ -141,8 +145,6 @@ public final class FarRenderer {
     private static int overlayFramebuffer;
     /** The colour texture attached to {@link #overlayFramebuffer} (the screen's is made again when the window resizes). */
     private static int overlayColor;
-    /** The blend function before the overlay (source and destination, colour and alpha), put back after it. */
-    private static final int[] blendBefore = new int[4];
     private static int sampler;
     private static int indices;
     private static int commands;
@@ -165,6 +167,8 @@ public final class FarRenderer {
 
     // This frame
     private static boolean drewThisFrame;
+    /** Frames in a row the hook drew nothing while the GPU's buffers were kept (see {@link #IDLE_FRAMES}). */
+    private static int idleFrames;
     /** The mode this frame's layers were drawn for (FarTerrain.MODE_*). */
     private static int drawnFor;
     private static int drawSlot = -1;
@@ -372,6 +376,7 @@ public final class FarRenderer {
         quadsDrawn = 0;
         commandsDrawn = 0;
         drewThisFrame = false;
+        idleFrames = 0;
     }
 
     private static void deleteLayer() {
@@ -398,8 +403,9 @@ public final class FarRenderer {
 
     /**
      * Draws the far terrain into the far layers (the frame hook, before the world) and writes the info texture. Does
-     * nothing unless the far store has the GPU path on ({@link FarStore#gpuOn}) and a mode for this frame; then only
-     * says in the info texture that nothing was drawn, if the pack binds it and it says otherwise.
+     * nothing unless the far terrain has the GPU path on ({@link FarTerrain#gpuOn}) and a mode for this frame; then only
+     * says in the info texture that nothing was drawn, if the pack binds it and it says otherwise, and frees the layers
+     * and the far shadow map once nothing was drawn for {@link #IDLE_FRAMES} frames (the views keep the GPU path on).
      *
      * @param camera the main camera
      * @param view   the frame's view rotation (the pose the world is drawn with)
@@ -415,8 +421,12 @@ public final class FarRenderer {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (mode == FarTerrain.MODE_NONE || !FarTerrain.gpuOn() || buffers == null || paused || v == null || main.width <= 0 || main.height <= 0) {
             notDrawn();
+            if (buffers != null && !paused && ++idleFrames == IDLE_FRAMES) {
+                releaseLayers();
+            }
             return;
         }
+        idleFrames = 0;
         long start = System.nanoTime();
         glFrames++;
         Saved saved = Saved.capture();
@@ -457,6 +467,21 @@ public final class FarRenderer {
             saved.restore();
         }
         cpuNanos = System.nanoTime() - start;
+    }
+
+    /**
+     * Frees the far layers (FarTextures' back to 1 x 1, the depth buffer and the framebuffers) and the far shadow map,
+     * keeping the GPU's buffers for the views; the next frame drawn makes them again.
+     */
+    private static void releaseLayers() {
+        GlState saved = GlState.capture();
+        try {
+            deleteLayer();
+            FarTextures.release();
+            FarShadow.release();
+        } finally {
+            saved.restore();
+        }
     }
 
     /** The info texture says nothing was drawn this frame (written only when the pack binds it and it said otherwise). */
@@ -550,7 +575,8 @@ public final class FarRenderer {
         if (b.recordHigh > 0) {
             GL43C.glDispatchCompute((b.recordHigh + 63) / 64, 1, 1);
         }
-        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+        // The commands and counts for the draws, and the counters for their copy and next zeroing (buffer updates)
+        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
         if (stamp) {
             GL33C.glQueryCounter(queries[s * STAMPS + 1], GL33C.GL_TIMESTAMP);
         }
@@ -936,11 +962,7 @@ public final class FarRenderer {
             GlStateManager._disableDepthTest();
             GlStateManager._depthMask(false);
             GlStateManager._disableCull();
-            // Over the frame the far terrain's haze blends into the sky the pack drew (the blend function is put back below)
-            blendBefore[0] = GL11C.glGetInteger(GL14C.GL_BLEND_SRC_RGB);
-            blendBefore[1] = GL11C.glGetInteger(GL14C.GL_BLEND_DST_RGB);
-            blendBefore[2] = GL11C.glGetInteger(GL14C.GL_BLEND_SRC_ALPHA);
-            blendBefore[3] = GL11C.glGetInteger(GL14C.GL_BLEND_DST_ALPHA);
+            // The overlay writes the far terrain with its haze already mixed in: no blending
             GlStateManager._disableBlend();
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             GlStateManager._colorMask(true, true, true, true);
@@ -978,7 +1000,6 @@ public final class FarRenderer {
                     Gl.bindTextureIfAlive(textures[unit]);
                 }
             }
-            GlStateManager._blendFuncSeparate(blendBefore[0], blendBefore[1], blendBefore[2], blendBefore[3]);
             saved.restore();
             GlStateManager._glBindVertexArray(vaoBefore != 0 && GL30C.glIsVertexArray(vaoBefore) ? vaoBefore : 0);
         }
@@ -1035,7 +1056,7 @@ public final class FarRenderer {
                         + "uploads %.1f MB a second%s, render thread %.0f us a frame for the draw%s%s%s%s", b.meshesOnGpu(),
                 b.geometryBytesUsed() / 1048576.0, b.geometryBytes / 1048576.0, b.dirtyCount() > 0 ? ", " + b.dirtyCount() + " waiting to upload" : "",
                 nodesDrawn, quadsDrawn, commandsDrawn, ms(selectNanos < 0 ? -1 : selectNanos + drawNanos), ms(selectNanos), ms(drawNanos), overlay,
-                b.lastSecondBytes / 1048576.0, b.noRoom > 0 ? ", " + b.noRoom + " meshes didn't fit" : "", cpuNanos / 1.0e3,
+                b.lastSecondBytes / 1048576.0, b.noRoom > 0 ? ", " + b.noRoom + " meshes waiting for room in farGpuMb" : "", cpuNanos / 1.0e3,
                 forPack ? "" : String.format(", %.0f for the overlay", overlayCpuNanos / 1.0e3), jitter, alone ? "; shown alone" : "", FarShadow.status());
     }
 

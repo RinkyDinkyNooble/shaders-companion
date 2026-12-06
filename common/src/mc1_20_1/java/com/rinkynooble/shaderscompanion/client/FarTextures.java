@@ -237,7 +237,7 @@ public final class FarTextures {
         return (long) layerWidth * layerHeight * (4 + 8 + 8 + 4 + 8);
     }
 
-    /** Dev checks: the info texture's 16 floats as GL holds them (a read back: a stall, for a check only). */
+    /** Dev checks: the info texture's 48 floats ({@link #INFO_WIDTH} texels) as GL holds them (a read back: a stall, for a check only). */
     public static float[] infoForChecks() {
         float[] out = new float[INFO_WIDTH * 4];
         try (PixelTransfer transfer = PixelTransfer.bind2D(INFO.glId())) {
