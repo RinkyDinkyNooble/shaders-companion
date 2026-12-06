@@ -65,7 +65,7 @@ void main() {
     float block = float(l >> 8u) / 255.0;
     float sky = float(l & 255u) / 255.0;
     // The sun by day (none once it is below the horizon), sky light that faces up see more of, torch light that shows
-    // more at night: a stand-in for the pack's lighting until ABZA merges the far layer itself (M3)
+    // more at night: a stand-in for a shader pack's lighting (a pack that reads the far layers lights them itself)
     vec3 sunDir = normalize(u_SunDir);
     float direct = max(dot(normal, sunDir), 0.0) * smoothstep(-0.05, 0.15, sunDir.y);
     float ambient = sky * mix(0.16, 0.55, u_Daylight) * (0.75 + 0.25 * max(normal.y, 0.0));

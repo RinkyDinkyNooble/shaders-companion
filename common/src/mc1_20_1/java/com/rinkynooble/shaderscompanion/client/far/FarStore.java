@@ -21,14 +21,15 @@ import net.minecraft.world.level.storage.LevelResource;
 /**
  * The far store (research/lod/DESIGN.md, "The voxel store"; M1-PLAN): the mod's own copy of the world for far
  * terrain, in nodes of 32^3 voxels at levels 0 (a voxel a block) to 6 (64 blocks), built from the chunks the client
- * loads. Behind the {@code farStore} setting, off by default: every hook here returns at once while it is off. The main
+ * loads. Behind the {@code farStore} setting (on by default): every hook here returns at once while it is off. The main
  * thread only marks sections and copies them within {@code farStoreBudget} microseconds a frame ({@link FarCapture});
  * one worker thread does the rest ({@link FarWorker}, {@link FarNodes}). The store lives on disk in {@code <game
- * dir>/shaderscompanion/lod/<world>/<dimension>/} ({@link FarFolders}, {@link FarDisk}); a world or dimension change,
- * leaving the world or turning the setting off closes it (every change written), and the game's end waits for that. In
- * singleplayer, {@code /shaderscompanion lod import} adds the chunks the world has saved ({@link FarImport}), and with
- * {@code farAutoImport} the store reads them by itself: on joining the ones new or changed since it last read them, then
- * each one the integrated server saves ({@link #chunkSaved}).
+ * dir>/shaderscompanion/lod/<world>/<dimension>/} ({@link FarFolders}, {@link FarDisk}); a LAN game whose host doesn't
+ * have the mod has no world id to tell it from another such game, so its store is kept in memory only. A world or
+ * dimension change, leaving the world or turning the setting off closes it (every change written), and the game's end
+ * waits for that. In singleplayer, {@code /shaderscompanion lod import} adds the chunks the world has saved
+ * ({@link FarImport}), and with {@code farAutoImport} the store reads them by itself: on joining the ones new or changed
+ * since it last read them, then each one the integrated server saves ({@link #chunkSaved}).
  * <p>
  * The far terrain drawn from it is {@link FarTerrain}'s (its frame part runs from {@link #frame}); the dev checks' hooks
  * are {@link FarChecks}.
@@ -62,7 +63,7 @@ public final class FarStore {
     private static Path resetFolder;
     private static long resetAskedAt;
 
-    // Dev checks (src/verify): the store on for a run and its cache size, without touching the config file
+    // Dev checks (the verify set's DevRun): the store on for a run and its cache size, without touching the config file
     static boolean forcedOn;
     static int forcedCacheMb;
 
@@ -89,6 +90,7 @@ public final class FarStore {
             }
             // In multiplayer the world's key waits for the server's hello (its world id), a few seconds at most
             String key = null;
+            boolean memoryOnly = false;
             if (mc.getSingleplayerServer() == null) {
                 FarLink.Identity identity = FarLink.identity(mc);
                 if (identity.waiting()) {
@@ -98,10 +100,11 @@ public final class FarStore {
                     return;
                 }
                 key = FarFolders.serverKey(mc.getCurrentServer(), identity.worldId());
+                memoryOnly = FarFolders.memoryOnly(mc.getCurrentServer(), identity.worldId());
             }
             if (capture == null || capture.level() != level || key != null && !key.equals(startedKey)) {
                 stop();
-                start(mc, level, camera, key);
+                start(mc, level, camera, key, memoryOnly);
             }
             int wantedMb = forcedCacheMb > 0 ? forcedCacheMb : Config.FAR_STORE_CACHE_MB.get();
             if (wantedMb != cacheMb) {
@@ -131,7 +134,7 @@ public final class FarStore {
         }
     }
 
-    private static void start(Minecraft mc, ClientLevel level, Camera camera, String serverKey) {
+    private static void start(Minecraft mc, ClientLevel level, Camera camera, String serverKey, boolean memoryOnly) {
         if (worker == null) {
             worker = new FarWorker();
         }
@@ -147,16 +150,20 @@ public final class FarStore {
         FarBlockFilter filter = FarBlockFilter.fromConfig();
         Path lodRoot = FarFolders.lodRoot(mc.gameDirectory.toPath());
         Path storeRoot = FarFolders.child(lodRoot, world);
-        Path folder = FarFolders.child(storeRoot, dimension);
+        // In memory only: no folder (FarNodes keeps every node it can in its cache, and what leaves it is lost)
+        Path folder = memoryOnly ? null : FarFolders.child(storeRoot, dimension);
         startedKey = world;
         startedFolder = folder;
         startedServer = mc.getSingleplayerServer() == null ? FarFolders.serverBase(mc.getCurrentServer()) : null;
-        // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId)
+        // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId); a store under
+        // the world's unhashed key is moved to its key first when it is this world's
         Path saveRoot = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        Path legacyRoot = saveRoot == null ? null : FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
         worker.messages.clear();
         worker.post(w -> w.replaceStore(() -> {
             if (saveRoot != null) {
+                FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
                 FarWorldId.claim(lodRoot, storeRoot, saveRoot);
             }
             return new FarNodes(gen, world, dimension, minY, maxY, caveFill, mb, filter, folder);
@@ -164,9 +171,10 @@ public final class FarStore {
         // Then the stores within farStoreDiskMb, and those of deleted worlds gone (FarCleanup), once this one is open
         Path savesDir = savesDir(mc);
         long diskCap = Config.FAR_STORE_DISK_MB.get() * 1048576L;
+        String runningKey = memoryOnly ? null : world;
         worker.post(w -> {
             if (w.store() != null && w.store().generation == gen) {
-                FarCleanup.run(lodRoot, world, savesDir, diskCap);
+                FarCleanup.run(lodRoot, runningKey, savesDir, diskCap);
             }
         });
         FarWorker sink = worker;
@@ -185,7 +193,8 @@ public final class FarStore {
                 }
             }
         }
-        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB)", world, dimension, loaded, mb);
+        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB{})", world, dimension, loaded, mb,
+                memoryOnly ? ", in memory only: a LAN game without the host's world id" : "");
         startAutoImport(mc, level, cx, cz, gen);
     }
 
@@ -349,6 +358,22 @@ public final class FarStore {
         }
     }
 
+    /**
+     * Minecraft's block models were baked again (a resource reload, from StateColors.modelsChanged): the store's mesh
+     * classes are worked out again and the residency starts over, so every node is meshed again with them.
+     */
+    static void modelsChanged() {
+        FarWorker w = worker;
+        if (w != null) {
+            w.post(x -> {
+                if (x.store() != null) {
+                    x.store().modelsChanged();
+                }
+                x.restartResidency();
+            });
+        }
+    }
+
     /** The client's level is unloading (leaving the world, or another dimension): the store stops with it. */
     public static void forgetWorld() {
         if (active) {
@@ -493,6 +518,9 @@ public final class FarStore {
 
     /** Why there is nothing to reset. */
     public static String resetUnavailable() {
+        if (failure == null && active && startedFolder == null) {
+            return "This LAN game's far terrain is kept in memory only (the host doesn't have Shaders Companion): nothing is stored to reset";
+        }
         return failure != null ? "The far store stopped after an error: nothing to reset (restart the game)"
                 : "The far store is off (farStore in config/shaderscompanion-client.toml): nothing to reset";
     }

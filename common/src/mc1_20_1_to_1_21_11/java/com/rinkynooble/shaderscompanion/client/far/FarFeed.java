@@ -13,9 +13,10 @@ import net.minecraft.world.level.ChunkPos;
 /**
  * The far terrain a server sends ({@link FarLink}), the worker's side: one per store, while the server shares. It
  * answers the server's offers (a column is wanted when it lies within the radius of where the player is now, the
- * client hasn't shown it live this session, the store doesn't already hold the copy saved at that time, and the disk
- * allows: {@link #capReason}), and stores the columns it wanted exactly as the import stores saved chunks
- * ({@link FarNodes#ingest}, so a section unchanged by its hash writes nothing). A column it didn't ask for, or that
+ * client hasn't shown it live this session, the store doesn't already hold the copy saved at that time, within
+ * {@link ColumnWire#SAVE_SLACK}, and the disk allows: {@link #capReason}), and stores the columns it wanted exactly as
+ * the import stores saved chunks ({@link FarNodes#ingest}, so a section unchanged by its hash writes nothing). A column
+ * it didn't ask for, or that
  * fails a check ({@link ColumnWire#decode}), is dropped whole. Every column's bytes are acknowledged once handled,
  * which lets the server send the next ones: the server can't send faster than this worker stores.
  * <p>
@@ -99,7 +100,7 @@ final class FarFeed {
                 long pos = offer.chunks()[i];
                 long dx = ChunkPos.getX(pos) - centerX;
                 long dz = ChunkPos.getZ(pos) - centerZ;
-                if (dx * dx + dz * dz > r * r || store.servedAt.get(pos) == offer.stamps()[i]) {
+                if (dx * dx + dz * dz > r * r || ColumnWire.sameSave(store.servedAt.get(pos), offer.stamps()[i])) {
                     continue;
                 }
                 if (store.liveColumns.contains(pos)) {

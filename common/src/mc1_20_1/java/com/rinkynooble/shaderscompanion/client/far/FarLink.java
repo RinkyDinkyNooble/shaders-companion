@@ -109,7 +109,10 @@ public final class FarLink implements FarNet.ClientSide {
     public void offer(FarNet.Offer message) {
         int e = epoch;
         FarWorker w = FarStore.worker;
-        if (message.epoch() != e || w == null || offersWaiting.incrementAndGet() > MAX_OFFERS_WAITING) {
+        if (message.epoch() != e || w == null) {
+            return;
+        }
+        if (offersWaiting.incrementAndGet() > MAX_OFFERS_WAITING) {
             offersWaiting.decrementAndGet();
             return;
         }

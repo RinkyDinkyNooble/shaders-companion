@@ -5,7 +5,9 @@ import com.rinkynooble.shaderscompanion.config.ConfigSpec;
 
 /**
  * The server's far terrain sharing settings, saved in config/shaderscompanion-common.toml (a dedicated server's, or the
- * game's own for a singleplayer world opened to LAN). Read live: a change applies from the next player's join.
+ * game's own for a singleplayer world opened to LAN). The file is read again when it changes (checked about once a
+ * second while a server runs): kbpsTotal, updates, hideEnclosed and cacheMb apply at once, the others to each player
+ * from the next time they enter a level.
  */
 public final class ShareConfig {
     public static final ConfigSpec SPEC;

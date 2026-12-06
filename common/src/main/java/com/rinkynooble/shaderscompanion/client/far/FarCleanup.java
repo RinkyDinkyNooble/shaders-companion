@@ -23,8 +23,10 @@ import java.util.stream.Stream;
  * what the server shares. In this order:
  * <ol>
  * <li>Leftovers: folders a delete renamed aside and couldn't finish ({@code <name>.discarded-<time>}, {@link FarFolders#discard}).</li>
- * <li>Singleplayer stores whose world is gone (no folder in {@code saves} has its name): only a new world of that name
+ * <li>Singleplayer stores whose world is gone (no folder in {@code saves} has its name, hashed or unhashed: a world
+ * moves its store from the unhashed key when it next starts, {@link FarWorldId#migrate}): only a new world of that name
  * could open one, and {@link FarWorldId} would delete it then. Skipped when the saves folder can't be listed.</li>
+ * <li>{@code mp-lan}, the store LAN games without a world id once shared: such games keep theirs in memory now.</li>
  * <li>Past the cap: whole stores (a world key's folder, every dimension in it), the one used longest ago first, never the
  * running world's. The running world's store alone past the cap is left as it is.</li>
  * </ol>
@@ -33,6 +35,8 @@ import java.util.stream.Stream;
  */
 final class FarCleanup {
     private static final Pattern DISCARDED = Pattern.compile(".+\\.discarded-\\d+");
+    /** The world key LAN games without a world id shared before they kept their stores in memory. */
+    private static final String LAN_WITHOUT_ID = "mp-lan";
 
     private FarCleanup() {
     }
@@ -42,17 +46,20 @@ final class FarCleanup {
     }
 
     /**
-     * Runs the three steps; {@code runningKey} is the world key of the store that is open, {@code savesDir} the game's
-     * saves folder (null: step 2 skipped). Never throws: a failure is logged and the stores stay as they are.
+     * Runs the steps; {@code runningKey} is the world key of the store that is open (null: it is kept in memory only),
+     * {@code savesDir} the game's saves folder (null: step 2 skipped). Never throws: a failure is logged and the stores
+     * stay as they are.
      */
     static void run(Path lodRoot, String runningKey, Path savesDir, long capBytes) {
         try {
             if (!Files.isDirectory(lodRoot, LinkOption.NOFOLLOW_LINKS)) {
                 return;
             }
-            Path running = FarFolders.child(lodRoot, runningKey);
-            if (Files.isDirectory(running, LinkOption.NOFOLLOW_LINKS)) {
-                Files.setLastModifiedTime(running, FileTime.fromMillis(System.currentTimeMillis()));
+            if (runningKey != null) {
+                Path running = FarFolders.child(lodRoot, runningKey);
+                if (Files.isDirectory(running, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.setLastModifiedTime(running, FileTime.fromMillis(System.currentTimeMillis()));
+                }
             }
             Set<String> saves = savesDir == null ? null : singleplayerKeys(savesDir);
             List<Store> kept = new ArrayList<>();
@@ -74,6 +81,8 @@ final class FarCleanup {
                     reason = "an earlier delete left it";
                 } else if (name.startsWith("sp-") && saves != null && !saves.contains(name) && !name.equals(runningKey)) {
                     reason = "its singleplayer world is gone";
+                } else if (name.equals(LAN_WITHOUT_ID) && !name.equals(runningKey)) {
+                    reason = "LAN games without a world id keep their far terrain in memory only";
                 }
                 if (reason != null) {
                     long bytes = discard(lodRoot, world, reason);
@@ -138,7 +147,10 @@ final class FarCleanup {
         }
     }
 
-    /** The world keys of the worlds in the saves folder ({@link FarFolders#singleplayerKey}); null when it can't be listed. */
+    /**
+     * The world keys of the worlds in the saves folder ({@link FarFolders#singleplayerKey} and the unhashed
+     * {@link FarFolders#legacySingleplayerKey}); null when it can't be listed.
+     */
     private static Set<String> singleplayerKeys(Path savesDir) {
         if (!Files.isDirectory(savesDir)) {
             return null;
@@ -148,6 +160,7 @@ final class FarCleanup {
             for (Path world : worlds) {
                 if (Files.isDirectory(world)) {
                     keys.add(FarFolders.singleplayerKey(world));
+                    keys.add(FarFolders.legacySingleplayerKey(world));
                 }
             }
         } catch (IOException | RuntimeException e) {

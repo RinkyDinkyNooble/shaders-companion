@@ -13,13 +13,15 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
  * The far terrain channel ({@code shaderscompanion:far}) between a server with the mod and its players' clients
- * (research/lod/MULTIPLAYER.md). The server says hello whenever a player enters a level ({@link Hello}: its protocol,
+ * (README "Servers"). The server says hello whenever a player enters a level ({@link Hello}: its protocol,
  * its world's id, whether and how far it shares); a client that takes the far terrain replies ({@link Reply}: how far and
  * how fast it wants it), then the server offers the saved chunk columns around the player, nearest first, with the time
  * each was last saved ({@link Offer}), the client says which it wants ({@link Want}: only ones it doesn't hold as saved
  * then), and the server sends those ({@link Column}) within the client's window of unacknowledged bytes ({@link Ack})
  * and both sides' rate limits; {@link Stop} ends it for the level. New and changed chunks are offered as the server saves
- * them. Nothing is ever sent from one player to another, and the server never generates a chunk for this.
+ * them; two save times of a column within {@code ColumnWire.SAVE_SLACK} seconds count as one save on both sides (the
+ * time of a save and its region file's differ by a moment), and an offer not answered within 30 seconds is offered
+ * again. Nothing is ever sent from one player to another, and the server never generates a chunk for this.
  * <p>
  * The channel accepts any version on either side, so a game with or without the mod (or with another version of it) can
  * always join; versions are agreed in the hello instead ({@link #PROTOCOL}), and a side that doesn't speak the other's

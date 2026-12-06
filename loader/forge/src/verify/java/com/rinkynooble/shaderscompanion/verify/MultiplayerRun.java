@@ -29,7 +29,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * Dev checks of the far terrain's multiplayer side (research/lod/MULTIPLAYER.md), apart from DevRun's scenes:
+ * Dev checks of the far terrain's multiplayer side (README "Servers", FarNet's class comment), apart from DevRun's
+ * scenes:
  * <ul>
  * <li>-PdevServer=localhost:25565: at the title screen, the far store on for the run and the client joins that server
  * (offline mode: the dev client's player is "Dev"); in the world it logs the status lines every 5 seconds, and after

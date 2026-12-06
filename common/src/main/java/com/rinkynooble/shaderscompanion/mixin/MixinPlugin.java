@@ -11,9 +11,9 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
  * Logs one line per applied mixin ({@link com.rinkynooble.shaderscompanion.MixinReport}), so a missing frame hook shows
- * up in the log, and applies the mixins into other mods' classes only when that mod is there. Its loading is also the
- * mod's earliest moment at launch, before the shader loader (Iris or Oculus) reads its shader pack: the bundled pack is
- * installed then.
+ * up in the log, tells it which mixins should apply (the status command lists those that never did), and applies the
+ * mixins into other mods' classes only when that mod is there. Its loading is also the mod's earliest moment at launch,
+ * before the shader loader (Iris or Oculus) reads its shader pack: the bundled pack is installed then.
  */
 public final class MixinPlugin implements IMixinConfigPlugin {
     @Override
@@ -28,6 +28,14 @@ public final class MixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        boolean apply = applies(targetClassName, mixinClassName);
+        if (apply) {
+            com.rinkynooble.shaderscompanion.MixinReport.expect(targetClassName, mixinClassName);
+        }
+        return apply;
+    }
+
+    private static boolean applies(String targetClassName, String mixinClassName) {
         // Mixins into other mods' classes apply only when that mod is installed (every TaCZ mixin is named Tacz...)
         String mixinName = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
         if (mixinName.startsWith("Tacz")) {

@@ -41,7 +41,8 @@ import net.minecraftforge.client.model.data.ModelData;
  * quad's sprite pixels in its UV rectangle, from the sprite's original image, weighted by alpha and by the quad's area,
  * averaged in linear light and encoded back as the textures are) as RGBA8 with red in the low byte and alpha the share of the face covered (leaves about 0.8, a fence post less). A
  * face with no quads takes the average of the whole model; a block with none (drawn by a block entity renderer, or a
- * fluid) its particle sprite, which for water and lava is the still texture. A face is tinted only when all its quads
+ * fluid) its particle sprite, which for water and lava is the still texture. A modded liquid takes its colour and
+ * opacity from the fluid table ({@code Fluids.liquidColour}) on every face. A face is tinted only when all its quads
  * are (a grass block's top); a face with tinted and untinted quads (its side, a base and a grey overlay) takes the
  * untinted ones, the base, alone.
  * <p>
@@ -139,9 +140,10 @@ public final class StateColors {
         return version;
     }
 
-    /** Models were baked again (a resource reload): every colour is worked out again. */
+    /** Models were baked again (a resource reload): every colour is worked out again, and the far store's mesh classes. */
     public static void modelsChanged() {
         modelsChanged = true;
+        FarStore.modelsChanged();
     }
 
     /** Works out new ids within the frame's budget (render thread; from the frame hook while the far terrain meshes). */

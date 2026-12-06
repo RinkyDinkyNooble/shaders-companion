@@ -21,12 +21,13 @@ import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * Far terrain sharing, the server's side (research/lod/MULTIPLAYER.md; settings {@link ShareConfig}): a dedicated server,
- * or a singleplayer world opened to LAN, sends the players who have the mod the world's saved chunks around them for
- * their far terrain, over {@link FarNet}. Every player who enters a level gets a hello (with the world's id, whether the
- * level is shared and the limits); a client that takes it replies, and from then on its {@link ShareSession} offers it
- * the saved columns within its radius nearest first, then what the server saves new or changed, and sends the ones it
- * wants within its window and both rate limits ({@link #tick}). The heavy part (region tables, reading, packing) runs on
+ * Far terrain sharing, the server's side (README "Servers", the protocol in {@link FarNet}'s class comment; settings
+ * {@link ShareConfig}): a dedicated server, or a singleplayer world opened to LAN, sends the players who have the mod the
+ * world's saved chunks around them for their far terrain, over {@link FarNet}. Every player who enters a level gets a
+ * hello (with the world's id, whether the level is shared and the limits); a client that takes it replies, and from then
+ * on its {@link ShareSession} offers it the saved columns within its radius nearest first, then what the server saves
+ * new or changed, and sends the ones it wants within its window and both rate limits ({@link #tick}; the sessions take
+ * turns at the total limit, a different one first each tick). The heavy part (region tables, reading, packing) runs on
  * {@link ShareWorker}; the server thread only keeps the books. The host of a LAN world is never sent anything (its own
  * game reads the save itself).
  */
@@ -38,6 +39,9 @@ public final class FarShare implements FarNet.ServerSide {
     private static final Map<ResourceKey<Level>, SavedChunks> saved = new HashMap<>();
     private static double totalTokens;
     private static long lastTotalRefill;
+    /** The sessions in this tick's order, and where the next tick starts in it. */
+    private static final java.util.List<ShareSession> order = new java.util.ArrayList<>();
+    private static int firstInOrder;
     private static boolean warnedProtocol;
 
     private FarShare() {
@@ -216,12 +220,19 @@ public final class FarShare implements FarNet.ServerSide {
         int viewDistance = server.getPlayerList().getViewDistance();
         int nowSeconds = (int) (System.currentTimeMillis() / 1000L);
         boolean hide = ShareConfig.HIDE_ENCLOSED.get();
-        for (ShareSession session : sessions.values()) {
+        // A different session first each tick, so the total rate limit doesn't always serve the same players
+        order.clear();
+        order.addAll(sessions.values());
+        int count = order.size();
+        int first = Math.floorMod(firstInOrder++, count);
+        for (int i = 0; i < count; i++) {
+            ShareSession session = order.get((first + i) % count);
             if (!session.accepted || session.player.isRemoved()) {
                 continue;
             }
             tick(session, now, nowSeconds, viewDistance, hide, totalRate);
         }
+        order.clear();
     }
 
     private static void tick(ShareSession session, long now, int nowSeconds, int viewDistance, boolean hide, long totalRate) {
@@ -230,14 +241,7 @@ public final class FarShare implements FarNet.ServerSide {
         ShareSession.Plan plan;
         while ((plan = session.plans.poll()) != null) {
             if (plan.epoch() == session.epoch) {
-                session.toOffer.clear();
-                session.toOfferStamps.clear();
-                for (int i = 0; i < plan.chunks().length; i++) {
-                    session.toOffer.enqueue(plan.chunks()[i]);
-                    session.toOfferStamps.enqueue(plan.stamps()[i]);
-                }
-                session.planning = false;
-                session.lastPlan = plan.chunks().length;
+                session.newPlan(plan);
             }
         }
         if (!session.planning && Math.max(Math.abs(session.chunkX() - session.planCenterX), Math.abs(session.chunkZ() - session.planCenterZ)) > ShareSession.REPLAN_CHUNKS) {
@@ -246,10 +250,10 @@ public final class FarShare implements FarNet.ServerSide {
         if (now - session.acceptedAt < ShareSession.START_DELAY) {
             return;
         }
-        // The next offer once the last is answered (or given up) and the wanted backlog is small
+        // The next offer once the last is answered (or given up: its columns are offered again) and the wanted backlog
+        // is small
         if (session.offerOut() && now - session.offerSentAt > ShareSession.OFFER_TIMEOUT) {
-            session.offerChunks = null;
-            session.offerStamps = null;
+            session.offerTimedOut();
         }
         if (!session.offerOut() && session.wanted.size() < ShareSession.MAX_WANTED - FarNet.MAX_OFFER) {
             FarNet.Offer offer = session.nextOffer(viewDistance, nowSeconds);
@@ -323,7 +327,7 @@ public final class FarShare implements FarNet.ServerSide {
                             + "%d left out as the game's own chunks, %d as offered before), %d wanted, %d to offer, %d waiting to be read; epoch %d, %d plans queued (epochs %s), removed %s, ticked %d",
                     s.player.getGameProfile().getName(), s.dimension.location(), !s.shares ? "not shared here" : s.accepted ? "taking it" : "not taking it",
                     s.columnsSent, s.bytesSent / 1048576.0, s.notComplete, s.lastPlan, s.planCenterX, s.planCenterZ, s.planning ? " (planning)" : "", s.offeredTotal,
-                    s.pushesOffered, s.skippedNotFar, s.skippedOffered, s.wantedTotal, s.toOffer.size() + s.pushes.size(), s.wanted.size(), s.epoch, s.plans.size(),
+                    s.pushesOffered, s.skippedNotFar, s.skippedOffered, s.wantedTotal, s.toOffer(), s.wanted.size(), s.epoch, s.plans.size(),
                     s.plans.stream().map(pl -> Integer.toString(pl.epoch())).toList(), s.player.isRemoved(), s.ticked));
         }
         return lines.toArray(new String[0]);

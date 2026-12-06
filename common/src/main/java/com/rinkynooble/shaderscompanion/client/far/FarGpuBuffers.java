@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -11,6 +12,8 @@ import java.util.TreeMap;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL31C;
+import org.lwjgl.opengl.GL32C;
+import org.lwjgl.opengl.GL43C;
 
 /**
  * The far terrain's GPU buffers (research/lod/M2-PLAN.md, "GPU"; render thread only), owned by {@link FarRenderer}:
@@ -18,7 +21,8 @@ import org.lwjgl.opengl.GL31C;
  * <li><b>Geometry</b>: one buffer of uints holding every uploaded mesh as its quads (2 uints a quad, as
  * {@link NodeMesh#quads}) followed by its palette (1 uint an entry), in one allocation per mesh from a first-fit
  * sub-allocator over runs of {@link #UNIT_UINTS} uints. It starts at {@link #FIRST_GEOMETRY_BYTES} and doubles (a copy
- * on the GPU) when an allocation doesn't fit, up to {@code farGpuMb}.</li>
+ * on the GPU) when an allocation doesn't fit, up to {@code farGpuMb} (at most the GPU's largest shader storage block). A
+ * mesh that doesn't fit then waits, and is tried again once a run of its size is free.</li>
  * <li><b>Node records</b>: {@link #RECORD_INTS} ints per record slot (layout at {@link #record}); a slot whose level
  * is -1 is free. Slots are reused; the selection pass walks slots 0 to {@link #recordHigh}.</li>
  * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers, uploaded
@@ -83,12 +87,18 @@ final class FarGpuBuffers {
     private static final int PAUSE_AFTER_GROWTH = 3;
     /** {@link #put}: the buffer grew, try the mesh again after the pause. */
     private static final long RETRY = -2;
+    /** Meshes that didn't fit in farGpuMb, with the units each needs, oldest first: tried again once room frees. */
+    private final Long2IntLinkedOpenHashMap waitingForRoom = new Long2IntLinkedOpenHashMap();
+    /** Geometry units were freed (or added) since the waiting meshes were last tried. */
+    private boolean roomFreed;
+    /** The GPU's largest shader storage block in bytes (0: not asked yet; render thread). */
+    private static long storageBlockLimit;
 
     // Statistics
     long quadsOnGpu;
     long uploadedBytes;
     long uploads;
-    /** Meshes that didn't fit in farGpuMb (not drawn). */
+    /** Meshes that don't fit in farGpuMb now (not drawn; tried again once room frees). */
     long noRoom;
     long uploadNanos;
     long uploadFrames;
@@ -115,8 +125,18 @@ final class FarGpuBuffers {
         biomes = newBuffer(16);
     }
 
+    /** farGpuMb in bytes, within the GPU's largest shader storage block (logged once when that limits it). */
     private static long maxGeometryBytes() {
-        return (long) Config.FAR_GPU_MB.get() << 20;
+        long wanted = (long) Config.FAR_GPU_MB.get() << 20;
+        if (storageBlockLimit == 0) {
+            long limit = GL32C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
+            storageBlockLimit = limit > 0 ? limit / UNIT_BYTES * UNIT_BYTES : Long.MAX_VALUE;
+            if (wanted > storageBlockLimit) {
+                ShadersCompanion.LOGGER.info("Shaders Companion far terrain: farGpuMb ({} MB) is past this GPU's largest storage buffer; the geometry stays within {} MB",
+                        wanted >> 20, storageBlockLimit >> 20);
+            }
+        }
+        return Math.min(wanted, storageBlockLimit);
     }
 
     /** A buffer of this size with undefined contents (bound and unbound on GL_COPY_WRITE_BUFFER: the caller saves it). */
@@ -150,7 +170,7 @@ final class FarGpuBuffers {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
     }
 
-    /** Deletes every buffer (the debug view was turned off, or the renderer failed). */
+    /** Deletes every buffer (the GPU path went off: the far terrain is drawn neither on screen nor into the views). */
     void delete() {
         for (int id : new int[]{geometry, records, instanceIds, colours, info, biomes}) {
             if (id != 0) {
@@ -161,6 +181,8 @@ final class FarGpuBuffers {
         slots.clear();
         dirty.clear();
         free.clear();
+        waitingForRoom.clear();
+        noRoom = 0;
     }
 
     /** Every mesh gone (a new residency, or the store stopped): every slot freed. */
@@ -177,6 +199,8 @@ final class FarGpuBuffers {
         freeRecords.clear();
         recordHigh = 0;
         quadsOnGpu = 0;
+        waitingForRoom.clear();
+        noRoom = 0;
     }
 
     void markDirty(long key) {
@@ -224,6 +248,10 @@ final class FarGpuBuffers {
             pauseFrames--;
             return;
         }
+        if (roomFreed) {
+            roomFreed = false;
+            retryWaiting();
+        }
         if (dirty.isEmpty()) {
             return;
         }
@@ -239,6 +267,10 @@ final class FarGpuBuffers {
                 long key = it.nextLong();
                 it.remove();
                 NodeMesh mesh = meshes.get(key);
+                if (waitingForRoom.containsKey(key)) {
+                    waitingForRoom.remove(key);
+                    noRoom = waitingForRoom.size();
+                }
                 if (mesh == null || mesh.empty()) {
                     release(key);
                 } else if (!mesh.stubbed()) {
@@ -291,17 +323,17 @@ final class FarGpuBuffers {
             return RETRY;
         }
         if (unit < 0) {
-            noRoom++;
             // Not drawn; its old mesh (if any) goes, so nothing stale stays on screen
             release(mesh.key);
+            waitForRoom(mesh.key, units);
             return -1;
         }
         Slot old = slots.get(mesh.key);
         int slot = old != null ? old.record : newRecord();
         if (slot < 0) {
             freeRun(unit, units);
-            noRoom++;
             release(mesh.key);
+            waitForRoom(mesh.key, units);
             return -1;
         }
         long offset = (long) unit * UNIT_BYTES;
@@ -344,6 +376,39 @@ final class FarGpuBuffers {
         }
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, records);
         GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) slot * RECORD_BYTES, r);
+    }
+
+    /** A mesh that didn't fit waits for room (its full mesh stays with the render thread until it is uploaded). */
+    private void waitForRoom(long key, int units) {
+        waitingForRoom.put(key, units);
+        noRoom = waitingForRoom.size();
+    }
+
+    /**
+     * Room was freed: the waiting meshes that fit in the largest free run now (all of them while the buffer can still
+     * grow) are marked for upload again, oldest first.
+     */
+    private void retryWaiting() {
+        if (waitingForRoom.isEmpty()) {
+            return;
+        }
+        long largest = 0;
+        if (geometryBytes < maxGeometryBytes()) {
+            largest = Long.MAX_VALUE;
+        } else {
+            for (int length : free.values()) {
+                largest = Math.max(largest, length);
+            }
+        }
+        var it = waitingForRoom.long2IntEntrySet().fastIterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            if (e.getIntValue() <= largest) {
+                dirty.add(e.getLongKey());
+                it.remove();
+            }
+        }
+        noRoom = waitingForRoom.size();
     }
 
     /** Frees a node's slot and run (its mesh went, or became empty). */
@@ -401,6 +466,7 @@ final class FarGpuBuffers {
 
     private void freeRun(int start, int units) {
         unitsUsed -= units;
+        roomFreed = true;
         int end = start + units;
         Map.Entry<Integer, Integer> before = free.floorEntry(start);
         if (before != null && before.getKey() + before.getValue() == start) {

@@ -56,9 +56,10 @@ final class FarMeshMap {
         int[] lodId = new int[n];
         int[] lodClass = new int[n];
         Arrays.fill(lodId, -1);
+        // Water's id first: it may be new, and the classes must cover it (as MeshJob.make)
+        int waterId = store.waterId();
         byte[] classes = store.meshClasses();
         int classCount = store.states.size();
-        int waterId = store.waterId();
         boolean fill = store.caveFill && level >= FarMesher.fillFromLevel;
         int[] mapColours = new int[classCount + 16];
         Arrays.fill(mapColours, -1);

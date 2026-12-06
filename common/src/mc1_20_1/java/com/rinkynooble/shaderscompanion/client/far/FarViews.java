@@ -204,8 +204,11 @@ public final class FarViews {
             eyes[s][0] = eyeX;
             eyes[s][1] = eyeY;
             eyes[s][2] = eyeZ;
-            issued[ring][s] = 0;
-            mirrorView[ring][s] = mirror;
+            if (stampThisFrame) {
+                // A slot whose stamps are still pending keeps its record of them until they are read
+                issued[ring][s] = 0;
+                mirrorView[ring][s] = mirror;
+            }
             stamp(s, 0);
             // The view's counters to zero, and its commands where the draw count isn't read from the GPU
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, counts);
@@ -237,7 +240,7 @@ public final class FarViews {
             if (b.recordHigh > 0) {
                 GL43C.glDispatchCompute((b.recordHigh + 63) / 64, 1, 1);
             }
-            GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+            GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
             stamp(s, 1);
             used = s + 1;
             return s;

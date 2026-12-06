@@ -34,11 +34,12 @@ import org.lwjgl.opengl.GL46C;
  * <ul>
  * <li>cascade 0 holds {@link #NEAR_REACH} blocks around the camera (0.56 blocks a texel at 2,048), where the far
  * terrain's voxels are 1 and 2 blocks;</li>
- * <li>cascade 1 the whole far range (4.2 blocks a texel at 4,052 blocks).</li>
+ * <li>cascade 1 the whole far range (4.45 blocks a texel at 4,052 blocks).</li>
  * </ul>
  * Each holds the opaque faces that look away from the light (back faces) of every node the main view's ring rule
  * draws, with no chunk terrain cut: the residency keeps the nodes inside the chunk terrain while the map is wanted, so
- * the hills around the camera shade far terrain too. With back faces a receiver on a lit face is never behind a face of
+ * the hills around the camera shade far terrain too. Depth is clamped, not clipped: a caster beyond the depth range
+ * along the light still casts (at the range's end). With back faces a receiver on a lit face is never behind a face of
  * its own block, so there is no acne, and a receiver inside a coarser voxel (a slab, snow, the chunk terrain's real
  * blocks under the far terrain's) is still lit.
  * <p>
@@ -77,7 +78,9 @@ final class FarShadow {
     private static final long[] fences = new long[RING];
     private static final int[] queries = new int[RING * STAMPS];
     private static final boolean[] pending = new boolean[RING];
+    /** Per slot: the cascade its timestamps are of, and the cascade its counters' copy is of. */
     private static final int[] slotCascade = new int[RING];
+    private static final int[] fenceCascade = new int[RING];
     private static int slot;
 
     // Each cascade as last drawn
@@ -315,7 +318,7 @@ final class FarShadow {
         if (b.recordHigh > 0) {
             GL43C.glDispatchCompute((b.recordHigh + 63) / 64, 1, 1);
         }
-        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
         if (stamp) {
             GL33C.glQueryCounter(queries[s * STAMPS + 1], GL33C.GL_TIMESTAMP);
         }
@@ -353,12 +356,21 @@ final class FarShadow {
         if (FarRenderer.indirectCount) {
             GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, counts);
         }
-        if (!FarRenderer.indirectCount) {
-            GL43C.glMultiDrawElementsIndirect(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, max, 20);
-        } else if (FarRenderer.arbIndirectCount) {
-            ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, 0L, max, 20);
-        } else {
-            GL46C.glMultiDrawElementsIndirectCount(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, 0L, max, 20);
+        // Casters beyond the depth range along the light are clamped to its ends rather than clipped
+        boolean clampBefore = GL11C.glIsEnabled(GL32C.GL_DEPTH_CLAMP);
+        GL11C.glEnable(GL32C.GL_DEPTH_CLAMP);
+        try {
+            if (!FarRenderer.indirectCount) {
+                GL43C.glMultiDrawElementsIndirect(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, max, 20);
+            } else if (FarRenderer.arbIndirectCount) {
+                ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, 0L, max, 20);
+            } else {
+                GL46C.glMultiDrawElementsIndirectCount(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, 0L, 0L, max, 20);
+            }
+        } finally {
+            if (!clampBefore) {
+                GL11C.glDisable(GL32C.GL_DEPTH_CLAMP);
+            }
         }
         if (stamp) {
             GL33C.glQueryCounter(queries[s * STAMPS + 2], GL33C.GL_TIMESTAMP);
@@ -370,6 +382,7 @@ final class FarShadow {
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, readback[s]);
             GL31C.glCopyBufferSubData(GL31C.GL_COPY_READ_BUFFER, GL31C.GL_COPY_WRITE_BUFFER, 0, 0, 32);
             fences[s] = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            fenceCascade[s] = c;
         }
         slot = (s + 1) % RING;
         valid[c] = true;
@@ -449,7 +462,7 @@ final class FarShadow {
                     GL15C.glGetBufferSubData(GL31C.GL_COPY_READ_BUFFER, 0, c);
                     GL32C.glDeleteSync(fences[i]);
                     fences[i] = 0;
-                    lastQuads[slotCascade[i]] = Integer.toUnsignedLong(c[5]);
+                    lastQuads[fenceCascade[i]] = Integer.toUnsignedLong(c[5]);
                 }
             }
             if (pending[i] && GL15C.glGetQueryObjecti(queries[i * STAMPS + 2], GL15C.GL_QUERY_RESULT_AVAILABLE) != 0) {

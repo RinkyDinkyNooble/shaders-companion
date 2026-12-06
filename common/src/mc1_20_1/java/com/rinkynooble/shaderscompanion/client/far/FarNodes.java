@@ -99,21 +99,26 @@ final class FarNodes {
     private long lastImportedWrite;
     /**
      * Per chunk column, the save time (the server's clock, seconds) of the copy a server last sent ({@link FarFeed});
-     * a column offered with the same time again isn't asked for. Kept in the store's folder beside the import stamps.
+     * a column offered with the same time again (within {@code ColumnWire.SAVE_SLACK}) isn't asked for. Kept in the
+     * store's folder beside the import stamps.
      */
     final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap servedAt;
     private boolean servedChanged;
     private long lastWrite;
     private boolean changedSinceWrite;
 
-    // Per state id: CoarseLevels' flags, worked out the first time an id is used
+    // Per state id: the flags CoarseLevels, HiddenVoxels, SkyRepair and the mesh classes read, worked out the first time
+    // an id is used
     /** Air, or water a face can be seen through (water itself, kelp, seagrass). */
     static final byte OPEN = 1;
     /** The water block (any level). */
     static final byte WATER = 2;
     /** A decoration with no collision (grass and flowers, torches, vines; not fluids, not snow layers, which cover the ground). */
     static final byte THIN = 4;
-    /** Solid but see-through with a collision shape (leaves, glass, fences, walls, panes): thin parts of a canopy or a build. */
+    /**
+     * Solid but see-through with a collision shape (leaves, glass, fences, walls, panes): thin parts of a canopy or a
+     * build; also a modded liquid one sees through.
+     */
     static final byte SHEER = 8;
     /**
      * A full cube that hides what is behind it ({@code isSolidRender}: occluding, a full occlusion shape): a voxel with
@@ -123,8 +128,11 @@ final class FarNodes {
     /** Air, or a decoration with no collision ({@link #THIN}): sky light spreads through it as through air ({@link SkyRepair}). */
     static final byte CLEAR = 32;
     private byte[] flags = new byte[256];
-    /** Per state id: the far mesher's class and its tint and translucent bits, worked out only while something meshes. */
-    private final MeshClasses meshClasses = new MeshClasses(this);
+    /**
+     * Per state id: the far mesher's class and its tint, translucent and plant bits, worked out only while something
+     * meshes; made anew after a resource reload ({@link #modelsChanged}).
+     */
+    private MeshClasses meshClasses = new MeshClasses(this);
     private int flagsKnown = 2;
     private int waterId = -1;
     private int stoneId = -1;
@@ -401,8 +409,9 @@ final class FarNodes {
     }
 
     /**
-     * The flags of a state id ({@link #OPEN}, {@link #WATER}, {@link #THIN}, {@link #SHEER}, {@link #OPAQUE}). Small so
-     * that it is inlined: it runs for every voxel of a fold (M1c's JFR: 16% of the worker while flying, as one method).
+     * The flags of a state id ({@link #OPEN}, {@link #WATER}, {@link #THIN}, {@link #SHEER}, {@link #OPAQUE},
+     * {@link #CLEAR}). Small so that it is inlined: it runs for every voxel of a fold (M1c's JFR: 16% of the worker
+     * while flying, as one method).
      */
     byte flags(int id) {
         byte[] f = flags;
@@ -481,6 +490,14 @@ final class FarNodes {
     /** Every state id's mesh class so far ({@link MeshClasses}; worker thread, the array shared with mesh jobs). */
     byte[] meshClasses() {
         return meshClasses.all();
+    }
+
+    /**
+     * The block models were baked again (a resource reload; worker thread): the mesh classes, which read the models'
+     * tints and render types, are worked out again from the next job on.
+     */
+    void modelsChanged() {
+        meshClasses = new MeshClasses(this);
     }
 
     /** The id of still water (the palette's state for every water-like voxel), assigned when new. */
