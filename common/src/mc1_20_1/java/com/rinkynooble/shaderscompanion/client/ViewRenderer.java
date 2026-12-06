@@ -185,21 +185,31 @@ final class ViewRenderer {
 
     /**
      * Starts a frame's drawing: zeroes the counts, sets the depth scale for the views' far plane and sets the GL state
-     * every view draws with (the caller has saved it, and binds each view's target).
+     * every view draws with (the caller has saved it, and binds each view's target). Each state goes into Minecraft's
+     * record and to GL itself: the record skips a change it believes is made, and another mod's direct GL call can leave
+     * GL different from it.
      */
     static void beginFrame(float near, float far) {
         sectionsDrawn = 0;
         drawCalls = 0;
         quadsDrawn = 0;
         logDepth = (float) (1.0 / (Math.log(far / near) / Math.log(2.0)));
-        GlStateManager._disableBlend();
-        GlStateManager._disableCull();
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(GL11C.GL_LESS);
-        GlStateManager._depthMask(true);
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._stencilMask(0xFF);
-        GlStateManager._enableScissorTest();
+        Gl.disableBlend();
+        GL11C.glDisable(GL11C.GL_BLEND);
+        Gl.disableCull();
+        GL11C.glDisable(GL11C.GL_CULL_FACE);
+        Gl.enableDepthTest();
+        GL11C.glEnable(GL11C.GL_DEPTH_TEST);
+        Gl.depthFunc(GL11C.GL_LESS);
+        GL11C.glDepthFunc(GL11C.GL_LESS);
+        Gl.depthMask(true);
+        GL11C.glDepthMask(true);
+        Gl.colorMask(true, true, true, true);
+        GL11C.glColorMask(true, true, true, true);
+        Gl.stencilMask(0xFF);
+        GL11C.glStencilMask(0xFF);
+        Gl.enableScissorTest();
+        GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
     }
 

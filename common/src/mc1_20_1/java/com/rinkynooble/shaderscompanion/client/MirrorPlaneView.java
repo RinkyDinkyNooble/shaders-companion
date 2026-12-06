@@ -31,7 +31,11 @@ final class MirrorPlaneView {
 
     private final int slot;
     private final MirrorArea area = new MirrorArea(MirrorView.MARGIN);
-    /** mirrorLod: the resolution in use (percent of the tile), a different one waiting, and since when. */
+    /**
+     * mirrorLod: the plane these belong to, the resolution in use (percent of the tile), a different one waiting, and
+     * since when. A new plane in the slot starts over at full resolution.
+     */
+    private long lodPlane = MirrorPlaneSearch.NO_PLANE;
     private int lodPercent = 100;
     private int lodWaiting = 100;
     private long lodWaitingSince;
@@ -95,7 +99,7 @@ final class MirrorPlaneView {
         this.wholeFrustum.set(this.packMatrix);
         this.maxDistanceSq = maxDistance * maxDistance;
 
-        int lod = this.chooseLod();
+        int lod = this.chooseLod(newPlane);
         this.width = Math.max(16, tileWidth * lod / 100);
         this.height = Math.max(16, tileHeight * lod / 100);
         this.area.setPixels(this.width, this.height);
@@ -103,7 +107,12 @@ final class MirrorPlaneView {
     }
 
     /** mirrorLod: the resolution for the plane's share of the screen (percent), changed only once it has held. */
-    private int chooseLod() {
+    private int chooseLod(long plane) {
+        if (plane != this.lodPlane) {
+            this.lodPlane = plane;
+            this.lodPercent = 100;
+            this.lodWaiting = 100;
+        }
         // The held share: the fast one would step a plane near a threshold up and down every second or two
         float share = MirrorPlaneSearch.heldShare(this.slot);
         int wanted = !Config.MIRROR_LOD.get() || share >= LOD_75_BELOW ? 100 : share >= LOD_50_BELOW ? 75 : 50;
