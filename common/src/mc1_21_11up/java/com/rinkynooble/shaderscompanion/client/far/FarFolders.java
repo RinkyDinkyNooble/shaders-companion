@@ -44,6 +44,11 @@ final class FarFolders {
         return "sp-" + safe(name == null ? "world" : name.toString());
     }
 
+    /** A singleplayer world's unhashed key (FarWorldId.migrate, FarCleanup): the same as {@link #singleplayerKey} here. */
+    static String legacySingleplayerKey(Path saveRoot) {
+        return singleplayerKey(saveRoot);
+    }
+
     /**
      * A server's key. Without a world id (the server doesn't have the mod): "mp-" and its address as typed, lower case,
      * without the default port. With one: the address and "-w" with the id's hash, so a server's worlds (a reset map,

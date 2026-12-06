@@ -23,7 +23,8 @@ import java.util.stream.Stream;
  * what the server shares. In this order:
  * <ol>
  * <li>Leftovers: folders a delete renamed aside and couldn't finish ({@code <name>.discarded-<time>}, {@link FarFolders#discard}).</li>
- * <li>Singleplayer stores whose world is gone (no folder in {@code saves} has its name): only a new world of that name
+ * <li>Singleplayer stores whose world is gone (no folder in {@code saves} has its name, hashed or unhashed: a world
+ * moves its store from the unhashed key when it next starts, {@link FarWorldId#migrate}): only a new world of that name
  * could open one, and {@link FarWorldId} would delete it then. Skipped when the saves folder can't be listed.</li>
  * <li>{@code mp-lan}, the store LAN games without a world id once shared: such games keep theirs in memory now.</li>
  * <li>Past the cap: whole stores (a world key's folder, every dimension in it), the one used longest ago first, never the
@@ -146,7 +147,10 @@ final class FarCleanup {
         }
     }
 
-    /** The world keys of the worlds in the saves folder ({@link FarFolders#singleplayerKey}); null when it can't be listed. */
+    /**
+     * The world keys of the worlds in the saves folder ({@link FarFolders#singleplayerKey} and the unhashed
+     * {@link FarFolders#legacySingleplayerKey}); null when it can't be listed.
+     */
     private static Set<String> singleplayerKeys(Path savesDir) {
         if (!Files.isDirectory(savesDir)) {
             return null;
@@ -156,6 +160,7 @@ final class FarCleanup {
             for (Path world : worlds) {
                 if (Files.isDirectory(world)) {
                     keys.add(FarFolders.singleplayerKey(world));
+                    keys.add(FarFolders.legacySingleplayerKey(world));
                 }
             }
         } catch (IOException | RuntimeException e) {

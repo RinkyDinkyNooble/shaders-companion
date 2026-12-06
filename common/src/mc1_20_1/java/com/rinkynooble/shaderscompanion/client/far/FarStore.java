@@ -155,12 +155,15 @@ public final class FarStore {
         startedKey = world;
         startedFolder = folder;
         startedServer = mc.getSingleplayerServer() == null ? FarFolders.serverBase(mc.getCurrentServer()) : null;
-        // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId)
+        // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId); a store under
+        // the world's unhashed key is moved to its key first when it is this world's
         Path saveRoot = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        Path legacyRoot = saveRoot == null ? null : FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
         worker.messages.clear();
         worker.post(w -> w.replaceStore(() -> {
             if (saveRoot != null) {
+                FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
                 FarWorldId.claim(lodRoot, storeRoot, saveRoot);
             }
             return new FarNodes(gen, world, dimension, minY, maxY, caveFill, mb, filter, folder);

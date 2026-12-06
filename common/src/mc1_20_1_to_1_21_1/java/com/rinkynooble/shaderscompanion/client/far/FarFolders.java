@@ -45,6 +45,16 @@ final class FarFolders {
     }
 
     /**
+     * A singleplayer world's unhashed key: "sp-" and its save folder's name with characters replaced but no hash added
+     * (the key before {@link #safe} added one). A store under it is moved to {@link #singleplayerKey} when it is the
+     * world's own ({@link FarWorldId#migrate}).
+     */
+    static String legacySingleplayerKey(Path saveRoot) {
+        Path name = saveRoot.getFileName();
+        return "sp-" + replaced(name == null ? "world" : name.toString());
+    }
+
+    /**
      * A server's key. Without a world id (the server doesn't have the mod): "mp-" and its address as typed, lower case,
      * without the default port. With one: the address and "-w" with the id's hash, so a server's worlds (a reset map,
      * worlds behind one proxy) have their own stores, and no server can write into another address's store by claiming
