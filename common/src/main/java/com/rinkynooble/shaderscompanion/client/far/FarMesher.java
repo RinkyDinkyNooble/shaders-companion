@@ -13,15 +13,16 @@ import java.util.zip.DataFormatException;
  * mesher", a daemon at the lowest priority) that turns {@link MeshJob}s into {@link NodeMesh}es and hands them back to
  * the job's {@link FarResidency}. It never touches the store's nodes: a job carries copies, blobs or face layers.
  * <p>
- * <b>What counts as solid for faces</b> (per voxel a mesh class, {@link FarNodes#meshClass}):
+ * <b>What counts as solid for faces</b> (per voxel a mesh class, {@link MeshClasses}):
  * <ul>
  * <li>{@link #AIR}: air, and decorations without collision (grass, flowers, torches: the store's THIN): never drawn,
  * hides nothing.</li>
  * <li>{@link #WATER}: water and the plants standing in it (kelp, seagrass; drawn as water): faces only against
  * air, at the voxel's own height (level 0 water is a full voxel too).</li>
- * <li>{@link #SHEER}: see-through solids with collision (leaves, glass, fences, panes): drawn, faces against air and
- * water; they hide each other's faces (a canopy is a shell, as vanilla culls glass against glass) but not the faces
- * of opaque solids behind them (a trunk inside leaves, a room behind a window).</li>
+ * <li>{@link #SHEER}: see-through solids with collision (leaves, glass, fences, panes) and modded liquids one sees
+ * through: drawn, faces against air and water; they hide each other's faces (a canopy is a shell, as vanilla culls
+ * glass against glass) but not the faces of opaque solids behind them (a trunk inside leaves, a room behind a
+ * window).</li>
  * <li>{@link #SOLID}: everything else that isn't air (opaque blocks, slabs, stairs, snow layers, lava): faces against
  * air, water and see-through solids; hides everything.</li>
  * <li>{@link #FILL}: at every level ({@link #fillFromLevel}), air with sky light 0 (caves, closed rooms) is solid: it hides the cave's walls and
@@ -43,18 +44,18 @@ import java.util.zip.DataFormatException;
  * corner in front of the face; faces whose four corners differ are then not merged at all.
  */
 final class FarMesher {
-    // Mesh classes (the low 3 bits of FarNodes.meshClass)
+    // Mesh classes (the low 3 bits of a MeshClasses entry)
     static final int UNKNOWN = 0;
     static final int AIR = 1;
     static final int WATER = 2;
     static final int SHEER = 3;
     static final int SOLID = 4;
     static final int FILL = 5;
-    /** FarNodes.meshClass: the state has a tint provider, so its palette entries keep their biome. */
+    /** MeshClasses: the state has a tint provider, so its palette entries keep their biome. */
     static final int TINTED = 8;
-    /** FarNodes.meshClass: drawn in the translucent pass (water, stained glass, ice): its quads follow a range's opaque ones. */
+    /** MeshClasses: drawn in the translucent pass (water, stained glass, ice): its quads follow a range's opaque ones. */
     static final int TRANSLUCENT = 16;
-    /** FarNodes.meshClass: a plant without collision (grass, ferns, flowers, crops; class AIR). */
+    /** MeshClasses: a plant without collision (grass, ferns, flowers, crops; class AIR). */
     static final int PLANT = 32;
     /** A face layer value's bit for a plant voxel ({@link #layerValue}). */
     static final int LAYER_PLANT = 1 << 11;
@@ -305,6 +306,9 @@ final class FarMesher {
         private final Long2ObjectLinkedOpenHashMap<CachedLayers> cache = new Long2ObjectLinkedOpenHashMap<>();
         private final long maxCacheBytes;
         private long cacheBytes;
+        /** Neighbours whose blob didn't decode, logged so far (at most {@link #DAMAGED_LOGGED}). */
+        private int damagedLogged;
+        private static final int DAMAGED_LOGGED = 16;
         // The job at hand
         private int[] state;
         private byte[] light;
@@ -920,8 +924,11 @@ final class FarMesher {
             return (layer.length == 1 ? layer[0] : layer[v * 32 + u]) >> 8 & 7;
         }
 
-        /** A neighbour's face layer (the given side of it) from the job: as it came, or from the cache, or decoded. */
-        private short[] resolve(Object source, int side) throws DataFormatException {
+        /**
+         * A neighbour's face layer (the given side of it) from the job: as it came, or from the cache, or decoded. A blob
+         * that doesn't decode (damaged on disk) counts as unknown terrain, so only its own node stays without a mesh.
+         */
+        private short[] resolve(Object source, int side) {
             if (source instanceof short[] layer) {
                 return layer;
             }
@@ -932,10 +939,21 @@ final class FarMesher {
                 return cached.layers[side];
             }
             layerMisses++;
-            Node node = new Node(Node.keyLevel(blob.key()), Node.keyX(blob.key()), Node.keyY(blob.key()), Node.keyZ(blob.key()));
-            codec.decodeInto(blob.blob(), node, otherState, otherLight, otherBiome);
+            long key = blob.key();
+            Node node = new Node(Node.keyLevel(key), Node.keyX(key), Node.keyY(key), Node.keyZ(key));
+            try {
+                codec.decodeInto(blob.blob(), node, otherState, otherLight, otherBiome);
+            } catch (DataFormatException | RuntimeException e) {
+                if (damagedLogged < DAMAGED_LOGGED) {
+                    damagedLogged++;
+                    ShadersCompanion.LOGGER.warn("Shaders Companion far mesher: node {} {} {} at level {} doesn't decode ({}); its neighbours take it as unknown{}",
+                            Node.keyX(key), Node.keyY(key), Node.keyZ(key), Node.keyLevel(key), e.toString(),
+                            damagedLogged == DAMAGED_LOGGED ? " (no more such lines)" : "");
+                }
+                return UNKNOWN_LAYER;
+            }
             decodes++;
-            return keepLayers(blob.key(), blob.stamp(), node.state, node.light, node.uniformState, node.uniformLight)[side];
+            return keepLayers(key, blob.stamp(), node.state, node.light, node.uniformState, node.uniformLight)[side];
         }
 
         /** A node's six face layers into the cache (state null: a uniform node). */

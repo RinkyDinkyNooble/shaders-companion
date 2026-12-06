@@ -25,14 +25,14 @@ package com.rinkynooble.shaderscompanion.client.far;
  * voxels of {@code 2^level} blocks from the node's origin ({@link #x} * 32 * 2^level blocks, likewise y and z).
  * <p>
  * <b>Border ranges</b> hold the faces on the node's side in that direction that the neighbour node at the same level
- * hides (its voxel there is solid, or unknown, or for water also water): the seam faces, to be drawn only where that
- * neighbour is drawn at another level or not at all, and only where the neighbour's voxel is within
- * {@link FarMesher#SKIRT_REACH} voxels of an open one in its face layer (near the surface, where a coarser or finer
- * level can differ). Faces on that side that are seen at the same level are in the direction's main range.
+ * hides (its voxel there is solid, filled or unknown, or see-through in front of a see-through face; a water face only
+ * where the neighbour's voxel is water too): the seam faces, to be drawn only where that neighbour is drawn at another
+ * level or not at all, and only where the neighbour's voxel is within {@link FarMesher#SKIRT_REACH} voxels of an open
+ * one in its face layer (near the surface, where a coarser or finer level can differ). Faces on that side that are seen at the same level are in the direction's main range.
  * <p>
  * <b>Palette</b>: per entry a store state id in bits 0-19 and a store biome id in bits 20-31 (biome 0 for states
  * without a tint provider, so their faces merge across biomes). Water-like voxels (water, kelp, seagrass) use the
- * water block's id; cave-filled air (levels 1 and up) uses stone's. Colours come from {@link StateColors}.
+ * water block's id; cave-filled air uses stone's. Colours come from {@link StateColors}.
  */
 public final class NodeMesh {
     /** Quad ranges: 2 per direction, main then border. */

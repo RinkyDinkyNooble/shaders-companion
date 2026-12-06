@@ -6,7 +6,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * The far mesher's class of each state id of one store ({@link FarMesher}'s class comment), with its tint, translucent
  * and plant bits: worked out once per state, the first time something meshes after the id appeared, from the store's
  * flags ({@link FarNodes#flags}) and the client's block colours and models. Worker thread; the array is shared with mesh
- * jobs, and its entries never change (a longer array is a new one: jobs made before keep the old).
+ * jobs, and its entries never change (a longer array is a new one: jobs made before keep the old). A resource reload
+ * replaces the whole table ({@link FarNodes#modelsChanged}).
  */
 final class MeshClasses {
     private final FarNodes store;

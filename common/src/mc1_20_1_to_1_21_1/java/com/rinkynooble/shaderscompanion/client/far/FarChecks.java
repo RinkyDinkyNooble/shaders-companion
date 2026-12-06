@@ -7,8 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 /**
- * The dev checks' hooks into the far store and the far terrain (src/verify's DevRun): switches for a run that never touch
- * the config file, and numbers read from the worker, the mesher and the render thread. Nothing in the game calls these.
+ * The dev checks' hooks into the far store and the far terrain (the verify set's DevRun): switches for a run that never
+ * touch the config file, and numbers read from the worker, the mesher and the render thread. Nothing in the game calls
+ * these.
  */
 public final class FarChecks {
     private FarChecks() {
@@ -303,7 +304,7 @@ public final class FarChecks {
 
     /**
      * Dev checks (M1c): the time from each chunk's load to its first copy while frames were recorded, in nanoseconds
-     * (call after {@link #recordFramesForChecks}(false)); the recording ends.
+     * (call after {@link #recordFrames}(false)); the recording ends.
      */
     public static long[] recordedLoads() {
         if (!FarStore.active || FarStore.capture.recordedLoads == null) {
@@ -328,7 +329,7 @@ public final class FarChecks {
         return FarStore.worker.ask(store -> store == null ? null : FarStats.counters(store));
     }
 
-    /** Dev checks (M1c): what the worker did between two readings of {@link #countersForChecks}. */
+    /** Dev checks (M1c): what the worker did between two readings of {@link #counters}. */
     public static String countersSummary(long[] a, long[] b) {
         if (a == null || b == null) {
             return "no counters";

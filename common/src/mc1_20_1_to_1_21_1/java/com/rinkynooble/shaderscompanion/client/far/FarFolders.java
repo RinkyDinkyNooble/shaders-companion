@@ -19,10 +19,10 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * Where far stores live, and the one place that names and deletes their folders: {@code <game
  * dir>/shaderscompanion/lod/<world key>/<dimension>/}. Nothing a server sends is ever used as a file name as it is: a
- * server's world id is hashed, a dimension's id has every character outside {@code [A-Za-z0-9._-]} replaced (and a hash
- * added when that changed it, so two ids never share a folder), and every folder is checked to lie inside the lod folder
- * before it is opened or deleted. Deleting renames the folder aside first (so a half-deleted store never opens) and
- * never follows a link.
+ * server's world id is hashed, a save's name and a dimension's id have every character outside {@code [A-Za-z0-9._-]}
+ * replaced (and a hash added when that changed them, so two of them never share a folder; a server's address has them
+ * replaced alone), and every folder is checked to lie inside the lod folder before it is opened or deleted. Deleting
+ * renames the folder aside first (so a half-deleted store never opens) and never follows a link.
  */
 final class FarFolders {
     /** What a world key or dimension folder may be made of. */
@@ -48,7 +48,8 @@ final class FarFolders {
      * A server's key. Without a world id (the server doesn't have the mod): "mp-" and its address as typed, lower case,
      * without the default port. With one: the address and "-w" with the id's hash, so a server's worlds (a reset map,
      * worlds behind one proxy) have their own stores, and no server can write into another address's store by claiming
-     * its id; on a LAN game, whose port changes every time it opens, "mp-lan-w" and the hash alone.
+     * its id; on a LAN game, whose port changes every time it opens, "mp-lan-w" and the hash alone. A LAN game without a
+     * world id is "mp-lan", a store kept in memory only ({@link #memoryOnly}).
      */
     static String serverKey(ServerData server, String worldId) {
         String base = serverBase(server);
@@ -56,6 +57,14 @@ final class FarFolders {
             return base;
         }
         return (server != null && server.isLan() ? "mp-lan" : base) + "-w" + hash(worldId, 12);
+    }
+
+    /**
+     * Whether a server's store is kept in memory only: a LAN game whose host doesn't have the mod (no world id), since
+     * nothing tells two such games apart and one folder would mix their worlds.
+     */
+    static boolean memoryOnly(ServerData server, String worldId) {
+        return worldId == null && server != null && server.isLan();
     }
 
     /** The part of a server's key that names its address ("mp-..."): what its stores share (the disk cap for server data). */
@@ -70,7 +79,7 @@ final class FarFolders {
         if (address.endsWith(DEFAULT_PORT)) {
             address = address.substring(0, address.length() - DEFAULT_PORT.length());
         }
-        return "mp-" + safe(address.isEmpty() ? "unknown" : address);
+        return "mp-" + replaced(address.isEmpty() ? "unknown" : address);
     }
 
     /**
@@ -79,15 +88,32 @@ final class FarFolders {
      */
     static String dimensionFolder(ResourceLocation dimension) {
         String plain = dimension.getNamespace() + "_" + dimension.getPath();
-        String folder = safe(plain);
+        String folder = replaced(plain);
         if (!folder.equals(plain) || folder.length() > 80) {
             folder = folder.substring(0, Math.min(folder.length(), 60)) + "-" + hash(dimension.toString(), 8);
         }
         return folder;
     }
 
-    /** Every character outside {@code [A-Za-z0-9._-]} replaced by "_"; never "." or "..", at most 100 characters. */
+    /**
+     * Every character outside {@code [A-Za-z0-9._-]} replaced by "_"; when that changed the name, or it is longer than
+     * 100 characters, or only dots, its first 88 characters and "-" and a hash of the whole name, so names that differ
+     * only there ("New World", "New_World") never share a folder.
+     */
     static String safe(String name) {
+        String out = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        boolean dots = out.chars().allMatch(c -> c == '.');
+        if (!out.equals(name) || out.length() > 100 || dots) {
+            out = (dots ? "_" : "") + out.substring(0, Math.min(out.length(), 88)) + "-" + hash(name, 11);
+        }
+        return out;
+    }
+
+    /**
+     * Every character outside {@code [A-Za-z0-9._-]} replaced by "_" (no hash for that: server addresses and dimension
+     * folders keep the names their stores and choices have); never "." or "..", at most 100 characters.
+     */
+    private static String replaced(String name) {
         String out = name.replaceAll("[^A-Za-z0-9._-]", "_");
         if (out.length() > 100) {
             out = out.substring(0, 88) + "-" + hash(name, 11);

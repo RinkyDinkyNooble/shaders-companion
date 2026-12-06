@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.function.LongUnaryOperator;
 
 /**
@@ -12,13 +12,16 @@ import java.util.function.LongUnaryOperator;
  * memory, or a uniform one: {@link FarMesher#layerValue} values, one short a voxel or one for the whole layer), its blob
  * (the mesher decodes it, or finds its layers in its cache by {@link #stamp}), or unknown. Reading a blob from the
  * region file is cheap; decoding it (155 us, M1c) is left to the mesher, since the worker already takes 14 to 35% of a
- * core (M1c) and most resident nodes are on disk, not in its 64 MB cache.
+ * core (M1c) and most resident nodes are on disk, not in its 64 MB cache. A node whose region file can't be read (a
+ * lock held by another program) counts as not stored, so the store goes on; the first such error is logged.
  */
 final class MeshJob {
     /** {@link #make}'s answer for a node that isn't stored (nothing to mesh yet). */
     static final MeshJob ABSENT = new MeshJob(0, 0);
     /** {@link #make}'s answer for a node that can't have faces (uniform air, decorations or unknown). */
     static final MeshJob EMPTY = new MeshJob(0, 0);
+    /** A read error was logged (once a game). */
+    private static boolean readErrorLogged;
 
     /** A neighbour or the node itself as stored on disk: the blob to decode, and its change stamp for the mesher's cache. */
     record Blob(long key, long stamp, byte[] blob) {
@@ -39,7 +42,7 @@ final class MeshJob {
     short uniformBiome;
     /** By Direction ordinal: short[] (a face layer, 1,024 values or 1 for a uniform layer) or {@link Blob}. */
     final Object[] neighbours = new Object[6];
-    /** Per state id, {@link FarNodes#meshClass}; ids from {@link #classCount} on count as solid. */
+    /** Per state id, its mesh class ({@link MeshClasses}); ids from {@link #classCount} on count as solid. */
     byte[] classes;
     int classCount;
     int waterId;
@@ -61,7 +64,8 @@ final class MeshJob {
 
     /**
      * Makes the job for a node (worker thread): {@link #ABSENT} when it isn't stored, {@link #EMPTY} when it is uniform
-     * and can't have faces. {@code stamps} gives a node's change stamp (0 when it hasn't changed this session).
+     * and can't have faces. {@code stamps} gives a node's change stamp (the same base for every node that hasn't
+     * changed since the residency started).
      */
     static MeshJob make(FarNodes store, long key, long version, LongUnaryOperator stamps, FarMesher.Pool pool) {
         int level = Node.keyLevel(key);
@@ -161,7 +165,12 @@ final class MeshJob {
         try {
             return store.disk.raw(key);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            if (!readErrorLogged) {
+                readErrorLogged = true;
+                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: reading node {} {} {} at level {} for meshing failed; it counts as not stored (logged once)",
+                        Node.keyX(key), Node.keyY(key), Node.keyZ(key), Node.keyLevel(key), e);
+            }
+            return null;
         }
     }
 }

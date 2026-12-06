@@ -17,12 +17,12 @@ import net.minecraft.world.level.ChunkPos;
  * The singleplayer import ({@code /shaderscompanion lod import [radius]}, M1-PLAN "Import"): the chunks the integrated
  * server has saved for the player's dimension, in a square of the given radius in chunks around the player, read
  * through the server's own chunk storage ({@link SavedChunks}: its IO worker, which also answers from writes still
- * waiting; the region files are never opened here), complete chunks only ({@code minecraft:full}, lit), decoded with
+ * waiting; no chunk is read from a region file here), complete chunks only ({@code minecraft:full}, lit), decoded with
  * vanilla's codecs on the far store's worker ({@link SavedChunks#decode}) and stored like captured sections, so
  * the hash skips what is already stored; chunk columns the client has shown this session are left out (what the client
  * saw is newer than the save, or the same). Nearest first, in groups of 4 x 4 chunks (a level-1 node column; each group
  * 2 x 2 at a time, a level-0 node column), so a node gets all its sections while it is in memory; at most
- * {@link #IN_FLIGHT} chunks are read ahead, so memory stays flat. The region folder is only listed, to skip chunks of
+ * {@link #IN_FLIGHT} chunks are read ahead, so memory stays flat. The region folder is listed, to skip chunks of
  * region files that don't exist. Owned by the worker; the main thread makes it and reads its published progress.
  * <p>
  * The auto import ({@code farAutoImport}, fix round 2; {@link #auto}) is the same reading at low priority, fed two ways
