@@ -2,7 +2,10 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.blaze3d.opengl.GlStateManager;
 import com.mojang.blaze3d.opengl.GlTexture;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.textures.GpuTexture;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import org.lwjgl.opengl.GL11C;
 
 /**
  * Minecraft 26.1's GlStateManager, where every GL state call of {@link Gl} goes (26.2 changes the colour mask and blend
@@ -15,9 +18,40 @@ final class GlCalls {
     private GlCalls() {
     }
 
+    /** The graphics backend the game runs on ("OpenGL" or "Vulkan"), or null before the device exists. */
+    static String backendName() {
+        return Mc.backendName();
+    }
+
+    /** The texture unit Minecraft's record says is active (GL_TEXTURE0 and up); -1 when it can't be read. */
+    static int recordedActiveUnit() {
+        return Gl.recordedActiveUnitField();
+    }
+
     /** The GL name of a GpuTexture; 0 for none (or one closed, or not an OpenGL one). */
-    static int textureId(GpuTexture texture) {
+    private static int textureId(GpuTexture texture) {
         return texture instanceof GlTexture gl && !gl.isClosed() ? gl.glId() : 0;
+    }
+
+    /** The GL name of a texture in Minecraft's texture manager; 0 while it has none yet. */
+    static int textureId(AbstractTexture texture) {
+        try {
+            return textureId(texture.getTexture());
+        } catch (IllegalStateException e) {
+            return 0;
+        }
+    }
+
+    static int colorTextureId(RenderTarget target) {
+        return textureId(target.getColorTexture());
+    }
+
+    static int depthTextureId(RenderTarget target) {
+        return textureId(target.getDepthTexture());
+    }
+
+    /** Nothing: since 1.21.5 Minecraft's immediate drawing keeps no record of a bound vertex buffer. */
+    static void invalidateBufferUploader() {
     }
 
     static int genTexture() {
@@ -61,8 +95,8 @@ final class GlCalls {
     }
 
     /** Since 26.1 the colour mask is one int, a bit per channel (red 1, green 2, blue 4, alpha 8). */
-    static void colorMask(int mask) {
-        GlStateManager._colorMask(mask);
+    static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
+        GlStateManager._colorMask((red ? 1 : 0) | (green ? 2 : 0) | (blue ? 4 : 0) | (alpha ? 8 : 0));
     }
 
     static void enableBlend() {
@@ -99,6 +133,20 @@ final class GlCalls {
 
     static void disableScissorTest() {
         GlStateManager._disableScissorTest();
+    }
+
+    // Since 1.21.5 GlStateManager keeps no record of the stencil state: straight to GL
+
+    static void stencilFunc(int func, int ref, int mask) {
+        GL11C.glStencilFunc(func, ref, mask);
+    }
+
+    static void stencilOp(int fail, int depthFail, int pass) {
+        GL11C.glStencilOp(fail, depthFail, pass);
+    }
+
+    static void stencilMask(int mask) {
+        GL11C.glStencilMask(mask);
     }
 
     static void bindTexture(int id) {

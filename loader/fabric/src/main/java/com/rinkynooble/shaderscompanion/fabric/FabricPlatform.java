@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
+import com.rinkynooble.shaderscompanion.platform.Network;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.nio.file.Path;
 import net.fabricmc.api.EnvType;
@@ -9,8 +10,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 
-/** {@link Platform} on Fabric and Quilt (META-INF/services). */
-public final class FabricPlatform implements Platform {
+/** {@link Platform} on Fabric and Quilt (META-INF/services), with the far terrain channel's transport ({@link Network}). */
+public final class FabricPlatform implements Platform, Network {
     @Override
     public String loaderName() {
         return "Fabric";
@@ -34,6 +35,16 @@ public final class FabricPlatform implements Platform {
     @Override
     public boolean isModLoaded(String modId) {
         return FabricLoader.getInstance().isModLoaded(modId);
+    }
+
+    @Override
+    public String modVersion(String modId) {
+        return FabricLoader.getInstance().getModContainer(modId).map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse(null);
+    }
+
+    @Override
+    public boolean modHasClass(String modId, String className) {
+        return FabricLoader.getInstance().getModContainer(modId).flatMap(mod -> mod.findPath(className.replace('.', '/') + ".class")).isPresent();
     }
 
     @Override

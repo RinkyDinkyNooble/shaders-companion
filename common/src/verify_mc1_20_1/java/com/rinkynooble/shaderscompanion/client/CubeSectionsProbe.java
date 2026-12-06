@@ -23,7 +23,7 @@ public final class CubeSectionsProbe {
             return "no world renderer";
         }
         try {
-            RenderSectionManager sections = EmbeddiumAccess.sectionManager(renderer);
+            RenderSectionManager sections = SodiumAccess.sectionManager(renderer);
             Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
             double yaw = Math.toRadians(mc.player.getYRot());
             double forwardX = -Math.sin(yaw);
@@ -31,7 +31,7 @@ public final class CubeSectionsProbe {
             double maxDistanceSq = (double) CubeView.lastMaxDistance() * CubeView.lastMaxDistance();
             // [ahead, behind] x [built, never built and not queued or running, building, rebuild pending]
             int[][] counts = new int[2][4];
-            for (RenderRegion region : EmbeddiumAccess.regions(sections).getLoadedRegions()) {
+            for (RenderRegion region : SodiumAccess.regions(sections).getLoadedRegions()) {
                 for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
                     RenderSection section = region.getSection(index);
                     if (section == null || section.isDisposed()) {

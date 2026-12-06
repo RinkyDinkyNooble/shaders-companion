@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.far.net;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.platform.Platform;
+import com.rinkynooble.shaderscompanion.platform.Network;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -175,17 +175,17 @@ public final class FarNet {
 
     /** Sends a message to a player (any thread). */
     public static void send(ServerPlayer player, Object message) {
-        Platform.INSTANCE.sendToPlayer(player, new Payload(message));
+        Network.INSTANCE.sendToPlayer(player, new Payload(message));
     }
 
     /** Sends a message to the server (the client; any thread). */
     public static void sendToServer(Object message) {
-        Platform.INSTANCE.sendToServer(new Payload(message));
+        Network.INSTANCE.sendToServer(new Payload(message));
     }
 
     /** Whether a player's game has the channel (else nothing is sent to it). */
     public static boolean present(ServerPlayer player) {
-        return Platform.INSTANCE.hasChannel(player, TYPE);
+        return Network.INSTANCE.hasChannel(player, TYPE);
     }
 
     // Bounded reads

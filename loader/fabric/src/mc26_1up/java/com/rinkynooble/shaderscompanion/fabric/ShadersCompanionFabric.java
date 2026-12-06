@@ -34,7 +34,7 @@ public final class ShadersCompanionFabric implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> FarShare.playerLoggedOut(handler.player));
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> FarShare.playerEnteredLevel(player));
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> FarShare.playerEnteredLevel(newPlayer));
-        ServerTickEvents.END_SERVER_TICK.register(server -> FarShare.serverTick());
+        ServerTickEvents.END_SERVER_TICK.register(server -> ShadersCompanion.serverTick());
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> FarShare.registerCommands(dispatcher));
     }
 }

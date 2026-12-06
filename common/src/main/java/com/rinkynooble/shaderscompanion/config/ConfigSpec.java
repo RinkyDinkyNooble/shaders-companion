@@ -1,0 +1,433 @@
+package com.rinkynooble.shaderscompanion.config;
+
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.platform.Platform;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/**
+ * A settings file in TOML, written, read and corrected the way Forge's (1.20.1) and NeoForge's config files are, so a
+ * file either of them wrote carries over as it is, with no config library on Fabric: the same keys, comments, range
+ * lines and sections, the values in the file's own order (a key the file lacks goes last in its section), the system's
+ * line ends. Built like Forge's ForgeConfigSpec ({@code builder.comment(...).define(...)}). As Forge does on loading:
+ * a file that is missing is copied from the loader's defaultconfigs folder or written with the defaults; a value that
+ * is missing takes its default, a number out of its range the nearest end of it, a list the entries that are valid
+ * (its default if none is), any other value that isn't valid its default; a key the spec doesn't know is dropped, and
+ * a comment that isn't the spec's is replaced; then the file is written again. A file that can't be read is kept as
+ * .bak and written with the defaults. The file is read again when it changes on disk ({@link #reloadIfChanged}, called
+ * about once a second).
+ */
+public final class ConfigSpec {
+    private final List<ConfigValue<?>> values;
+    /** Section comments by section name (in the order the sections were pushed). */
+    private final Map<String, List<String>> sectionComments;
+    /** The order the values are written in: the file's order as it was last read, then the values it lacked. */
+    private List<ConfigValue<?>> order;
+    private Path file;
+    private long loadedModified = Long.MIN_VALUE;
+    private long lastCheck;
+
+    private ConfigSpec(List<ConfigValue<?>> values, Map<String, List<String>> sectionComments) {
+        this.values = List.copyOf(values);
+        this.sectionComments = sectionComments;
+        this.order = this.values;
+        for (ConfigValue<?> value : this.values) {
+            value.spec = this;
+        }
+    }
+
+    /** Reads the file of this name in the loader's config folder (copied from its defaultconfigs folder when missing). */
+    public void load(String fileName) {
+        load(Platform.INSTANCE.configDir().resolve(fileName), Platform.INSTANCE.defaultConfigDir().resolve(fileName));
+    }
+
+    /**
+     * Reads the file, first copied from defaults (if that exists) when it is missing; written with the defaults when
+     * there is neither, and corrected when a value or comment isn't right.
+     */
+    public synchronized void load(Path path, Path defaults) {
+        file = path;
+        if (!Files.exists(file) && defaults != null && Files.isRegularFile(defaults)) {
+            try {
+                Files.createDirectories(file.toAbsolutePath().getParent());
+                Files.copy(defaults, file);
+                ShadersCompanion.LOGGER.info("Shaders Companion: {} copied from {}", file.getFileName(), defaults);
+            } catch (IOException e) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion: copying {} to {} failed", defaults, file, e);
+            }
+        }
+        read(true);
+    }
+
+    /** Reads the file again when it changed on disk since it was last read or written (at most once a second). */
+    public void reloadIfChanged() {
+        long now = System.currentTimeMillis();
+        if (file == null || now - lastCheck < 1000L) {
+            return;
+        }
+        lastCheck = now;
+        synchronized (this) {
+            try {
+                if (Files.isRegularFile(file) && Files.getLastModifiedTime(file).toMillis() != loadedModified) {
+                    ShadersCompanion.LOGGER.info("Shaders Companion: {} changed, reading it again", file.getFileName());
+                    read(true);
+                }
+            } catch (IOException e) {
+                // Read again at the next check
+            }
+        }
+    }
+
+    /** Writes every value to the file. */
+    public synchronized void save() {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(file.toAbsolutePath().getParent());
+            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(temp, write(), StandardCharsets.UTF_8);
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            loadedModified = Files.getLastModifiedTime(file).toMillis();
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: writing {} failed", file, e);
+        }
+    }
+
+    private void read(boolean correct) {
+        Toml.Document parsed = Toml.Document.EMPTY;
+        boolean exists = Files.isRegularFile(file);
+        if (exists) {
+            try {
+                parsed = Toml.parse(Files.readString(file, StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException e) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be read ({}); its settings are back to their defaults", file.getFileName(), e.toString());
+                try {
+                    Files.copy(file, file.resolveSibling(file.getFileName() + ".bak"), StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException ignored) {
+                    // Overwritten below anyway
+                }
+                parsed = Toml.Document.EMPTY;
+            }
+        }
+        boolean corrected = !exists;
+        Set<String> known = new HashSet<>();
+        for (ConfigValue<?> value : values) {
+            known.add(value.path);
+            Object raw = parsed.values().get(value.path);
+            if (raw == null) {
+                if (exists) {
+                    ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was missing; it is now {}", value.path, file.getFileName(),
+                            Toml.value(value.defaultValue));
+                }
+                value.reset();
+                corrected = true;
+            } else if (value.test(raw)) {
+                value.read(raw);
+            } else {
+                value.correct(raw);
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was not valid ({}); it is now {}", value.path, file.getFileName(),
+                        Toml.value(raw), Toml.value(value.get()));
+                corrected = true;
+            }
+            if (exists && !value.comment.equals(parsed.comments().get(value.path))) {
+                corrected = true;
+            }
+        }
+        for (Map.Entry<String, List<String>> section : sectionComments.entrySet()) {
+            List<String> comment = parsed.comments().get("[" + section.getKey());
+            if (exists && !section.getValue().equals(comment == null ? List.of() : comment)) {
+                corrected = true;
+            }
+        }
+        for (String key : parsed.values().keySet()) {
+            if (!known.contains(key)) {
+                corrected = true;
+            }
+        }
+        order = fileOrder(parsed);
+        if (corrected && correct) {
+            save();
+        } else {
+            try {
+                loadedModified = Files.getLastModifiedTime(file).toMillis();
+            } catch (IOException e) {
+                loadedModified = Long.MIN_VALUE;
+            }
+        }
+    }
+
+    /**
+     * The values in the order the file had them, grouped by section (the sections in the file's order too, the keys
+     * outside any section first), each group followed by its values the file lacked, in the spec's order; then the
+     * sections the file lacked.
+     */
+    private List<ConfigValue<?>> fileOrder(Toml.Document parsed) {
+        Map<String, Integer> position = new HashMap<>();
+        int index = 0;
+        for (String key : parsed.values().keySet()) {
+            position.put(key, index++);
+        }
+        Map<String, List<ConfigValue<?>>> bySection = new LinkedHashMap<>();
+        bySection.put("", new ArrayList<>());
+        List<ConfigValue<?>> sorted = new ArrayList<>(values);
+        sorted.sort(Comparator.comparingInt(value -> position.getOrDefault(value.path, Integer.MAX_VALUE)));
+        for (ConfigValue<?> value : sorted) {
+            bySection.computeIfAbsent(value.section(), section -> new ArrayList<>()).add(value);
+        }
+        List<ConfigValue<?>> ordered = new ArrayList<>(values.size());
+        bySection.values().forEach(ordered::addAll);
+        return ordered;
+    }
+
+    private String write() {
+        // As Forge 1.20.1 wrote it: the system's line ends, an empty line before each section and at the end
+        String nl = System.lineSeparator();
+        StringBuilder out = new StringBuilder();
+        String section = "";
+        for (ConfigValue<?> value : order) {
+            String valueSection = value.section();
+            if (!valueSection.equals(section)) {
+                section = valueSection;
+                out.append(nl);
+                for (String line : sectionComments.getOrDefault(section, List.of())) {
+                    out.append('#').append(line).append(nl);
+                }
+                out.append('[').append(section).append(']').append(nl);
+            }
+            String indent = section.isEmpty() ? "" : "\t";
+            for (String line : value.comment) {
+                out.append(indent).append('#').append(line).append(nl);
+            }
+            out.append(indent).append(value.name()).append(" = ").append(Toml.value(value.get())).append(nl);
+        }
+        return out.append(nl).toString();
+    }
+
+    public static final class Builder {
+        private final List<ConfigValue<?>> values = new ArrayList<>();
+        private final Map<String, List<String>> sectionComments = new LinkedHashMap<>();
+        private final List<String> path = new ArrayList<>();
+        private List<String> comment = List.of();
+
+        public Builder comment(String... lines) {
+            List<String> split = new ArrayList<>();
+            for (String line : lines) {
+                split.addAll(List.of(line.split("\n")));
+            }
+            comment = split;
+            return this;
+        }
+
+        public Builder push(String section) {
+            path.add(section);
+            sectionComments.put(String.join(".", path), comment);
+            comment = List.of();
+            return this;
+        }
+
+        public Builder pop() {
+            path.remove(path.size() - 1);
+            return this;
+        }
+
+        private String key(String name) {
+            return path.isEmpty() ? name : String.join(".", path) + "." + name;
+        }
+
+        private <V extends ConfigValue<?>> V add(V value, String... extraComment) {
+            List<String> lines = new ArrayList<>(comment);
+            lines.addAll(List.of(extraComment));
+            value.comment = lines;
+            comment = List.of();
+            values.add(value);
+            return value;
+        }
+
+        public BooleanValue define(String name, boolean defaultValue) {
+            return add(new BooleanValue(key(name), defaultValue));
+        }
+
+        public ConfigValue<String> define(String name, String defaultValue) {
+            return add(new ConfigValue<>(key(name), defaultValue, raw -> raw instanceof String, raw -> (String) raw));
+        }
+
+        public IntValue defineInRange(String name, int defaultValue, int min, int max) {
+            return add(new IntValue(key(name), defaultValue, min, max), "Range: " + min + " ~ " + max);
+        }
+
+        public <T> ConfigValue<T> defineInList(String name, T defaultValue, Collection<? extends T> allowed) {
+            if (defaultValue instanceof Integer) {
+                // TOML's integers are read as Long: one that fits in an int counts as that int (as Forge reads it)
+                Function<Object, Object> asInt = raw -> raw instanceof Long l && l == l.intValue() ? (Object) l.intValue() : raw;
+                @SuppressWarnings("unchecked")
+                ConfigValue<T> value = new ConfigValue<>(key(name), defaultValue, raw -> allowed.contains(asInt.apply(raw)), raw -> (T) asInt.apply(raw));
+                return add(value);
+            }
+            @SuppressWarnings("unchecked")
+            ConfigValue<T> value = new ConfigValue<>(key(name), defaultValue, raw -> allowed.contains(raw), raw -> (T) raw);
+            return add(value);
+        }
+
+        public <T> ConfigValue<List<? extends T>> defineListAllowEmpty(List<String> names, Supplier<List<? extends T>> defaultValue, Predicate<Object> elementValidator) {
+            return add(new ListValue<>(key(String.join(".", names)), List.copyOf(defaultValue.get()), elementValidator));
+        }
+
+        public ConfigSpec build() {
+            return new ConfigSpec(values, sectionComments);
+        }
+    }
+
+    /** One setting: its key (with its section, dotted), default and comment lines. */
+    public static class ConfigValue<T> {
+        final String path;
+        final T defaultValue;
+        private final Predicate<Object> validator;
+        private final Function<Object, T> converter;
+        List<String> comment = List.of();
+        ConfigSpec spec;
+        private volatile T value;
+
+        ConfigValue(String path, T defaultValue, Predicate<Object> validator, Function<Object, T> converter) {
+            this.path = path;
+            this.defaultValue = defaultValue;
+            this.validator = validator;
+            this.converter = converter;
+            this.value = defaultValue;
+        }
+
+        /** Whether a value read from the file is valid as it is. */
+        boolean test(Object raw) {
+            try {
+                return validator.test(raw);
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        /** Takes a valid value read from the file. */
+        void read(Object raw) {
+            value = converter.apply(raw);
+        }
+
+        /** Takes the corrected form of a value read from the file that isn't valid (by default the default). */
+        void correct(Object raw) {
+            value = defaultValue;
+        }
+
+        void reset() {
+            value = defaultValue;
+        }
+
+        String section() {
+            int dot = path.lastIndexOf('.');
+            return dot < 0 ? "" : path.substring(0, dot);
+        }
+
+        public T get() {
+            return value;
+        }
+
+        public T getDefault() {
+            return defaultValue;
+        }
+
+        /** Sets the value in memory; {@link #save()} writes the file. */
+        public void set(T newValue) {
+            value = Objects.requireNonNull(newValue);
+        }
+
+        /** Writes the whole file with this value and every other. */
+        public void save() {
+            if (spec != null) {
+                spec.save();
+            }
+        }
+
+        /** The key, as in the file (without its section). */
+        public String name() {
+            int dot = path.lastIndexOf('.');
+            return dot < 0 ? path : path.substring(dot + 1);
+        }
+    }
+
+    public static final class BooleanValue extends ConfigValue<Boolean> {
+        BooleanValue(String path, boolean defaultValue) {
+            // "true" and "false" as strings count too, as Forge has it
+            super(path, defaultValue, raw -> raw instanceof Boolean || raw instanceof String s && (s.equalsIgnoreCase("true") || s.equalsIgnoreCase("false")),
+                    raw -> raw instanceof Boolean b ? b : Boolean.valueOf(((String) raw).equalsIgnoreCase("true")));
+        }
+
+        public boolean getAsBoolean() {
+            return get();
+        }
+    }
+
+    public static final class IntValue extends ConfigValue<Integer> {
+        public final int min;
+        public final int max;
+
+        IntValue(String path, int defaultValue, int min, int max) {
+            // Any number within the range, read as an int (as Forge has it)
+            super(path, defaultValue, raw -> raw instanceof Number n && n.doubleValue() >= min && n.doubleValue() <= max, raw -> ((Number) raw).intValue());
+            this.min = min;
+            this.max = max;
+        }
+
+        /** A number out of the range becomes the nearest end of it; anything else the default. */
+        @Override
+        void correct(Object raw) {
+            if (raw instanceof Number n) {
+                set(n.doubleValue() < min ? min : max);
+            } else {
+                super.correct(raw);
+            }
+        }
+
+        public int getAsInt() {
+            return get();
+        }
+    }
+
+    /** A list: valid when every entry is; corrected to its valid entries, or to the default when none is (as Forge has it). */
+    public static final class ListValue<T> extends ConfigValue<List<? extends T>> {
+        private final Predicate<Object> elementValidator;
+
+        @SuppressWarnings("unchecked")
+        ListValue(String path, List<? extends T> defaultValue, Predicate<Object> elementValidator) {
+            super(path, defaultValue, raw -> raw instanceof List<?> list && list.stream().allMatch(elementValidator),
+                    raw -> List.copyOf((List<? extends T>) raw));
+            this.elementValidator = elementValidator;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        void correct(Object raw) {
+            if (raw instanceof List<?> list) {
+                List<Object> valid = new ArrayList<>(list);
+                valid.removeIf(elementValidator.negate());
+                if (!valid.isEmpty()) {
+                    set((List<? extends T>) List.copyOf(valid));
+                    return;
+                }
+            }
+            super.correct(raw);
+        }
+    }
+}

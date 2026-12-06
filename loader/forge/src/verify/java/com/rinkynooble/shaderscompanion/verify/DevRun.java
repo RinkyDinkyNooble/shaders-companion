@@ -2808,11 +2808,11 @@ public final class DevRun {
             }
             for (java.lang.reflect.Field field : Config.class.getFields()) {
                 try {
-                    if (field.get(null) instanceof net.minecraftforge.common.ForgeConfigSpec.ConfigValue<?> value
-                            && value.getPath().get(value.getPath().size() - 1).equals(name)) {
-                        if (value instanceof net.minecraftforge.common.ForgeConfigSpec.BooleanValue bool) {
+                    if (field.get(null) instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.ConfigValue<?> value
+                            && value.name().equals(name)) {
+                        if (value instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.BooleanValue bool) {
                             bool.set(Boolean.parseBoolean(text));
-                        } else if (value instanceof net.minecraftforge.common.ForgeConfigSpec.IntValue integer) {
+                        } else if (value instanceof com.rinkynooble.shaderscompanion.config.ConfigSpec.IntValue integer) {
                             integer.set(Integer.parseInt(text));
                         }
                         return;

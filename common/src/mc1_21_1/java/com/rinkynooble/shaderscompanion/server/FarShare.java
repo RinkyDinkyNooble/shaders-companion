@@ -201,7 +201,6 @@ public final class FarShare implements FarNet.ServerSide {
 
     /** Each server tick: plans, offers, reads and sends, every session in turn. */
     public static void serverTick() {
-        ShareConfig.SPEC.reloadIfChanged();
         if (server == null || worker == null || sessions.isEmpty()) {
             return;
         }

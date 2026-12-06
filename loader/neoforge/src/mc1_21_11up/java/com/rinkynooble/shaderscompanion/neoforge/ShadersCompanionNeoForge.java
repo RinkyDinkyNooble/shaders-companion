@@ -49,7 +49,7 @@ public final class ShadersCompanionNeoForge {
                 FarShare.playerEnteredLevel(player);
             }
         });
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> FarShare.serverTick());
+        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> ShadersCompanion.serverTick());
         NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) -> FarShare.registerCommands(event.getDispatcher()));
         if (dist.isClient()) {
             NeoForgeClient.init(modBus);

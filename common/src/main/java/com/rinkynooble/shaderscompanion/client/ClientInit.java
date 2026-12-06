@@ -1,0 +1,107 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
+import net.minecraft.client.Minecraft;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunk;
+
+/**
+ * The client's start and the handlers each loader's client entry point calls from its events (Forge's and NeoForge's
+ * event buses, Fabric API's callbacks). Since 1.21.1 the events Fabric has no callback for come from mixins NeoForge
+ * shares (models baked: ModelManagerMixin; fog: FogRendererMixin; chunk saved: ChunkMapMixin); Forge 1.20.1 has events
+ * for them.
+ */
+public final class ClientInit {
+    private ClientInit() {
+    }
+
+    public static void init() {
+        Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
+        com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
+    }
+
+    private static boolean setupPending;
+
+    /**
+     * Once the game has started (its texture manager exists), on the render thread. Off OpenGL nothing is made
+     * ({@link Backend}, Minecraft 26.2 and later); before the GPU device exists the setup waits for the first frame.
+     */
+    public static void clientSetup() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread()) {
+            // NeoForge 26.x runs its setup work on a loading worker: the GL work waits for the render thread
+            mc.execute(ClientInit::clientSetup);
+            return;
+        }
+        if (!Backend.known()) {
+            setupPending = true;
+            return;
+        }
+        setupPending = false;
+        if (Backend.openGl()) {
+            CubeTextures.register();
+        }
+    }
+
+    /** From the frame hook: the setup, if it had to wait for the GPU device. */
+    static void setupIfPending() {
+        if (setupPending) {
+            clientSetup();
+        }
+    }
+
+    /** The integrated server saves a chunk (its thread): the far store's auto import reads it later. */
+    public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
+        FarStore.chunkSaved(level, chunk);
+    }
+
+    /** The end of each client tick. */
+    public static void clientTick() {
+        com.rinkynooble.shaderscompanion.MixinReport.flush();
+        Minecraft mc = Minecraft.getInstance();
+        Config.SPEC.reloadIfChanged();
+        LightLeaks.tick(mc);
+        DoorLight.tick(mc);
+        com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
+    }
+
+    /** A level is unloaded (either side; only the client's counts). */
+    public static void levelUnloaded(LevelAccessor level) {
+        if (level.isClientSide()) {
+            CubeView.forgetWorld();
+            RainCover.forgetWorld();
+            Lattice.forgetWorld();
+            FarStore.forgetWorld();
+        }
+    }
+
+    /** A chunk arrived in the client's level. */
+    public static void chunkLoaded(Level level, ChunkAccess chunk) {
+        if (level.isClientSide()) {
+            Lattice.markChunk(ChunkCoords.x(chunk.getPos()), ChunkCoords.z(chunk.getPos()));
+            FarStore.chunkLoaded(level, ChunkCoords.x(chunk.getPos()), ChunkCoords.z(chunk.getPos()));
+        }
+    }
+
+    /** A chunk left the client's level. */
+    public static void chunkUnloaded(Level level, ChunkAccess chunk) {
+        if (level.isClientSide()) {
+            Lattice.markChunk(ChunkCoords.x(chunk.getPos()), ChunkCoords.z(chunk.getPos()));
+            if (chunk instanceof LevelChunk levelChunk) {
+                FarStore.chunkUnloaded(level, levelChunk);
+            }
+        }
+    }
+
+    /** The block models were baked again (a resource reload). */
+    public static void modelsBaked() {
+        Lattice.modelsChanged();
+        MirrorPlaneSearch.modelsChanged();
+        com.rinkynooble.shaderscompanion.client.far.StateColors.modelsChanged();
+    }
+}

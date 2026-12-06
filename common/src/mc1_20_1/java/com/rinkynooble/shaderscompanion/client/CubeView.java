@@ -8,7 +8,6 @@ import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.Map;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
-import me.jellysquid.mods.sodium.client.render.chunk.ChunkRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkUpdateType;
 import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
 import me.jellysquid.mods.sodium.client.render.chunk.RenderSectionManager;
@@ -156,7 +155,7 @@ public final class CubeView {
         long start = System.nanoTime();
         try {
             SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-            RenderSectionManager sections = worldRenderer == null ? null : EmbeddiumAccess.sectionManager(worldRenderer);
+            RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
             if (mc.level == null || sections == null) {
                 return;
             }
@@ -169,7 +168,7 @@ public final class CubeView {
                 int face = (nextFace + i) % 6;
                 seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
             }
-            collectEntities(mc, camera, partialTick, seen, EmbeddiumAccess.regions(sections));
+            collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
             entityCamera = camera.getPosition();
             entityHookFrame = hookFrame;
             entityLevel = mc.level;
@@ -217,13 +216,12 @@ public final class CubeView {
         }
         FarViews.viewsRead(true);
         SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-        RenderSectionManager sections = worldRenderer == null ? null : EmbeddiumAccess.sectionManager(worldRenderer);
+        RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
         if (sections == null) {
             status = "Embeddium has no world renderer yet";
             return 0;
         }
-        ChunkRenderer chunkRenderer = EmbeddiumAccess.chunkRenderer(sections);
-        String formatProblem = ViewRenderer.checkVertexType(chunkRenderer.getVertexType());
+        String formatProblem = ViewRenderer.checkVertexType(SodiumAccess.vertexType(sections));
         if (formatProblem != null) {
             status = formatProblem;
             return 0;
@@ -239,7 +237,7 @@ public final class CubeView {
             GpuTimer.begin();
 
             float maxDistance = Config.MAX_DISTANCE.get() > 0 ? Config.MAX_DISTANCE.get() : mc.options.getEffectiveRenderDistance() * 16.0F;
-            RenderRegionManager regions = EmbeddiumAccess.regions(sections);
+            RenderRegionManager regions = SodiumAccess.regions(sections);
             requestBuilds(sections, regions, cameraPos, maxDistance);
             int faces = wantCube ? Config.FACES_PER_FRAME.get() : 0;
 
@@ -459,7 +457,7 @@ public final class CubeView {
      */
     private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
             throws IllegalAccessException {
-        Map<ChunkUpdateType, ArrayDeque<RenderSection>> queues = EmbeddiumAccess.rebuildLists(sections);
+        Map<ChunkUpdateType, ArrayDeque<RenderSection>> queues = SodiumAccess.taskLists(sections);
         if (queues == null) {
             return;
         }

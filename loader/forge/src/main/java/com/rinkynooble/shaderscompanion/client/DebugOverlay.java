@@ -42,7 +42,7 @@ public final class DebugOverlay {
         visible = show;
     }
 
-    static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("shaderscompanion")
                 .then(Commands.literal("on").executes(context -> setEnabled(context.getSource(), true)))
                 .then(Commands.literal("off").executes(context -> setEnabled(context.getSource(), false)))
@@ -214,7 +214,7 @@ public final class DebugOverlay {
         };
     }
 
-    static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
+    public static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
         if (!visible) {
             return;
         }
