@@ -6,6 +6,9 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,17 +21,20 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
  * The material system: a LabPBR material class for every block that should look smooth or metallic (glass, ice,
- * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json}), the
- * tables in the jar (vanilla blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
+ * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json} and the
+ * {@code .rules} files in {@code config/shaderscompanion}, see {@link MaterialRules}), the tables in the jar (vanilla
+ * blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
  * type, tags and name (sources that disagree give nothing). The classes reach a shader pack that reads {@code shaderscompanion:material_table} through
  * Oculus's block ids: when Oculus builds a pipeline's block state to id map, each class goes into the free low bits
  * of Sundial's flag range (ids from 16384), so chunk meshes, the main view, the mod's views and the lattice all carry it.
@@ -94,8 +100,8 @@ public final class Materials {
     /** The class a metal sound type gives, and the class a block gets when that sound is its only evidence. */
     private static final Map<Integer, Integer> SOUND_CLASSES = Map.of(METAL, classNumber("sound_metal"), classNumber("copper"), classNumber("sound_copper"),
             classNumber("dark_metal"), classNumber("sound_dark_metal"));
-    /** Storage block tags (forge:storage_blocks/<name>) and the class they give. */
-    static final Map<String, String> STORAGE_TAGS = Map.ofEntries(
+    /** Storage block tags (forge:storage_blocks/<name>) and the class they give, in this order (the first a block is in wins). */
+    static final Map<String, String> STORAGE_TAGS = ordered(
             Map.entry("iron", "iron"), Map.entry("gold", "gold"), Map.entry("copper", "copper"), Map.entry("netherite", "dark_metal"),
             Map.entry("aluminum", "aluminum"), Map.entry("aluminium", "aluminum"), Map.entry("silver", "silver"), Map.entry("platinum", "silver"),
             Map.entry("steel", "metal"), Map.entry("lead", "metal"), Map.entry("tin", "metal"), Map.entry("bronze", "metal"), Map.entry("brass", "metal"),
@@ -132,6 +138,15 @@ public final class Materials {
     static String status = "no shader pack has asked for it";
 
     private Materials() {
+    }
+
+    @SafeVarargs
+    private static Map<String, String> ordered(Map.Entry<String, String>... entries) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : entries) {
+            map.put(entry.getKey(), entry.getValue());
+        }
+        return Collections.unmodifiableMap(map);
     }
 
     /**
@@ -264,9 +279,14 @@ public final class Materials {
         int skippedIds = 0;
         // Inferred blocks by class, for the log: the user checks them there and overrides what is wrong
         Map<String, List<String>> inferred = new java.util.TreeMap<>();
+        // Liquids take no class, whatever a rule says: the fluid table gives modded ones their ids
+        Set<Block> liquids = liquidBlocks();
         for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
             Block block = entry.getValue();
             ResourceLocation key = entry.getKey().location();
+            if (liquids.contains(block)) {
+                continue;
+            }
             boolean isFixed = fixed.containsKey(block);
             int material = isFixed ? fixed.getInt(block) : "minecraft".equals(key.getNamespace()) ? 0 : infer(block, key);
             if (material <= 0) {
@@ -347,6 +367,22 @@ public final class Materials {
         for (String problem : problems) {
             ShadersCompanion.LOGGER.warn("Shaders Companion materials: {}", problem);
         }
+    }
+
+    /** Every liquid's block (the block its fluid places), as {@link Fluids} finds them. */
+    private static Set<Block> liquidBlocks() {
+        Set<Block> blocks = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
+            try {
+                Block block = fluid.defaultFluidState().createLegacyBlock().getBlock();
+                if (block != Blocks.AIR) {
+                    blocks.add(block);
+                }
+            } catch (RuntimeException | LinkageError t) {
+                // A fluid without a block that can be made here: nothing to leave out
+            }
+        }
+        return blocks;
     }
 
     /** A modded block's class from its sound type, tags and name, or 0 when they say too little or disagree. */

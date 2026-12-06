@@ -31,10 +31,9 @@ import net.minecraftforge.registries.ForgeRegistries;
  * draws the id the shader pack's item.properties lists for it ({@code currentRenderedItemId}); a block item takes its
  * block's default state id from the block map instead, so held blocks already carry their block's class. Every other
  * item with a class gets {@code 16384 | class} here (or the pack's flag-range id with the class in its low bits), from
- * the user's overrides ({@link MaterialRules}), the jar's item table
- * (vanilla items and tech mods'), then inference: a tool's tier or an armour piece's material (iron, gold, diamond,
- * netherite; a modded one by its repair ingredient's ingot or gem tag), metal ingots, nuggets, plates, gears and rods by
- * their forge tags, and guns (an item class named ...GunItem: Superb Warfare, TaCZ). Names are not read, so golden apples
+ * the user's overrides ({@link MaterialRules}), the jar's item table (vanilla items), then inference: a tool's tier or
+ * an armour piece's material (iron, gold, diamond, netherite; a modded one by its repair ingredient's ingot or gem tag),
+ * metal ingots, nuggets, plates, gears and rods and gems by their forge tags, and guns (an item class named ...GunItem: Superb Warfare, TaCZ). Names are not read, so golden apples
  * and other food named after a metal stay out.
  */
 public final class ItemMaterials {

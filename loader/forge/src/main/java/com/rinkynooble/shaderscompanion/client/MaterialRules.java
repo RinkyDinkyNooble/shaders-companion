@@ -67,14 +67,14 @@ final class MaterialRules {
                 problems.add(source + " is missing from the jar");
                 return rules;
             }
-            readJson(JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), kind, source, rules, problems);
+            readJson(JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject(), kind, source, false, rules, problems);
         } catch (Exception e) {
             problems.add(source + " can't be read: " + e.getMessage());
         }
         return rules;
     }
 
-    /** The user's overrides: the JSON file, then the rules files. */
+    /** The user's overrides: the JSON file, then the rules files (an example.rules is written while the folder has none). */
     static List<Rule> user(List<String> problems) {
         List<Rule> rules = new ArrayList<>();
         Path config = FMLPaths.CONFIGDIR.get();
@@ -82,12 +82,12 @@ final class MaterialRules {
         if (Files.isRegularFile(json)) {
             try (Reader reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
                 JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-                readJson(root, Kind.BLOCK, JSON_FILE, rules, problems);
-                if (root.has("items")) {
-                    readJson(root.getAsJsonObject("items"), Kind.ITEM, JSON_FILE + " (items)", rules, problems);
+                readJson(root, Kind.BLOCK, JSON_FILE, true, rules, problems);
+                if (root.has("items") && root.get("items").isJsonObject()) {
+                    readJson(root.getAsJsonObject("items"), Kind.ITEM, JSON_FILE + " (items)", false, rules, problems);
                 }
-                if (root.has("entities")) {
-                    readJson(root.getAsJsonObject("entities"), Kind.ENTITY, JSON_FILE + " (entities)", rules, problems);
+                if (root.has("entities") && root.get("entities").isJsonObject()) {
+                    readJson(root.getAsJsonObject("entities"), Kind.ENTITY, JSON_FILE + " (entities)", false, rules, problems);
                 }
             } catch (Exception e) {
                 problems.add(JSON_FILE + " can't be read: " + e.getMessage());
@@ -95,13 +95,19 @@ final class MaterialRules {
         }
         Path folder = config.resolve(RULES_FOLDER);
         try {
-            if (!Files.isDirectory(folder)) {
-                Files.createDirectories(folder);
+            Files.createDirectories(folder);
+            List<Path> found;
+            try (Stream<Path> files = Files.list(folder)) {
+                found = files.filter(f -> f.getFileName().toString().endsWith(".rules")).sorted().toList();
+            }
+            if (found.isEmpty()) {
                 Files.writeString(folder.resolve("example.rules"), EXAMPLE, StandardCharsets.UTF_8);
             }
-            try (Stream<Path> files = Files.list(folder)) {
-                for (Path file : files.filter(f -> f.getFileName().toString().endsWith(".rules")).sorted().toList()) {
+            for (Path file : found) {
+                try {
                     readRules(file, rules, problems);
+                } catch (IOException e) {
+                    problems.add(file.getFileName() + " can't be read: " + e.getMessage());
                 }
             }
         } catch (IOException e) {
@@ -110,11 +116,22 @@ final class MaterialRules {
         return rules;
     }
 
-    private static void readJson(JsonObject root, Kind kind, String source, List<Rule> rules, List<String> problems) {
+    /**
+     * Reads class name -> targets: a list of ids, patterns and #tags, or one of them alone. Keys starting with _ are
+     * comments; with {@code sections}, the "items" and "entities" objects are left to the caller. Each bad entry is
+     * reported and skipped.
+     */
+    private static void readJson(JsonObject root, Kind kind, String source, boolean sections, List<Rule> rules, List<String> problems) {
         for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
             String name = entry.getKey();
-            if (name.startsWith("_") || entry.getValue().isJsonObject()) {
-                // Comments, and the "items" and "entities" objects (read on their own)
+            JsonElement value = entry.getValue();
+            if (name.startsWith("_")) {
+                continue;
+            }
+            if (value.isJsonObject()) {
+                if (!sections || !name.equals("items") && !name.equals("entities")) {
+                    problems.add(source + ": " + name + " is an object; only \"items\" and \"entities\" may be, at the top");
+                }
                 continue;
             }
             int material = material(name);
@@ -122,10 +139,24 @@ final class MaterialRules {
                 problems.add(source + ": no class named " + name);
                 continue;
             }
-            for (JsonElement element : entry.getValue().getAsJsonArray()) {
-                rules.add(new Rule(kind, material, element.getAsString(), source));
+            if (isString(value)) {
+                rules.add(new Rule(kind, material, value.getAsString(), source));
+            } else if (value.isJsonArray()) {
+                for (JsonElement element : value.getAsJsonArray()) {
+                    if (isString(element)) {
+                        rules.add(new Rule(kind, material, element.getAsString(), source));
+                    } else {
+                        problems.add(source + ": " + name + " lists " + element + ", which isn't an id, pattern or #tag in quotes");
+                    }
+                }
+            } else {
+                problems.add(source + ": " + name + " is " + value + ", not a list of ids, patterns and #tags");
             }
         }
+    }
+
+    private static boolean isString(JsonElement element) {
+        return element.isJsonPrimitive() && element.getAsJsonPrimitive().isString();
     }
 
     private static void readRules(Path file, List<Rule> rules, List<String> problems) throws IOException {
