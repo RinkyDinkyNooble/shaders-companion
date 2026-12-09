@@ -109,14 +109,15 @@ import org.lwjgl.opengl.GL33C;
  * <p>
  * -PdevScene=clouds (companion clouds, research/clouds/DESIGN.md): the overworld profile's layer (base and top from
  * config/shaderscompanion-clouds.json) seen from four places, each a shot
- * "shaderscompanion-clouds-&lt;-PdevTag&gt;-&lt;view&gt;.png" 5 seconds after the camera gets there: "below" (standing on a
- * barrier 40 blocks under the layer's base, looking up 25 degrees), "above" (flying 60 blocks over its top, looking down
- * 30 degrees), "inside" (a quarter of the way up the layer, level), and the fly-through: from the same spot, 4 seconds
- * at 25 blocks a second along -PdevYaw, a stop and a turn of 180 degrees, shots "wake-0s", "wake-10s" and "wake-30s"
- * (the wake healing). Each shot logs the clouds' info texels, the map's fill and the wakes' counts; the run dumps the
- * clouds' textures after the turn. -PdevToggle=COMPANION_CLOUDS (or any option) takes every view in rounds with the
- * option off and on (shots "-off" and "-on"), the fly-through again in each; -PdevTime sets the time of day;
- * -PdevCloudsLoadedChunks takes the climate map's biomes from the loaded chunks only (the multiplayer path).
+ * "shaderscompanion-clouds-&lt;-PdevTag&gt;-&lt;view&gt;.png" 5 seconds after the camera gets there: "below" (standing
+ * on a barrier 40 blocks under the layer's base, looking up 25 degrees), "above" (flying 60 blocks over its top,
+ * looking down 30 degrees), "inside" (a quarter of the way up the layer, level), and the fly-through: from the same
+ * spot, 4 seconds at 25 blocks a second along -PdevYaw, a stop and a turn of 180 degrees, shots "wake-0s", "wake-10s"
+ * and "wake-30s" (the wake healing). Each shot logs the clouds' info texels, the map's fill and the wakes' counts; the
+ * run dumps the clouds' textures after the turn, and ends by reading the config again (the map's refill logged).
+ * -PdevToggle=COMPANION_CLOUDS (or any option) takes every view in rounds with the option off and on (shots "-off" and
+ * "-on"), the fly-through again in each; -PdevTime sets the time of day; -PdevCloudsLoadedChunks takes the climate
+ * map's biomes from the loaded chunks only (the multiplayer path).
  * <p>
  * -PdevScene=meadow: a lawn with patches of tall grass and flowers, shots every 60 degrees in the morning, at noon and in
  * the afternoon ("shaderscompanion-meadow-&lt;-PdevTag&gt;-t&lt;time&gt;-y&lt;yaw&gt;.png"); -PdevReloads=N reloads the shader pack N
@@ -2397,6 +2398,17 @@ public final class DevRun {
         }
         float base = layer[0];
         float top = layer[1];
+        if (cloudsView == CLOUD_VIEWS.length) {
+            // Last: the config read again (as /shaderscompanion clouds reload), the map filled again
+            int r = cloudsTick++;
+            if (r == 0) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds reload: {}", Clouds.reload());
+            } else if (r == 100) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds 5 s after the reload: {} | {}", Clouds.checksLine(), String.join(" | ", Clouds.statusLines()));
+                finishClouds(mc);
+            }
+            return;
+        }
         double x = Math.floor(cloudsOrigin.x) + 0.5;
         double z = Math.floor(cloudsOrigin.z) + 0.5;
         float yaw = Integer.getInteger("shaderscompanion.devYaw", 0);
@@ -2494,16 +2506,18 @@ public final class DevRun {
                 Clouds.infoForChecks(), frameTiming(), Clouds.status);
     }
 
-    /** The next round of this view, or the next view, or the end. */
+    /** The next round of this view, or the next view (after the last, the reload check). */
     private static void nextCloudsRound(Minecraft mc) {
         cloudsTick = 0;
         if (++cloudsRound < cloudRounds()) {
             return;
         }
         cloudsRound = 0;
-        if (++cloudsView < CLOUD_VIEWS.length) {
-            return;
-        }
+        ++cloudsView;
+    }
+
+    /** The barrier taken away, the status logged, the run's end. */
+    private static void finishClouds(Minecraft mc) {
         BlockPos barrier = cloudsBarrier;
         MinecraftServer server = mc.getSingleplayerServer();
         if (barrier != null && server != null) {

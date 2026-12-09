@@ -92,6 +92,7 @@ final class CloudClimate {
     private static volatile float[] cameraColour;
     private static final float[] shownColour = {1.0F, 1.0F, 1.0F};
     private static long lastColourNanos;
+    private static long lastFrameNanos;
     // Main thread (multiplayer): cells already read from loaded chunks
     private static final LongOpenHashSet sampledCells = new LongOpenHashSet();
     private static int pruneTicks;
@@ -215,6 +216,51 @@ final class CloudClimate {
             }
         }
         long start = System.nanoTime();
+        if (!results.isEmpty()) {
+            uploadResults(s, start);
+        }
+        int done = 0;
+        for (int i = 0; i < ORDER.length; i += 2) {
+            int tx = centreTileX + ORDER[i];
+            int tz = centreTileZ + ORDER[i + 1];
+            long key = key(tx, tz);
+            int slot = slotOf(key);
+            if (heldKey[slot] == key && heldGeneration[slot] == s.generation && heldRain[slot] == step && heldStamp[slot] == wantStamp[slot]) {
+                done++;
+                continue;
+            }
+            if (flightKey[slot] != NONE || inFlight >= MAX_IN_FLIGHT) {
+                continue;
+            }
+            flightKey[slot] = key;
+            inFlight++;
+            int stamp = wantStamp[slot];
+            Clouds.WORKER.execute(() -> runTile(s, tx, tz, step, storm, stamp));
+        }
+        filled = done;
+        if (done == SLOTS && fillDoneNanos < 0) {
+            fillDoneNanos = System.nanoTime() - fillStart;
+            ShadersCompanion.LOGGER.info("Shaders Companion clouds: the climate map of {} filled its {} tiles in {} ms ({} ms on the worker, {} biomes sampled, {} tiles worked out)",
+                    s.dimension, SLOTS, fillDoneNanos / 1_000_000, workerNanos.get() / 1_000_000, biomeSamples.get(), tilesWorked.get());
+        }
+        // The colour where the camera is, from the biome rules' colours around it, eased over about a second
+        long now = System.nanoTime();
+        if (now - lastColourNanos > 250_000_000L && colourQueued.compareAndSet(false, true)) {
+            lastColourNanos = now;
+            Clouds.WORKER.execute(() -> runColour(s, cameraX, cameraZ));
+        }
+        float[] target = cameraColour;
+        float ease = lastFrameNanos == 0 ? 0.0F : (float) (1.0 - Math.exp(-(now - lastFrameNanos) / 1.0e9));
+        lastFrameNanos = now;
+        if (target != null) {
+            for (int c = 0; c < 3; c++) {
+                shownColour[c] += (target[c] - shownColour[c]) * ease;
+            }
+        }
+    }
+
+    /** Uploads the tiles the worker finished, within the frame's budget (render thread). */
+    private static void uploadResults(Setup s, long start) {
         try (PixelTransfer transfer = PixelTransfer.bind2D(Clouds.MAP.glId())) {
             for (TileResult result; uploadedLastFrame < UPLOADS_PER_FRAME && System.nanoTime() - start < UPLOAD_NANOS && (result = results.poll()) != null; ) {
                 if (result.generation != s.generation) {
@@ -245,42 +291,6 @@ final class CloudClimate {
                 heldRain[slot] = result.rain;
                 heldStamp[slot] = result.stamp;
                 uploadedLastFrame++;
-            }
-        }
-        int done = 0;
-        for (int i = 0; i < ORDER.length; i += 2) {
-            int tx = centreTileX + ORDER[i];
-            int tz = centreTileZ + ORDER[i + 1];
-            long key = key(tx, tz);
-            int slot = slotOf(key);
-            if (heldKey[slot] == key && heldGeneration[slot] == s.generation && heldRain[slot] == step && heldStamp[slot] == wantStamp[slot]) {
-                done++;
-                continue;
-            }
-            if (flightKey[slot] != NONE || inFlight >= MAX_IN_FLIGHT) {
-                continue;
-            }
-            flightKey[slot] = key;
-            inFlight++;
-            int stamp = wantStamp[slot];
-            Clouds.WORKER.execute(() -> runTile(s, tx, tz, step, storm, stamp));
-        }
-        filled = done;
-        if (done == SLOTS && fillDoneNanos < 0) {
-            fillDoneNanos = System.nanoTime() - fillStart;
-            ShadersCompanion.LOGGER.info("Shaders Companion clouds: the climate map of {} filled its {} tiles in {} ms ({} ms on the worker, {} biomes sampled, {} tiles worked out)",
-                    s.dimension, SLOTS, fillDoneNanos / 1_000_000, workerNanos.get() / 1_000_000, biomeSamples.get(), tilesWorked.get());
-        }
-        // The colour where the camera is, from the biome rules' colours around it, eased over about two seconds
-        long now = System.nanoTime();
-        if (now - lastColourNanos > 250_000_000L && colourQueued.compareAndSet(false, true)) {
-            lastColourNanos = now;
-            Clouds.WORKER.execute(() -> runColour(s, cameraX, cameraZ));
-        }
-        float[] target = cameraColour;
-        if (target != null) {
-            for (int c = 0; c < 3; c++) {
-                shownColour[c] += (target[c] - shownColour[c]) * 0.02F;
             }
         }
     }
@@ -474,7 +484,9 @@ final class CloudClimate {
             for (int c = 0; c < 3; c++) {
                 sum[c] /= total;
             }
-            cameraColour = sum;
+            if (s.generation == currentGeneration) {
+                cameraColour = sum;
+            }
         } catch (Throwable t) {
             ShadersCompanion.LOGGER.error("Shaders Companion clouds: the colour at the camera failed", t);
         }

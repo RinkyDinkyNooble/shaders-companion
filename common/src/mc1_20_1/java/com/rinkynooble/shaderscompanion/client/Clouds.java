@@ -198,9 +198,7 @@ public final class Clouds {
         try {
             frameUnguarded(Minecraft.getInstance(), camera, partialTick);
         } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped the clouds after an error", t);
+            fail(t);
         }
         frameNanos = System.nanoTime() - start;
         frameNanosMax = Math.max(frameNanosMax, frameNanos);
@@ -345,14 +343,31 @@ public final class Clouds {
             // Entities are where they will be drawn at the next tick (game time + 1), and were where they are drawn now
             double before = mc.level.getGameTime() / 20.0;
             double now = (mc.level.getGameTime() + 1) / 20.0;
-            CloudDisturbance.tick(mc.level, p, floorMod(p.windX() * before, WRAP), floorMod(p.windZ() * before, WRAP), floorMod(p.windX() * now, WRAP),
-                    floorMod(p.windZ() * now, WRAP), (float) floorMod(now, CloudDisturbance.CLOCK_PERIOD), now);
+            double beforeX = floorMod(p.windX() * before, WRAP);
+            double beforeZ = floorMod(p.windZ() * before, WRAP);
+            double nowX = floorMod(p.windX() * now, WRAP);
+            double nowZ = floorMod(p.windZ() * now, WRAP);
+            if (Math.abs(nowX - beforeX) < WRAP / 2 && Math.abs(nowZ - beforeZ) < WRAP / 2) {
+                // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
+                CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now, CloudDisturbance.CLOCK_PERIOD), now);
+            }
             Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
             CloudClimate.tick(mc.level, camera.x, camera.z);
         } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped the clouds after an error", t);
+            fail(t);
+        }
+    }
+
+    /** Stops the clouds for the session after an error; the info says so, and the pack draws its own. */
+    private static void fail(Throwable t) {
+        failed = true;
+        status = "stopped after an error: " + t;
+        ShadersCompanion.LOGGER.error("Shaders Companion stopped the clouds after an error", t);
+        try {
+            CloudClimate.stop();
+            writeInfo(0.0F, null);
+        } catch (Throwable ignored) {
+            // The info keeps what it had
         }
     }
 

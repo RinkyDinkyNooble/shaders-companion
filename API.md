@@ -1,4 +1,4 @@
-# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1)
+# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1)
 
 Shaders Companion draws two views for the active shader pack and hands them over as textures:
 
@@ -358,9 +358,71 @@ A cascade is redrawn (at most one a frame) when the camera has moved an eighth o
 
 The rows are written every frame for this frame's camera, also between redraws. A point lies in a cascade when `u` and `v` are within 0 and 1; use cascade 0 where it does and cascade 1 beyond, and blend over cascade 0's last stretch (its texels are about 8 times finer). A lookup moved out along the surface's normal by a texel or two and toward the light by half a texel (`reference = depth - blocks * depth per block`) shows no acne.
 
+## Clouds (1.20.1, clouds protocol 1)
+
+```properties
+customTexture.scCloudsInfo = shaderscompanion:clouds_info
+customTexture.scCloudsMap = shaderscompanion:clouds_map
+customTexture.scCloudsNoise = shaderscompanion:clouds_noise
+customTexture.scCloudsShape = shaderscompanion:clouds_shape
+customTexture.scCloudsDetail = shaderscompanion:clouds_detail
+customTexture.scCloudsDisturb = shaderscompanion:clouds_disturb
+```
+
+```glsl
+uniform sampler2D scCloudsInfo;
+uniform sampler2D scCloudsMap;
+uniform sampler2D scCloudsNoise;
+uniform sampler3D scCloudsShape;
+uniform sampler3D scCloudsDetail;
+uniform sampler3D scCloudsDisturb;
+```
+
+Companion clouds: the mod keeps the cloud field and the pack marches and lights it (the design: `research/clouds/DESIGN.md`). The mod says where clouds are and of which kind (a climate map per dimension and biome from `config/shaderscompanion-clouds.json`), how they move (a wind clocked by the world's game time, so every player sees the same clouds at the same moment), what entities carved out of them, and gives the noise their shapes are made of; it never lights a cloud. The three 3D textures are bound as 3D textures (the mod hands them to Oculus itself). All six are written only while the pack binds any of them; a pack without the lines (or with them behind an option that is off) costs nothing. Without the mod, Oculus binds Minecraft's 16 x 16 missing texture: check the magic.
+
+**Spaces.** World space is block coordinates (`cameraPosition + playerPos`). Cloud space is world space moved back by the wind: `cloud = vec3(world.x - t1.x, world.y, world.z - t1.y)`. What moves with the wind (the noise, the wakes) is in cloud space; the climate map is in world space (biomes stay where they are). Heights are world Y in both, as blocks are placed, so a mountain at y 260 reaches into a layer based at 200.
+
+**`clouds_info`** (`RGBA32F`, 8 x 1, `texelFetch` row 0), written every frame:
+
+| Texel | Contents |
+| --- | --- |
+| 0 | `(4245 magic, protocol 1, enabled, 32)`: enabled is 1 when this dimension has a profile, 0 when it is left to the pack (its own clouds or none); 32 is the map's texel size in blocks. The magic is 0 while the clouds aren't kept (the mod or its `clouds` setting off, no world, the pack not reading them, and for a second or two after the pack first binds them, while the noise is made and uploaded): draw your own clouds then. With magic 0 or enabled 0 the texels below are 0. |
+| 1 | `(wind offset x, wind offset z, clock, rain)`: how far cloud space has moved, in blocks, `velocity * seconds` wrapped to 0 .. 65536 (every noise period divides 65536, so the wrap doesn't show); clock is the game time in seconds with the partial tick, modulo 4096; rain is the level's rain strength 0 to 1. |
+| 2 | `(layer base Y, layer top Y, coverage add -1 .. 1, density scale 0 .. 8)`. |
+| 3 | `(shape period, detail period, 2D noise period, detail erosion strength 0 .. 4)`: blocks per texture period, 1024, 128 and 8192 at the profile's `size` 1, times `size`, rounded so that 65536 is a whole number of periods. Sample `texture(scCloudsShape, cloud / t3.x)`, `texture(scCloudsDetail, cloud / t3.y)`, `texture(scCloudsNoise, cloud.xz / t3.z)`; a whole multiple of a frequency stays seamless too. |
+| 4 | `(scatter tint r, g, b (linear), ambient strength)`: the profile's colour, or where biome rules give colours, those rules' colours blended around the camera (over the blend radius, eased over about a second). |
+| 5 | `(phase forward g, phase back g, forward/back blend, powder strength)`. |
+| 6 | `(wake window centre x, y, z in cloud space, 2)`: the wakes' window is the centre plus or minus 128, 64 and 128 blocks, texels of 2 blocks. Its x and z follow the camera; its y follows the camera's but stays inside base - 8 to top + 8 as far as the window's 128 blocks allow (the middle of the layer when it is taller). |
+| 7 | `(heal seconds, thunder 0 .. 1, map window centre x, map window centre z)`: the map's centre in world blocks. |
+
+The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read again by `/shaderscompanion clouds reload` and when the file changes): the overworld's layer is 200 to 520, wind 4 blocks a second toward heading 60 (heading 0 is north, -Z; 90 east, +X), phase 0.8, -0.3, blend 0.5, powder 1, ambient 1, white, heal 40; ABZA's Eden the same with coverage 0.1 and wind 3 toward 200. Every other dimension has enabled 0 unless the file names it.
+
+**`clouds_map`** (`RGBA8`, 512 x 512, linear filtering, repeat): the climate in world space, a texel per 32-block column, `texture(scCloudsMap, world.xz / 16384.0)` (the window follows the camera without moving data, as the rain cover's). The window is 32 x 32 tiles of 512 blocks around the tile corner nearest the camera (t7 z, w), so it reaches 8 km each way; past about 7 km from its centre fade to a climate of your own (texels near the window's edge may still hold columns from its other side, 16 km away; the profile's default climate isn't in the info).
+
+- R coverage 0 to 1 (the biome's; add t2 z yourself), G type (0 stratus, 0.5 cumulus, 1 cumulonimbus), B density multiplier / 2 (0.5 is 1 x), A storm darkness 0 to 1.
+- Biomes are sampled on a grid of 32 blocks for a blend radius under 128, 64 under 256, else 128 (the default blend radius is 384), at the layer's base height (clamped to the build height, so mountains and caves don't change the climate), blurred with a Gaussian of sigma half the blend radius and interpolated to the texels. In singleplayer they come from the integrated server's biome source for any column (its climate noise; no chunk is generated); otherwise from the loaded chunks, and the profile's `default` climate elsewhere (the map then fills in around the places you have been, within the 16 km).
+- A biome takes the first biome rule that matches it (ids, `#tags`, `namespace:*`) for what the rule sets (coverage, type, density, storm; a rule's colour goes to t4) and its own climate for the rest: coverage `(0.1 + 0.6 * downfall)`, halved for biomes without rain or snow; type `0.15 + 0.45 * w + 0.4 * w * downfall` with `w = clamp((temperature - 0.15) / 0.85, 0, 1)`; density 1; storm 0. So modded biomes work without rules.
+- Storm darkness is the rule's storm plus, where the biome has rain or snow, 0.3 times the rain level and 0.3 times the thunder level, each rounded to quarters.
+- Updates: tiles entering the window are worked out on the mod's worker, nearest first, and uploaded as 16 x 16 rectangles (at most 32 a frame). The whole map starts over (every texel the default climate, then the tiles again) for a new dimension, a config reload, or when the pack binds the textures again after not reading them; every tile is worked out again (without sampling the biomes again) when the rain or thunder level passes a quarter step; in multiplayer the tiles around newly read chunks. A full fill took 1.8 seconds in the dev client (0.25 s of the worker's time, 18,500 biome samples).
+
+**Noise.** Generated once per game on the mod's worker from a fixed seed (the same in every game; about 0.4 to 0.9 seconds on 12 threads), then uploaded over about 20 frames; the magic stays 0 until it is all there. Every texture tiles seamlessly (the Perlin lattice and the Worley cells wrap modulo their counts). Worley is used inverted, `1 - F1` with F1 the distance to the nearest of one feature point per cell, in cell sizes, clamped to 0 to 1; a Worley fBm is three octaves, each with twice as many cells, weighted 0.625, 0.25 and 0.125, except where the third would have fewer than two texels a cell: then two, weighted 0.75 and 0.25. Perlin-Worley is `remap(perlin, worley - 1, 1, 0, 1)` (`remap(v, a, b, c, d) = c + (v - a) / (b - a) * (d - c)`) with the Perlin fBm (three octaves, half the amplitude each) stretched to 0 to 1 first. Each channel is then stretched to the whole 0 to 255 range by its own minimum and maximum (the log has the raw ranges).
+
+- `clouds_noise` (`RGBA8` 2D, 512 x 512, linear, repeat), cloud space, period t3 z: R coverage noise, Perlin-Worley from 8 Perlin cells and Worley from 8, 16, 32 cells; G a second field, independent, from 4 Perlin cells and 4, 8, 16 Worley cells; B, A the curl `(d/dz, -d/dx)` of a smooth two-octave Perlin fBm from 4 cells, `(value - 127.5) / 127.5` from -1 to 1 (0.5 is 0), both scaled by the same factor (the largest magnitude), so directions hold.
+- `clouds_shape` (`RGBA8` 3D, 128 x 128 x 128, linear, repeat, 8 mip levels, trilinear), period t3 x on every axis: R Perlin-Worley from 8 Perlin cells and Worley from 4, 8, 16 cells; G Worley fBm from 8, 16, 32 cells; B 16, 32, 64; A 32, 64 (two octaves).
+- `clouds_detail` (`RGBA8` 3D, 32 x 32 x 32, linear, repeat, 6 mip levels), period t3 y: R Worley fBm from 2, 4, 8 cells; G 4, 8, 16; B 8, 16 (two octaves); A 0 (spare).
+
+**`clouds_disturb`** (`RG16F` 3D, 128 x 64 x 128, linear, repeat): what entities carved, in cloud space. A texel is `floor(cloud / 2)` modulo the size: sample `texture(scCloudsDisturb, cloud / vec3(256.0, 128.0, 256.0))`, and only inside the window (t6); outside it nothing is carved. R is how much was carved (0 to 1), G the clock when it was carved (t1 z then; as a half float it is exact to a second below 2048 and to 2 seconds above). Remove `R * clamp(1 - age / heal, 0, 1)` of the density, `age = mod(t1.z - G, 4096)`: wakes drift with the cloud they cut and heal by themselves; the mod writes a texel only when it is carved again.
+
+- Each client tick, every entity whose box reaches into base - 8 to top + 8 (spectators aside) carves a capsule from where its box's centre was last tick to where it is now, each in the cloud space of its moment, radius `max(width, height) * 0.75 + 1` blocks plus 0.05 times its speed in blocks a second (a player flying at 25 blocks a second: 3.6 blocks): fully carved within half the radius, a smoothstep to nothing at the radius. A texel keeps the stronger of what is left of its old carving and the new one. A move over 16 blocks in a tick is a teleport: only its end is carved. The profile's `interact: false` carves nothing.
+- Cleared: the slabs that enter the window as it moves (with the camera and the wind), a 16-texel brick nothing has carved for longer than heal + 2 seconds (else a wake would come back when the clock wraps), and everything on a wind wrap, a new dimension, a config reload or a jump in the game time. Changed boxes are uploaded on the next frame.
+
+**Costs and memory.** Video memory about 16 MB: the shape 9.6 MB with its mips, the wakes 4 MB, the map and the 2D noise 1 MB each, the detail 0.15 MB. On the heap 5 MB (copies of the wakes and the map), and about 45 MB for a moment while the noise is made. The render thread spent about 0.03 ms a frame on the clouds in the dev client (the info texture, the map's uploads, the wakes' boxes), the wakes about 0.01 ms a client tick with the camera flying through the layer.
+
 ## Versions
 
-The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table`, which is on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
+The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
+
+- Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").
 
 - 4.0.0 (Minecraft 1.20.1): the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant, so packs that name it still compile, and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0; such a value now decodes as an entity). `farTerrain = auto` stands back only for a Voxy mod. Memory the pack can't be reading is given back: the mirror view's textures go back to 1 x 1 while the mirror view is off or not bound (the behind textures while they aren't bound), the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, and the lattice's textures when the lattice is unlinked (magic 0, as before).
 

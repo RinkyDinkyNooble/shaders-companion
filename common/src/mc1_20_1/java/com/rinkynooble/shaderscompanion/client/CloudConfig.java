@@ -31,8 +31,8 @@ import net.minecraft.world.level.biome.Biome;
  * The clouds' settings per dimension, from {@code config/shaderscompanion-clouds.json} (research/clouds/DESIGN.md,
  * "Configuration"): written with the defaults when it is missing, read again by {@code /shaderscompanion clouds reload}
  * and when the file changes. Each bad entry is reported and skipped (a bad value keeps its default, a bad biome rule or
- * dimension is left out), so one mistake never loses the whole file. Dimensions without a profile are left to the
- * shader pack.
+ * dimension is left out), so one mistake never loses the whole file; a file that can't be parsed at all keeps the
+ * profiles read before. Dimensions without a profile are left to the shader pack.
  */
 final class CloudConfig {
     static final String FILE = "shaderscompanion-clouds.json";
@@ -196,7 +196,13 @@ final class CloudConfig {
                 }
             }
         } catch (Exception e) {
-            found.add(FILE + " can't be read: " + e.getMessage() + " (no dimension has companion clouds until it can)");
+            if (!profiles.isEmpty()) {
+                // A half-saved edit, say: the profiles read before stay until the file reads again
+                found.add(FILE + " can't be read: " + e.getMessage() + " (the profiles read before are kept until it can)");
+                read.putAll(profiles);
+            } else {
+                found.add(FILE + " can't be read: " + e.getMessage() + " (no dimension has companion clouds until it can)");
+            }
         }
         profiles = Collections.unmodifiableMap(read);
         problems = List.copyOf(found);

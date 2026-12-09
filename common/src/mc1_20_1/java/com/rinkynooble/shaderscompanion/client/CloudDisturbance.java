@@ -21,11 +21,12 @@ import org.lwjgl.system.MemoryUtil;
  * <p>
  * Each client tick, every entity whose box reaches into the layer (base - 8 to top + 8) carves a capsule from where it
  * was last tick to where it is (both in the cloud space of their moment), radius {@code max(width, height) * 0.75 + 1}
- * blocks plus 0.05 times its speed in blocks a second: fully inside half the radius, fading to nothing at the radius.
- * A texel keeps the stronger of what is left of its old carving and the new one. Slabs entering the window are cleared;
- * a 16-texel brick nothing carved for longer than the heal time is cleared too (the clock wraps after 4096 seconds,
- * which would bring an old wake back); everything on a wind wrap, a new dimension, a config reload and a time jump.
- * Changed boxes are uploaded on the next frame.
+ * blocks plus 0.05 times its speed in blocks a second: fully inside half the radius, fading to nothing at the radius. A
+ * texel keeps the stronger of what is left of its old carving and the new one. Slabs entering the window are cleared
+ * (those nothing carved since they were last cleared are zero already and left alone); a 16-texel brick nothing carved
+ * for longer than the heal time is cleared too (the clock wraps after 4096 seconds, which would bring an old wake
+ * back); everything on a wind wrap, a new dimension, a config reload and a time jump. Changed boxes are uploaded on the
+ * next frame.
  */
 final class CloudDisturbance {
     static final int SX = 128;
@@ -45,6 +46,8 @@ final class CloudDisturbance {
     private static final short[] data = new short[SX * SY * SZ * 2];
     private static final double[] brickLatest = new double[BX * BY * BZ];
     private static final boolean[] brickUsed = new boolean[BX * BY * BZ];
+    /** Per slot of each axis: whether a texel in that slab may be carved (false: all zero, nothing to clear). */
+    private static final boolean[][] slabUsed = {new boolean[SX], new boolean[SY], new boolean[SZ]};
     /** Boxes to upload: slot x, y, z, sizes, and 1 for a box that is all zero (cleared on the GPU, no data sent). */
     private static final ArrayDeque<int[]> dirty = new ArrayDeque<>();
     private static boolean clearTexture = true;
@@ -54,7 +57,7 @@ final class CloudDisturbance {
     private static int centreZ;
     private static double lastTime = Double.NaN;
     private static ShortBuffer upload;
-    /** Zeros for clearing boxes without OpenGL 4.4 (the largest zero box is a slab across x and z). */
+    /** Zeros for clearing boxes (the largest zero box is a slab across x and z). */
     private static ShortBuffer zeros;
 
     // For the status line
@@ -71,6 +74,9 @@ final class CloudDisturbance {
     static void clear() {
         Arrays.fill(data, (short) 0);
         Arrays.fill(brickUsed, false);
+        for (boolean[] used : slabUsed) {
+            Arrays.fill(used, false);
+        }
         dirty.clear();
         clearTexture = true;
         placed = false;
@@ -125,6 +131,11 @@ final class CloudDisturbance {
     }
 
     private static void clearSlab(int axis, int slot) {
+        if (!slabUsed[axis][slot]) {
+            // Nothing was carved in it: it is all zero already (most slabs, as wakes are sparse)
+            return;
+        }
+        slabUsed[axis][slot] = false;
         int[] box = axis == 0 ? new int[]{slot, 0, 0, 1, SY, SZ, 1} : axis == 1 ? new int[]{0, slot, 0, SX, 1, SZ, 1} : new int[]{0, 0, slot, SX, SY, 1, 1};
         for (int z = box[2]; z < box[2] + box[5]; z++) {
             for (int y = box[1]; y < box[1] + box[4]; y++) {
@@ -247,6 +258,9 @@ final class CloudDisturbance {
                     int brick = ((sz / BRICK) * BY + sy / BRICK) * BX + sx / BRICK;
                     brickLatest[brick] = seconds;
                     brickUsed[brick] = true;
+                    slabUsed[0][sx] = true;
+                    slabUsed[1][sy] = true;
+                    slabUsed[2][sz] = true;
                     written++;
                 }
             }
@@ -333,7 +347,7 @@ final class CloudDisturbance {
         }
         for (int[] box; boxesLastFrame < BOXES_PER_FRAME && (box = dirty.poll()) != null; ) {
             if (box[6] == 1) {
-                clearBox(texture, box);
+                clearBox(box);
                 boxesLastFrame++;
                 continue;
             }
@@ -356,12 +370,11 @@ final class CloudDisturbance {
         }
     }
 
-    /** Zeroes a box of the texture: on the GPU where it can (OpenGL 4.4), else from a buffer of zeros (texture bound). */
-    private static void clearBox(int texture, int[] box) {
-        if (Gl.hasClearTexImage()) {
-            GL44C.glClearTexSubImage(texture, 0, box[0], box[1], box[2], box[3], box[4], box[5], GL30C.GL_RG, GL30C.GL_HALF_FLOAT, (ShortBuffer) null);
-            return;
-        }
+    /**
+     * Zeroes a box of the texture from a buffer of zeros (texture bound). glClearTexSubImage cost 2 to 3 ms of the render
+     * thread a call on the dev machine's driver after the stamps' uploads; this costs a few microseconds.
+     */
+    private static void clearBox(int[] box) {
         if (zeros == null) {
             zeros = MemoryUtil.memCallocShort(SX * SZ * 2);
         }
