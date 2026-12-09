@@ -2423,9 +2423,13 @@ public final class DevRun {
         float yaw = Integer.getInteger("shaderscompanion.devYaw", 0);
         String view = CLOUD_VIEWS[cloudsView];
         boolean wake = view.equals("wake");
-        float pitch = view.equals("below") ? -25.0F : view.equals("above") ? 30.0F : 0.0F;
-        double y = view.equals("below") ? Math.floor(base) - 40.0 : view.equals("above") ? Math.ceil(top) + 60.0 : Math.floor(base + (top - base) * 0.25F);
+        // -PdevCloudsY: the inside view's and the fly-through's height (a quarter of the way up the layer by default);
+        // -PdevCloudsWakePitch: the fly-through's pitch after the turn (level by default)
         int t = cloudsTick++;
+        float pitch = view.equals("below") ? -25.0F : view.equals("above") ? 30.0F : wake && t > CLOUD_SETTLE_TICKS + CLOUD_FLY_TICKS
+                ? Integer.getInteger("shaderscompanion.devCloudsWakePitch", 0) : 0.0F;
+        double y = view.equals("below") ? Math.floor(base) - 40.0 : view.equals("above") ? Math.ceil(top) + 60.0
+                : Integer.getInteger("shaderscompanion.devCloudsY", (int) Math.floor(base + (top - base) * 0.25F));
         if (t == 0) {
             // A round starts: the option for the round, the camera to its place
             if (!TOGGLE.isEmpty()) {
@@ -2462,7 +2466,8 @@ public final class DevRun {
                 mc.player.setDeltaMovement(0.0, 0.0, 0.0);
             }
             if (t >= flyEnd) {
-                heading = yaw + 180.0F;
+                // -PdevCloudsTurn: the turn after the fly-through (180 degrees by default)
+                heading = yaw + Integer.getInteger("shaderscompanion.devCloudsTurn", 180);
             }
             if (t == flyEnd) {
                 // The turn at once: the last tick's yaw too, so no frame turns between ticks

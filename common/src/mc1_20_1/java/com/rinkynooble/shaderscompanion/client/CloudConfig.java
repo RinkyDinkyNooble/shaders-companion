@@ -71,7 +71,7 @@ final class CloudConfig {
         float top = 520.0F;
         float coverage = 0.0F;
         float density = 1.0F;
-        float size = 1.0F;
+        float size = 2.0F;
         float detail = 1.0F;
         float windHeading = 60.0F;
         float windSpeed = 4.0F;
@@ -440,7 +440,7 @@ final class CloudConfig {
         p.addProperty("top", 520);
         p.addProperty("coverage", coverage);
         p.addProperty("density", 1.0);
-        p.addProperty("size", 1.0);
+        p.addProperty("size", 2.0);
         p.addProperty("detail", 1.0);
         JsonObject wind = new JsonObject();
         wind.addProperty("heading", heading);
