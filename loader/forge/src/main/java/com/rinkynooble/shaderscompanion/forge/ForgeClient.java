@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.forge;
 
 import com.rinkynooble.shaderscompanion.client.ClientInit;
+import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fluids;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
@@ -52,6 +53,7 @@ final class ForgeClient {
         ClientInit.levelUnloaded(event.getLevel());
         if (event.getLevel().isClientSide()) {
             Fluids.forgetWorld();
+            Clouds.forgetWorld();
         }
     }
 
@@ -70,6 +72,7 @@ final class ForgeClient {
     private static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
+            Clouds.clientTick();
         }
     }
 }

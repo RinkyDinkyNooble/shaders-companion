@@ -20,7 +20,9 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
 
 /**
  * {@code /shaderscompanion debug} shows the cube faces in a corner, {@code status} prints the state, {@code dump} saves
- * the views as pictures, and {@code on} and {@code off} start and stop all drawing. {@code lod map <level> [radius]}
+ * the views as pictures, and {@code on} and {@code off} start and stop all drawing. {@code clouds status}, {@code clouds
+ * reload} (config/shaderscompanion-clouds.json) and {@code clouds dump} (the clouds' textures as pictures) are the
+ * companion clouds'. {@code lod map <level> [radius]}
  * saves a map of the far store's level around you, {@code lod stats} prints its sizes and {@code lod import [radius]}
  * (singleplayer) adds the world's saved chunks within that many chunks of you to it, {@code lod import stop} stops
  * that. {@code far reset} offers to delete this world's far terrain in the current dimension and build it again,
@@ -69,6 +71,23 @@ public final class DebugOverlay {
                     context.getSource().sendSuccess(() -> Component.literal(line), false);
                     return 1;
                 }))
+                .then(Commands.literal("clouds")
+                        .then(Commands.literal("status").executes(context -> {
+                            for (String line : Clouds.statusLines()) {
+                                context.getSource().sendSuccess(() -> Component.literal(line), false);
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("reload").executes(context -> say(context.getSource(), Clouds.reload())))
+                        .then(Commands.literal("dump").executes(context -> {
+                            String message;
+                            try {
+                                message = "Saved screenshots/" + Clouds.dump() + "-map.png, -noise.png, -shape.png, -detail.png and -disturb.png (those there are)";
+                            } catch (Exception e) {
+                                message = "Saving failed: " + e;
+                            }
+                            return say(context.getSource(), message);
+                        })))
                 .then(Commands.literal("lod")
                         .then(Commands.literal("map")
                                 .then(Commands.argument("level", IntegerArgumentType.integer(0, 6))
@@ -201,6 +220,7 @@ public final class DebugOverlay {
                                 : !Config.FAR_TERRAIN_IN_VIEWS.get() ? "turned off in the config (farTerrainInViews)" : "not drawn (see the Far terrain line)"),
                 String.format("Mirror view: %s%s", MirrorView.status, MirrorView.active() && CubeView.mirrorPlayerDrawn ? ", your player in it" : ""),
                 "Rain cover: " + RainCover.status,
+                "Clouds: " + Clouds.status,
                 "Lattice: " + Lattice.status,
                 "Materials: " + Materials.status,
                 "Fluids: " + Fluids.statusLine(),

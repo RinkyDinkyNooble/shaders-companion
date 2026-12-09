@@ -42,9 +42,11 @@ final class CompanionTexture extends AbstractTexture {
     static final int FAR_SHADOW = FAR + 3;
     /** The liquids' table ({@link Fluids}). */
     static final int FLUIDS = FAR_SHADOW + 1;
+    /** The clouds' textures ({@link Clouds}). */
+    static final int CLOUDS = FLUIDS + 1;
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[FLUIDS + 1];
+    private static final long[] requests = new long[CLOUDS + 1];
 
     private final int group;
     private final int internalFormat;
@@ -53,6 +55,8 @@ final class CompanionTexture extends AbstractTexture {
     private final int filter;
     /** A depth texture read through a shadow sampler: compared (less or equal) against the lookup's reference. */
     private final boolean compare;
+    /** Wraps around (GL_REPEAT) instead of clamping to its edges. */
+    private boolean repeat;
     private int width;
     private int height;
 
@@ -67,6 +71,12 @@ final class CompanionTexture extends AbstractTexture {
         this.type = type;
         this.filter = filter;
         this.compare = compare;
+    }
+
+    /** Makes the texture wrap around (GL_REPEAT on both axes) from its next allocation on; returns it. */
+    CompanionTexture repeating() {
+        this.repeat = true;
+        return this;
     }
 
     @Override
@@ -180,8 +190,9 @@ final class CompanionTexture extends AbstractTexture {
             }
             GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, this.filter);
             GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, this.filter);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
-            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
+            int wrap = this.repeat ? GL11C.GL_REPEAT : GL12C.GL_CLAMP_TO_EDGE;
+            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, wrap);
+            GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, wrap);
             GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
             if (this.compare) {
                 GlStateManager._texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, GL30C.GL_COMPARE_REF_TO_TEXTURE);

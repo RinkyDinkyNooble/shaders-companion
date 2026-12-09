@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.verify;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.CubeDump;
 import com.rinkynooble.shaderscompanion.client.CubeView;
@@ -105,6 +106,17 @@ import org.lwjgl.opengl.GL33C;
  * <p>
  * -PdevRain: rain from 30 ticks into any scene (it doesn't rain where the world starts; the ocean scene's biome has
  * rain).
+ * <p>
+ * -PdevScene=clouds (companion clouds, research/clouds/DESIGN.md): the overworld profile's layer (base and top from
+ * config/shaderscompanion-clouds.json) seen from four places, each a shot
+ * "shaderscompanion-clouds-&lt;-PdevTag&gt;-&lt;view&gt;.png" 5 seconds after the camera gets there: "below" (standing on a
+ * barrier 40 blocks under the layer's base, looking up 25 degrees), "above" (flying 60 blocks over its top, looking down
+ * 30 degrees), "inside" (a quarter of the way up the layer, level), and the fly-through: from the same spot, 4 seconds
+ * at 25 blocks a second along -PdevYaw, a stop and a turn of 180 degrees, shots "wake-0s", "wake-10s" and "wake-30s"
+ * (the wake healing). Each shot logs the clouds' info texels, the map's fill and the wakes' counts; the run dumps the
+ * clouds' textures after the turn. -PdevToggle=COMPANION_CLOUDS (or any option) takes every view in rounds with the
+ * option off and on (shots "-off" and "-on"), the fly-through again in each; -PdevTime sets the time of day;
+ * -PdevCloudsLoadedChunks takes the climate map's biomes from the loaded chunks only (the multiplayer path).
  * <p>
  * -PdevScene=meadow: a lawn with patches of tall grass and flowers, shots every 60 degrees in the morning, at noon and in
  * the afternoon ("shaderscompanion-meadow-&lt;-PdevTag&gt;-t&lt;time&gt;-y&lt;yaw&gt;.png"); -PdevReloads=N reloads the shader pack N
@@ -631,6 +643,7 @@ public final class DevRun {
         boolean match = SCENE.equals("match");
         boolean materials = SCENE.equals("materials");
         boolean rainCover = SCENE.equals("raincover");
+        boolean clouds = SCENE.equals("clouds");
         boolean far = FAR;
         boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
@@ -682,7 +695,20 @@ public final class DevRun {
         } else if (phase == 0 && mc.player != null && ready) {
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
-            if (pool) {
+            if (clouds) {
+                // The views are set up as the scene goes (cloudsScene)
+                mc.options.hideGui = true;
+                for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000),
+                        Boolean.getBoolean("shaderscompanion.devRain") ? "weather rain" : "weather clear", "gamerule doDaylightCycle false",
+                        "gamerule doWeatherCycle false", "gamerule doMobSpawning false"}) {
+                    mc.player.connection.sendCommand(command);
+                }
+                if (Boolean.getBoolean("shaderscompanion.devCloudsLoadedChunks")) {
+                    // -PdevCloudsLoadedChunks: the climate map's biomes from the loaded chunks only, as in multiplayer
+                    Clouds.loadedChunksOnlyForChecks(true);
+                }
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the clouds scene");
+            } else if (pool) {
                 mc.options.hideGui = true;
                 for (String command : new String[]{
                         "time set noon", "weather clear", "gamerule doDaylightCycle false",
@@ -1821,6 +1847,8 @@ public final class DevRun {
             farFill(mc, false);
         } else if (phase == 8) {
             farFill(mc, true);
+        } else if (phase == 1 && clouds) {
+            cloudsScene(mc);
         } else if (phase == 1 && corner && ticks - phaseTick < WAIT_TICKS) {
             // Turn from 60 to 30 degrees right of +Z across the glass block's front edge (at 45 degrees) and back
             float progress = 2.0F * (ticks - phaseTick) / WAIT_TICKS;
@@ -2330,6 +2358,163 @@ public final class DevRun {
             Config.ENABLED.set(true);
             finish(mc);
         }
+    }
+
+    // The clouds scene (-PdevScene=clouds)
+
+    private static final String[] CLOUD_VIEWS = {"below", "above", "inside", "wake"};
+    /** Ticks a view waits before its shot (and the fly-through before it starts): chunks, the pack's reload and its TAA settle. */
+    private static final int CLOUD_SETTLE_TICKS = 100;
+    /** The fly-through: 4 seconds at 25 blocks a second. */
+    private static final int CLOUD_FLY_TICKS = 80;
+    private static final double CLOUD_FLY_SPEED = 1.25;
+    private static int cloudsView;
+    private static int cloudsRound;
+    private static int cloudsTick;
+    private static net.minecraft.world.phys.Vec3 cloudsOrigin;
+    private static net.minecraft.world.phys.Vec3 cloudsFlyStart;
+    private static boolean cloudsDumped;
+    /** The barrier the "below" view stands on (removed at the end). */
+    private static BlockPos cloudsBarrier;
+
+    /** Rounds per view: one, or the -PdevToggle option off and on (each value of an option with more). */
+    private static int cloudRounds() {
+        return TOGGLE.isEmpty() ? 1 : TOGGLE_VALUES != null && TOGGLE_VALUES.length > 2 ? TOGGLE_VALUES.length : 2;
+    }
+
+    /** Each tick of the clouds scene's phase 1: the views in turn, each in its rounds, then the end of the run. */
+    private static void cloudsScene(Minecraft mc) {
+        if (mc.player == null) {
+            return;
+        }
+        if (cloudsOrigin == null) {
+            cloudsOrigin = mc.player.position();
+        }
+        float[] layer = Clouds.layerForChecks("minecraft:overworld");
+        if (layer == null) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion dev run: no overworld profile in the clouds config; using a layer from 200 to 520");
+            layer = new float[]{200.0F, 520.0F};
+        }
+        float base = layer[0];
+        float top = layer[1];
+        double x = Math.floor(cloudsOrigin.x) + 0.5;
+        double z = Math.floor(cloudsOrigin.z) + 0.5;
+        float yaw = Integer.getInteger("shaderscompanion.devYaw", 0);
+        String view = CLOUD_VIEWS[cloudsView];
+        boolean wake = view.equals("wake");
+        float pitch = view.equals("below") ? -25.0F : view.equals("above") ? 30.0F : 0.0F;
+        double y = view.equals("below") ? Math.floor(base) - 40.0 : view.equals("above") ? Math.ceil(top) + 60.0 : Math.floor(base + (top - base) * 0.25F);
+        int t = cloudsTick++;
+        if (t == 0) {
+            // A round starts: the option for the round, the camera to its place
+            if (!TOGGLE.isEmpty()) {
+                setPackRound(cloudsRound);
+            }
+            boolean standing = view.equals("below");
+            mc.player.getAbilities().flying = !standing;
+            mc.player.onUpdateAbilities();
+            if (standing) {
+                MinecraftServer server = mc.getSingleplayerServer();
+                BlockPos barrier = BlockPos.containing(x, y - 1.0, z);
+                cloudsBarrier = barrier;
+                server.execute(() -> server.overworld().setBlock(barrier, Blocks.BARRIER.defaultBlockState(), 3));
+            }
+            mc.player.connection.sendCommand(String.format(java.util.Locale.ROOT, "tp @s %.2f %.2f %.2f %.1f %.1f", x, y, z, yaw, pitch));
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds: view {} round {} at {}, {}, {} (layer {} to {})", view, cloudsRound, x, y, z, base, top);
+            return;
+        }
+        float heading = yaw;
+        if (wake) {
+            int flyEnd = CLOUD_SETTLE_TICKS + CLOUD_FLY_TICKS;
+            double dx = -Math.sin(Math.toRadians(yaw));
+            double dz = Math.cos(Math.toRadians(yaw));
+            if (t == CLOUD_SETTLE_TICKS) {
+                cloudsFlyStart = mc.player.position();
+            }
+            if (t >= CLOUD_SETTLE_TICKS && t < flyEnd) {
+                // Set at the end of a tick, moved by the next one: 1.25 blocks a tick
+                mc.player.setDeltaMovement(dx * CLOUD_FLY_SPEED, 0.0, dz * CLOUD_FLY_SPEED);
+                if ((t - CLOUD_SETTLE_TICKS) % 20 == 0) {
+                    ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds flying at {}: {}", mc.player.position(), Clouds.checksLine());
+                }
+            } else {
+                mc.player.setDeltaMovement(0.0, 0.0, 0.0);
+            }
+            if (t >= flyEnd) {
+                heading = yaw + 180.0F;
+            }
+            if (t == flyEnd) {
+                // The turn at once: the last tick's yaw too, so no frame turns between ticks
+                mc.player.setYRot(heading);
+                mc.player.yRotO = heading;
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds: stopped after {} blocks in {} ticks, turned to yaw {}",
+                        String.format(java.util.Locale.ROOT, "%.1f", mc.player.position().distanceTo(cloudsFlyStart)), CLOUD_FLY_TICKS, heading);
+            }
+            String name = t == flyEnd + 2 ? "wake-0s" : t == flyEnd + 200 ? "wake-10s" : t == flyEnd + 600 ? "wake-30s" : null;
+            holdCloudsView(mc, heading, pitch, t > flyEnd || t < CLOUD_SETTLE_TICKS);
+            if (name != null) {
+                cloudsShot(mc, name);
+                if (t == flyEnd + 2 && cloudsRound == cloudRounds() - 1 && !cloudsDumped) {
+                    cloudsDumped = true;
+                    try {
+                        ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds dumped as {}", Clouds.dump());
+                    } catch (java.io.IOException e) {
+                        ShadersCompanion.LOGGER.error("Shaders Companion dev run: the clouds dump failed", e);
+                    }
+                }
+                if (t == flyEnd + 600) {
+                    nextCloudsRound(mc);
+                }
+            }
+            return;
+        }
+        holdCloudsView(mc, heading, pitch, true);
+        if (t == CLOUD_SETTLE_TICKS) {
+            cloudsShot(mc, view);
+            nextCloudsRound(mc);
+        }
+    }
+
+    /** Holds the camera's view (the window takes mouse input while it has the focus), still when asked. */
+    private static void holdCloudsView(Minecraft mc, float yaw, float pitch, boolean still) {
+        mc.player.setYRot(yaw);
+        mc.player.yRotO = yaw;
+        mc.player.setXRot(pitch);
+        mc.player.xRotO = pitch;
+        if (still && mc.player.getAbilities().flying) {
+            mc.player.setDeltaMovement(0.0, 0.0, 0.0);
+        }
+    }
+
+    private static void cloudsShot(Minecraft mc, String name) {
+        String label = TOGGLE.isEmpty() ? "" : "-" + roundLabel(cloudsRound);
+        String file = "shaderscompanion-clouds-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + name + label + ".png";
+        Screenshot.grab(mc.gameDirectory, file, mc.getMainRenderTarget(), message -> { });
+        ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds {}{} at {}: {} | info {} | timing {} | {}", name, label, mc.player.position(), Clouds.checksLine(),
+                Clouds.infoForChecks(), frameTiming(), Clouds.status);
+    }
+
+    /** The next round of this view, or the next view, or the end. */
+    private static void nextCloudsRound(Minecraft mc) {
+        cloudsTick = 0;
+        if (++cloudsRound < cloudRounds()) {
+            return;
+        }
+        cloudsRound = 0;
+        if (++cloudsView < CLOUD_VIEWS.length) {
+            return;
+        }
+        BlockPos barrier = cloudsBarrier;
+        MinecraftServer server = mc.getSingleplayerServer();
+        if (barrier != null && server != null) {
+            server.execute(() -> {
+                if (server.overworld().getBlockState(barrier).is(Blocks.BARRIER)) {
+                    server.overworld().setBlock(barrier, Blocks.AIR.defaultBlockState(), 3);
+                }
+            });
+        }
+        ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds done: {}", String.join(" | ", DebugOverlay.statusLines()));
+        finish(mc);
     }
 
     // The far scene (-PdevScene=far)
