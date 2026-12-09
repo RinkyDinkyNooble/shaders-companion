@@ -114,7 +114,8 @@ import org.lwjgl.opengl.GL33C;
  * looking down 30 degrees), "inside" (a quarter of the way up the layer, level), and the fly-through: from the same
  * spot, 4 seconds at 25 blocks a second along -PdevYaw, a stop and a turn of 180 degrees, shots "wake-0s", "wake-10s"
  * and "wake-30s" (the wake healing). Each shot logs the clouds' info texels, the map's fill and the wakes' counts; the
- * run dumps the clouds' textures after the turn, and ends by reading the config again (the map's refill logged).
+ * run dumps the clouds' textures after the turn, and ends by reading the config again (the map's refill logged) and a
+ * trip to the Nether (no profile: enabled 0) and back.
  * -PdevToggle=COMPANION_CLOUDS (or any option) takes every view in rounds with the option off and on (shots "-off" and
  * "-on"), the fly-through again in each; -PdevTime sets the time of day; -PdevCloudsLoadedChunks takes the climate
  * map's biomes from the loaded chunks only (the multiplayer path).
@@ -2405,6 +2406,14 @@ public final class DevRun {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds reload: {}", Clouds.reload());
             } else if (r == 100) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds 5 s after the reload: {} | {}", Clouds.checksLine(), String.join(" | ", Clouds.statusLines()));
+                // Then the Nether (no profile: enabled 0) and back (the map filled again)
+                mc.player.connection.sendCommand("execute in minecraft:the_nether run tp @s 0.5 100 0.5");
+            } else if (r == 300) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds in the Nether: {} | info {}", Clouds.status, Clouds.infoForChecks());
+                mc.player.connection.sendCommand(String.format(java.util.Locale.ROOT, "execute in minecraft:overworld run tp @s %.2f %.2f %.2f",
+                        cloudsOrigin.x, Math.floor(base + (top - base) * 0.25F), cloudsOrigin.z));
+            } else if (r == 500) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, clouds back in the overworld: {} | info {}", Clouds.checksLine(), Clouds.infoForChecks());
                 finishClouds(mc);
             }
             return;

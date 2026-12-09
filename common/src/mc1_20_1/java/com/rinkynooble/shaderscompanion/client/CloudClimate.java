@@ -176,11 +176,26 @@ final class CloudClimate {
                 profile.dimension, server != null ? "the integrated server's biome source" : "the loaded chunks", cell, sampleY, profile.blend, kernel);
     }
 
-    /** Stops the fill (no profile, or the clouds unlinked): jobs still queued are skipped. */
+    /**
+     * Stops the fill (no profile, the clouds unlinked, the world unloading): jobs still queued are skipped, and the
+     * worker lets go of the sampled cells and the setup (which holds the integrated server's level).
+     */
     static void stop() {
         if (setup != null) {
             setup = null;
             currentGeneration++;
+            Clouds.WORKER.execute(CloudClimate::releaseRing);
+        }
+    }
+
+    /** On the worker: the ring and the climate table go unless a newer fill already uses them. */
+    private static void releaseRing() {
+        if (ringSetup != null && ringSetup.generation != currentGeneration) {
+            ringSetup = null;
+            ringKey = null;
+            ringClimate = null;
+            climates.clear();
+            biomeIndex.clear();
         }
     }
 
