@@ -231,7 +231,7 @@ final class FogConfig {
         JsonArray help = new JsonArray();
         for (String line : new String[]{
                 "World-space fog per dimension, for a shader pack that reads it (ABZA Shader's World-Space Fog Engine). /shaderscompanion fog reload reads this file again (it is also read again when it changes). Dimensions not listed keep the pack's own fog.",
-                "density: multiplies how thick the fog is. height: how high it reaches above the ground it lies on (2 is twice as high). Valleys, lakes and rivers collect fog, ridges stand out of it, dry biomes have none; rooms and deep caves stay clear.",
+                "density: multiplies how thick the fog is (0: none from the mod; the pack's own planet fog still takes its light from where it lies). height: how high it reaches above the ground it lies on (2 is twice as high). Valleys, lakes and rivers collect fog, ridges stand out of it, dry biomes have none; rooms and deep caves stay clear.",
                 "times: how much of its fog a place has at dawn, noon, dusk and night, 0 to 1, with smooth changes in between. rain, afterRain: the least while it rains, and just after it stopped (thinning out over a few minutes).",
                 "wind: heading in degrees the fog drifts toward (0 north, 90 east, 180 south, 270 west) and speed in blocks a second; clocked by the world's time, so every player sees the same fog.",
                 "color: the fog's tint. lampGlow: how strongly lamps light the fog around them.",
@@ -249,6 +249,12 @@ final class FogConfig {
         eden.night = 0.8F;
         eden.moisture = 0.8F;
         dimensions.add("abza:eden", defaults(eden, 200.0F));
+        // Planets with a fog of their own in the pack: none from the mod, but the light their caves are fogged by
+        for (String planet : new String[]{"abza:interloper", "abza:cinder", "abza:umbra"}) {
+            Profile own = new Profile();
+            own.density = 0.0F;
+            dimensions.add(planet, defaults(own, 60.0F));
+        }
         root.add("dimensions", dimensions);
         Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
         return gson.toJson(root) + "\n";

@@ -1,4 +1,4 @@
-# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1)
+# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 1)
 
 Shaders Companion draws two views for the active shader pack and hands them over as textures:
 
@@ -370,6 +370,39 @@ The world's own time in seconds, for motion every player should see alike, such 
 - The game time / 20 (which the server counts and sends to everyone; the server doesn't need the mod), not the time of day: it doesn't stop or jump when someone sleeps or sets the time. Modulo 65536 seconds, so it starts over every 18 hours or so of world time, at the same moment for everyone.
 - Smooth from frame to frame: it runs on real time and works off its difference from the game time by running up to twice as fast or standing still, so a slow server doesn't make things twitch. A difference of more than 5 seconds is taken over at once. It stands still while the game is paused.
 
+## Fog (experimental; 1.20.1, fog protocol 1)
+
+```properties
+customTexture.scFogInfo = shaderscompanion:fog_info
+customTexture.scFogMap = shaderscompanion:fog_map
+customTexture.scFogNear = shaderscompanion:fog_near
+```
+```glsl
+uniform sampler2D scFogInfo;
+uniform sampler2D scFogMap;
+uniform sampler3D scFogNear;
+```
+
+World-space fog: the mod says where fog is in the world, the pack shapes, lights and draws it. Nothing in these textures depends on where the camera stands or looks (only on what is loaded around it), so fog read from them is the same seen from inside a cave and from in front of it. Written only while the pack binds any of them; `fog_near` also keeps the lattice. Without the mod Oculus binds Minecraft's 16 x 16 missing texture: check the size and the magic.
+
+**`fog_info`** (`RGBA32F`, 8 x 1, `texelFetch` row 0), every frame:
+
+| Texel | Values |
+|---|---|
+| 0 | `(4246 magic, protocol 1, enabled, near width)`: the magic is 0 while the fog isn't kept and for the first moment in a world; enabled is 0 in a dimension without a profile (the texels below are 0 then: draw your own fog); near width is `fog_near`'s width in blocks, 0 while there is none. |
+| 1 | `(wind offset x, wind offset z, clock, ground wetness)`: blocks the fog has drifted, wrapped at 65536; the world clock modulo 4096 seconds; 0 to 1, up within a minute of rain, down over some minutes after it. |
+| 2 | `(amount, density, lamp glow, 16)`: how much of its fog a place has now (the hour and the weather, 0 to 1), the profile's density and lamp glow, the map's blocks per texel. |
+| 3 | `(tint r, g, b, 0)`, linear. |
+| 4 | `(map centre x, map centre z, 0, 0)`, world blocks. |
+
+**`fog_map`** (`RGBA16F`, 512 x 512, linear, repeat): a texel per chunk over 8 km, `texture(scFogMap, world.xz / 8192.0)`. R the fog's top (world Y, at amount 1), G the ground (world Y, trees looked through), B how much fog the place collects (0 to 1: hollows, lakes and rivers much, flat land a little, ridges and dry biomes none), A its moisture. From the loaded chunks and, past them, the far store. Read it within about 3.6 km of its centre.
+
+**`fog_near`** (`RGBA8` 3D, near width x 128 x near width, linear, repeat): a texel per block, at the block's position modulo the size; it reaches at least 48 blocks from the camera every way (with the lattice at 128). R sky light, G lamp light (the light engine's, over 15), B outside air, A 1 for a block with air in it and 0 for a solid one, whose other channels are 0. Sample it filtered and divide by A: solid blocks then don't count, and since the filter reaches one block, nothing comes through a wall. Outside air is 1 under the open sky (through leaves too) and drops by 1/16 a block along the shortest open way in; walls, glass, panes, closed doors and trapdoors and liquids stop it. After a change it settles over 24 frames at most per section.
+
+The profiles: `config/shaderscompanion-fog.json`, per dimension (density, height, the share at dawn, noon, dusk and night, rain, wind, tint, lamp glow, moisture per biome), read again by `/shaderscompanion fog reload` and when the file changes.
+
+**Costs.** Video memory 10 MB (near field 8 MB, map 2 MB) and 2 MB for the lattice's air flags. The near field's passes took 0.12 ms of GPU time for 48 sections, the most a frame does, only while something changed or the camera crossed into new sections (RTX 5050, measured outside the game).
+
 ## Clouds (experimental; 1.20.1, clouds protocol 1)
 
 ```properties
@@ -434,6 +467,7 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read
 
 The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
 
+- Fog protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog").
 - Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").
 
 - 4.0.0 (Minecraft 1.20.1): the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant, so packs that name it still compile, and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0; such a value now decodes as an entity). `farTerrain = auto` stands back only for a Voxy mod. Memory the pack can't be reading is given back: the mirror view's textures go back to 1 x 1 while the mirror view is off or not bound (the behind textures while they aren't bound), the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, and the lattice's textures when the lattice is unlinked (magic 0, as before).

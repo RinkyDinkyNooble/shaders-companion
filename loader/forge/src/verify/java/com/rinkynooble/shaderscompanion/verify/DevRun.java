@@ -498,7 +498,7 @@ public final class DevRun {
         return sorted[n / 2];
     }
 
-    private static String frameTiming() {
+    static String frameTiming() {
         PassProfiler.log(TOGGLE.isEmpty() ? SCENE : TOGGLE + " round " + timingRound);
         return String.format("frame %.2f ms, GPU %.2f ms, the mod's GPU %.2f ms, entities' CPU %.3f ms (medians of the last %d frames)", median(frameMillis),
                 median(gpuMillis), median(modGpuMillis), median(entityMillis), Math.min(framesTimed, TIMED_FRAMES));
@@ -646,6 +646,7 @@ public final class DevRun {
         boolean materials = SCENE.equals("materials");
         boolean rainCover = SCENE.equals("raincover");
         boolean clouds = SCENE.equals("clouds");
+        boolean fog = SCENE.equals("fog");
         boolean far = FAR;
         boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
@@ -697,7 +698,9 @@ public final class DevRun {
         } else if (phase == 0 && mc.player != null && ready) {
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
-            if (clouds) {
+            if (fog) {
+                FogScene.start(mc);
+            } else if (clouds) {
                 // The views are set up as the scene goes (cloudsScene)
                 mc.options.hideGui = true;
                 for (String command : new String[]{"time set " + Integer.getInteger("shaderscompanion.devTime", 6000),
@@ -1849,6 +1852,10 @@ public final class DevRun {
             farFill(mc, false);
         } else if (phase == 8) {
             farFill(mc, true);
+        } else if (phase == 1 && fog) {
+            if (FogScene.tick(mc, cloudRounds())) {
+                finish(mc);
+            }
         } else if (phase == 1 && clouds) {
             cloudsScene(mc);
         } else if (phase == 1 && corner && ticks - phaseTick < WAIT_TICKS) {
@@ -3049,7 +3056,7 @@ public final class DevRun {
     }
 
     /** A toggle round's name in shots and the log: "off" and "on", or "v<value>" for an option with more than two values. */
-    private static String roundLabel(int round) {
+    static String roundLabel(int round) {
         if (TOGGLE_VALUES != null && TOGGLE_VALUES.length > 2) {
             return "v" + TOGGLE_VALUES[round % TOGGLE_VALUES.length];
         }
@@ -3060,7 +3067,7 @@ public final class DevRun {
      * Sets the shader pack's option named by -PdevToggle for a toggle round and reloads the pack; "config.<name>" sets the
      * mod's own setting of that name instead.
      */
-    private static void setPackRound(int round) {
+    static void setPackRound(int round) {
         boolean on = round % 2 == 1;
         String text = TOGGLE_VALUES == null ? Boolean.toString(on)
                 : TOGGLE_VALUES.length > 2 ? TOGGLE_VALUES[round % TOGGLE_VALUES.length] : TOGGLE_VALUES[on ? 1 : 0];
