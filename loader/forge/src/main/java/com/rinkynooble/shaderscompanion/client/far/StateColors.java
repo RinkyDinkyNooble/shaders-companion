@@ -57,6 +57,9 @@ import net.minecraftforge.client.model.data.ModelData;
  * Per biome id in {@link #biomeColours()} at {@code id * 4}: the grass colour ({@code Biome.getGrassColor} at 0, 0),
  * the foliage colour and the water colour, RGBA8, and 1 at {@code id * 4 + 3} once worked out.
  * <p>
+ * The lattice takes its blocks' colours from here too ({@link #faces}, {@link #blockColour}; Lattice keeps them by the
+ * game's own state ids, with or without a far store).
+ * <p>
  * The arrays are replaced when they grow and written in place otherwise; any thread may read them, an entry being
  * final once {@link #resolvedStates()} (or the biome count) has passed it. {@link #version()} grows with every change,
  * for M2b's uploads.
@@ -83,6 +86,8 @@ public final class StateColors {
     private static volatile int resolvedBiomes;
     private static volatile long version;
     private static volatile boolean modelsChanged;
+    /** {@link #regions} holds another resource load's sprites. */
+    private static volatile boolean regionsStale;
 
     // Render thread
     /** The id of still water (the far mesher's state for every water voxel), -1 until its colour is worked out. */
@@ -143,6 +148,7 @@ public final class StateColors {
     /** Models were baked again (a resource reload): every colour is worked out again, and the far store's mesh classes. */
     public static void modelsChanged() {
         modelsChanged = true;
+        regionsStale = true;
         FarStore.modelsChanged();
     }
 
@@ -304,6 +310,19 @@ public final class StateColors {
             info[id] = 0;
             return;
         }
+        int kinds = faces(mc, state, colours, base);
+        info[id] = kinds | emission(state) << EMISSION_SHIFT | propertyId(state) << 16;
+    }
+
+    /**
+     * The six faces' colours of a state (Direction ordinal) into {@code colours} from {@code base}, as {@link #colours()}
+     * holds them; returns their tint kinds, 2 bits a face. Render thread; throws what a model or a tint provider throws.
+     */
+    public static int faces(Minecraft mc, BlockState state, int[] colours, int base) {
+        if (regionsStale) {
+            regionsStale = false;
+            regions.clear();
+        }
         BakedModel model = mc.getBlockRenderer().getBlockModel(state);
         @SuppressWarnings("unchecked")
         List<BakedQuad>[] byFace = new List[6];
@@ -379,7 +398,46 @@ public final class StateColors {
                 kinds |= kind << (2 * f);
             }
         }
-        info[id] = kinds | emission(state) << EMISSION_SHIFT | propertyId(state) << 16;
+        return kinds;
+    }
+
+    /**
+     * A block's colour for the lattice (API.md, "Lattice", "Block colours") from its faces ({@link #faces}) and the place's
+     * grass, foliage and water colours (0xRRGGBB): the top face's in bits 0 to 14, the other faces' average, by how much
+     * each covers and in linear light, in bits 15 to 29 (RGB555, red lowest, encoded as the textures are), how much of a
+     * face it covers in thirds in bits 30 and 31.
+     */
+    public static int blockColour(int[] faces, int kinds, int[] tints) {
+        int top = 0;
+        double r = 0;
+        double g = 0;
+        double b = 0;
+        double weight = 0;
+        double covered = 0;
+        for (int f = 0; f < 6; f++) {
+            int rgba = faces[f];
+            int kind = kinds >> (2 * f) & 3;
+            if (kind != TINT_NONE) {
+                rgba = multiply(rgba, tints[kind - 1]);
+            }
+            double alpha = (rgba >>> 24) / 255.0;
+            covered += alpha / 6.0;
+            if (f == Direction.UP.ordinal()) {
+                top = rgba;
+            } else {
+                r += linear(rgba & 0xFF) * alpha;
+                g += linear(rgba >> 8 & 0xFF) * alpha;
+                b += linear(rgba >> 16 & 0xFF) * alpha;
+                weight += alpha;
+            }
+        }
+        int others = weight > 0 ? rgba(r / weight, g / weight, b / weight, 1.0, 1.0) : top;
+        return packed(top >>> 24 == 0 ? others : top) | packed(others) << 15 | (int) Math.round(3.0 * Math.min(1.0, covered)) << 30;
+    }
+
+    /** RGBA8 (red in the low byte) as RGB555, red lowest. */
+    private static int packed(int rgba) {
+        return ((rgba & 0xFF) * 31 + 127) / 255 | ((rgba >> 8 & 0xFF) * 31 + 127) / 255 << 5 | ((rgba >> 16 & 0xFF) * 31 + 127) / 255 << 10;
     }
 
     /** A state's own light emission, 0 to 15 (Forge's, which modded blocks may override; 0 if it needs more than is at hand). */

@@ -179,9 +179,9 @@ A copy of the blocks around the camera, built from the client's world rather tha
 
 **Window.** `W x 128 x W` blocks, `W` the `latticeSize` config (64, 128 by default, or 256), centred on the camera's 16-block section. The block at `(x, y, z)` is at texel `(x & (W - 1), y & 127, z & (W - 1))` (`texelFetch`; two's complement makes this right for negative coordinates).
 
-**`lattice_info`** (`RGBA32I`, 8 x 1): texel 0 is `(4242, protocol 1, W, 128)` (magic 0 while the mod isn't keeping the lattice; without the mod, Oculus binds Minecraft's missing texture, which is no integer texture: check the magic), texel 1 `xyz` the window's lowest block. Blocks outside `[min, min + (W, 128, W))` are unknown. Texels 2 and 3 describe the openness field, texel 4 the detail (below).
+**`lattice_info`** (`RGBA32I`, 8 x 1): texel 0 is `(4242, protocol 1, W, 128)` (magic 0 while the mod isn't keeping the lattice; without the mod, Oculus binds Minecraft's missing texture, which is no integer texture: check the magic), texel 1 `xyz` the window's lowest block. Blocks outside `[min, min + (W, 128, W))` are unknown. Texels 2 and 3 describe the openness field, texel 4 the detail, texel 5 the block colours (below).
 
-**`lattice_cells`** (`R32UI`), per block:
+**`lattice_cells`** (`RG32UI`, until 4.1.0 `R32UI`), per block, in `r` (`g` holds its colour, "Block colours" below):
 
 - bits 0-3: block light, 4-7: sky light (the light engine's, 0 to 15; solid blocks hold 0, so light a face by the block in front of it; with the light leak fix on, the light near closed doors is the corrected light chunk meshes take)
 - bits 8-11: the block's own light emission
@@ -229,7 +229,16 @@ Each block's shape as it is drawn, at full resolution, for contact shading finer
 - `lattice_detail_distance` (`R8`, linear filtering, 256 x 256 x 16 per layer of 256 slots; it grows by layers): slot `s` (from 2) at texel `((s - 2) & 15, (s - 2) >> 4 & 15, (s - 2) >> 8) * 16`, 16 x 16 x 16 texels, texel `(x, y, z)` the distance in half blocks (1 = half a block or more) from the point `((x, y, z) + 0.5) / 16` of the block to its drawn surfaces. Sample with `clamp(p * 16, 0.5, 15.5)` inside the slot so the filter stays in it. Outside the block, `sqrt(|p - q|^2 + d(q)^2)` with `q` the nearest point of the block is a lower bound. A slot reads as 1 everywhere until it is baked (about 0.3 ms of processor time a frame while shapes wait; 1264 shapes of Modern Furniture Forked took about 20 seconds).
 - Block models baked again (a resource reload) work every state out again.
 
-**Updates.** Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures. Video memory: 32 MB at 128, 128 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
+**Block colours (4.1.0; Minecraft 1.20.1 only for now).** `lattice_cells`' `g` holds how a block looks from afar, for a ray that hits a block no view shows:
+
+- bits 0-14 the average colour of its top face, bits 15-29 that of its other faces: red, green and blue, 5 bits each, red lowest, encoded as the textures are (power 2.2)
+- bits 30-31 how much of a face it covers, in thirds (full blocks 3, leaves 2, clear glass 0 or 1)
+
+The averages are the far terrain's: the textures' pixels of the block's model weighted by alpha and area in linear light, the particle texture for blocks without a model (chests, liquids). Grass, leaves and water carry the biome's colour at the middle of their 16-block section. `g` is 0 for air and for a block whose colour isn't worked out yet (the section is uploaded again once it is), so fall back to a colour of your own there.
+
+`lattice_info` texel 5: `(4245, protocol 1, 0, 0)`; magic 0 while the lattice isn't kept, and from versions before 4.1.0.
+
+**Updates.** Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures. Video memory: 40 MB at 128, 160 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
 
 ## Material classes (2.0.0)
 
@@ -486,6 +495,7 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read
 
 The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
 
+- Lattice block colours (in development after 4.0.0, Minecraft 1.20.1): `lattice_cells` has a second channel, `lattice_info` texel 5 names it; the first channel and the lattice's protocol are as before.
 - Fog protocol 3 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog"): styles of layers, weights per biome, the flow, closed vehicles, where it rains. Protocols 1 and 2 were in test builds only.
 - Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").
 

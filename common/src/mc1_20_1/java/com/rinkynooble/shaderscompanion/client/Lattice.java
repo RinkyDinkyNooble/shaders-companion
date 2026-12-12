@@ -1,6 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.far.StateColors;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -11,6 +14,7 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.tags.BlockTags;
@@ -18,6 +22,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -65,6 +70,9 @@ public final class Lattice {
     private static final int VALID = 1 << 31;
     /** Smallest overlap of a shape box with a cell, per axis, that fills the cell (so panes and carpets keep a cell). */
     private static final double CELL_OVERLAP = 1.0 / 64.0;
+    /** The blocks' colours, the cells' second channel (the info's texel 5). */
+    private static final int COLOUR_MAGIC = 4245;
+    private static final int COLOUR_PROTOCOL = 1;
     private static final long NONE = Long.MIN_VALUE;
 
     // Air flags ({@link #airTexture}, for the fog's near field, FogNear): whether a block stops air along an axis (its shape
@@ -97,6 +105,9 @@ public final class Lattice {
     private static long[] slotHash;
     /** Per slot: a hash of the shapes and the flags that matter to the openness field. */
     private static long[] slotShapeHash;
+    private static long[] slotColourHash;
+    /** Per slot: a block's colour was missing when the section was read. */
+    private static boolean[] slotColourless;
     /** Per slot: whether the section has a block with a fine detail (LatticeDetail.fine). */
     private static boolean[] slotFine;
     /** Section offsets from the camera's section covering the window, nearest first (x, y, z per entry). */
@@ -126,6 +137,28 @@ public final class Lattice {
     private static int[] stateDetail = new int[0];
     private static byte[] stateAir = new byte[0];
     private static boolean[] stateKnown = new boolean[0];
+    // Per block state: its colour (StateColors.blockColour), and whether that is worked out, for good or for a section's tints
+    private static final byte COLOUR_UNKNOWN = 0;
+    private static final byte COLOUR_KNOWN = 1;
+    private static final byte COLOUR_TINTED = 2;
+    private static int[] stateColour = new int[0];
+    private static byte[] stateColourKind = new byte[0];
+    private static int[] stateColourStamp = new int[0];
+    /** The faces (StateColors.faces) and their tint kinds, seventh, of the states whose colour is the biome's. */
+    private static final Int2ObjectOpenHashMap<int[]> tintedFaces = new Int2ObjectOpenHashMap<>();
+    /** States seen when the frame had no time left for their colour. */
+    private static final IntArrayList coloursWaiting = new IntArrayList();
+    private static final int[] faces = new int[6];
+    /** The section being read: its number, its biome's grass, foliage and water colours (once asked for), whether a block's colour is still missing. */
+    private static int sectionStamp;
+    private static int tintsStamp;
+    private static final int[] tints = new int[3];
+    private static final BlockPos.MutableBlockPos sectionMiddle = new BlockPos.MutableBlockPos();
+    private static boolean sectionColourless;
+    /** When this frame's time for the lattice is up. */
+    private static long frameEnds;
+    private static long colourNanos;
+    private static long coloursKnown;
 
     private static IntBuffer cellsUpload;
     private static IntBuffer shapeUpload;
@@ -380,6 +413,10 @@ public final class Lattice {
                 modelsChanged = false;
                 Arrays.fill(stateKnown, false);
                 statesKnown = 0;
+                Arrays.fill(stateColourKind, COLOUR_UNKNOWN);
+                tintedFaces.clear();
+                coloursWaiting.clear();
+                coloursKnown = 0;
                 LatticeDetail.reset();
                 Arrays.fill(slotDirty, true);
             }
@@ -390,6 +427,8 @@ public final class Lattice {
             }
 
             long budget = Config.LATTICE_BUDGET.get() * 1000L;
+            frameEnds = start + budget;
+            catchUpColours(start + budget / 2);
             waiting = 0;
             filled = 0;
             for (int i = 0; i < offsets.length; i += 3) {
@@ -442,14 +481,15 @@ public final class Lattice {
             fillFrames++;
             fillNanos += nanosLastFrame;
             if (filled == sections) {
-                ShadersCompanion.LOGGER.info("Shaders Companion: the lattice read its {} sections in {} ms over {} frames ({} ms of processor time, {} block states)",
-                        sections, (System.nanoTime() - fillStart) / 1000000, fillFrames, String.format("%.1f", fillNanos / 1.0e6), statesKnown);
+                ShadersCompanion.LOGGER.info("Shaders Companion: the lattice read its {} sections in {} ms over {} frames ({} ms of processor time, {} block states, {} ms of it for the colours of {})",
+                        sections, (System.nanoTime() - fillStart) / 1000000, fillFrames, String.format("%.1f", fillNanos / 1.0e6), statesKnown,
+                        String.format("%.1f", colourNanos / 1.0e6), coloursKnown);
                 fillStart = 0;
             }
         }
         status = String.format("%d x %d x %d blocks, %d of %d sections%s; built %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block states; %d MB",
                 size, HEIGHT, size, filled, sections, waiting > 0 ? " (" + waiting + " waiting)" : "", builtLastFrame, nanosLastFrame / 1.0e6,
-                nanosPerSection / 1.0e3, uploadedLastFrame, statesKnown, (long) size * HEIGHT * size * 16 / (1024 * 1024))
+                nanosPerSection / 1.0e3, uploadedLastFrame, statesKnown, (long) size * HEIGHT * size * 20 / (1024 * 1024))
                 + "; " + LatticeDetail.status() + (infoField ? "; " + LatticeField.status() : "");
     }
 
@@ -469,6 +509,8 @@ public final class Lattice {
             slotDirty = new boolean[slots];
             slotHash = new long[slots];
             slotShapeHash = new long[slots];
+            slotColourHash = new long[slots];
+            slotColourless = new boolean[slots];
             slotFine = new boolean[slots];
             offsets = LatticeField.nearestFirst(sectionsXZ / 2, SECTIONS_Y / 2, sectionsXZ / 2);
             refreshCursor = 0;
@@ -478,18 +520,18 @@ public final class Lattice {
                 detailTexture = GL11C.glGenTextures();
                 airTexture = GL11C.glGenTextures();
             }
-            allocate(cellsTexture, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER);
+            allocate(cellsTexture, GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER);
             allocate(shapeTexture, GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER);
             allocate(detailTexture, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER);
             allocate(airTexture, GL30C.GL_R8UI, GL30C.GL_RED_INTEGER);
             if (cellsUpload == null) {
-                cellsUpload = MemoryUtil.memAllocInt(4096);
+                cellsUpload = MemoryUtil.memAllocInt(8192);
                 shapeUpload = MemoryUtil.memAllocInt(8192);
                 detailUpload = MemoryUtil.memAllocInt(4096);
                 airUpload = MemoryUtil.memAlloc(4096);
             }
         }
-        clear(cellsTexture, GL30C.GL_RED_INTEGER, 1);
+        clear(cellsTexture, GL30C.GL_RG_INTEGER, 2);
         clear(shapeTexture, GL30C.GL_RG_INTEGER, 2);
         clear(detailTexture, GL30C.GL_RED_INTEGER, 1);
         clear(airTexture, GL30C.GL_RED_INTEGER, 1);
@@ -498,6 +540,8 @@ public final class Lattice {
         Arrays.fill(slotDirty, false);
         Arrays.fill(slotHash, 0L);
         Arrays.fill(slotShapeHash, 0L);
+        Arrays.fill(slotColourHash, 0L);
+        Arrays.fill(slotColourless, false);
         Arrays.fill(slotFine, false);
         infoX = Integer.MIN_VALUE;
         LatticeField.reset();
@@ -506,6 +550,7 @@ public final class Lattice {
         fillStart = System.nanoTime();
         fillFrames = 0;
         fillNanos = 0;
+        colourNanos = 0;
     }
 
     private static void allocate(int texture, int internalFormat, int format) {
@@ -561,20 +606,21 @@ public final class Lattice {
     /**
      * The info texture: magic, protocol and window size, then the window's lowest corner in blocks; then the openness
      * field's magic (0 while it isn't baked), protocol, width and reach in quarter blocks, then its lowest corner; then
-     * the detail's magic, protocol and samples per block.
+     * the detail's magic, protocol and samples per block; then the block colours' magic and protocol.
      */
     private static void writeInfo(int magic, int minX, int minY, int minZ) {
         infoX = minX;
         infoY = minY;
         infoZ = minZ;
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.LATTICE_INFO.glId())) {
-            IntBuffer info = MemoryUtil.memAllocInt(20);
+            IntBuffer info = MemoryUtil.memAllocInt(24);
             try {
                 info.put(magic).put(PROTOCOL).put(size).put(HEIGHT).put(minX).put(minY).put(minZ).put(0)
                         .put(magic != 0 && infoField ? LatticeField.MAGIC : 0).put(LatticeField.PROTOCOL).put(LatticeField.WIDTH).put((int) (LatticeField.REACH * 4))
                         .put(LatticeField.windowMin(fieldCentreX)).put(LatticeField.windowMin(fieldCentreY)).put(LatticeField.windowMin(fieldCentreZ)).put(0)
-                        .put(magic != 0 && LatticeDetail.atlas() != 0 ? LatticeDetail.MAGIC : 0).put(LatticeDetail.PROTOCOL).put(LatticeDetail.RES).put(0).flip();
-                GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 5, 1, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, info);
+                        .put(magic != 0 && LatticeDetail.atlas() != 0 ? LatticeDetail.MAGIC : 0).put(LatticeDetail.PROTOCOL).put(LatticeDetail.RES).put(0)
+                        .put(magic != 0 ? COLOUR_MAGIC : 0).put(COLOUR_PROTOCOL).put(0).put(0).flip();
+                GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 6, 1, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, info);
             } finally {
                 MemoryUtil.memFree(info);
             }
@@ -595,7 +641,11 @@ public final class Lattice {
         int parity = ((sectionX * 16 >> log2Size) & 1) | ((sectionY * 16 >> 7) & 1) << 1 | ((sectionZ * 16 >> log2Size) & 1) << 2;
         int tag = VALID | parity << 28;
         sectionFine = false;
+        sectionColourless = false;
+        sectionStamp++;
+        sectionMiddle.set(sectionX * 16 + 8, sectionY * 16 + 8, sectionZ * 16 + 8);
         fill(sectionX, sectionY, sectionZ, tag);
+        slotColourless[slot] = sectionColourless;
         slotFine[slot] = sectionFine;
         if (sectionFine != wasFine) {
             // The neighbours' blocks next to this section may have a fine detail beside them now, or no longer
@@ -610,21 +660,26 @@ public final class Lattice {
             }
         }
         long hash = hash();
+        long colourHash = colourHash();
         slotShapeHash[slot] = shapeHash();
-        if (!(refresh || sameSection) || hash != slotHash[slot]) {
+        boolean changed = !(refresh || sameSection) || hash != slotHash[slot];
+        if (changed || colourHash != slotColourHash[slot]) {
             slotHash[slot] = hash;
+            slotColourHash[slot] = colourHash;
             int x0 = Math.floorMod(sectionX, sectionsXZ) * 16;
             int y0 = Math.floorMod(sectionY, SECTIONS_Y) * 16;
             int z0 = Math.floorMod(sectionZ, sectionsXZ) * 16;
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, cellsTexture);
-            GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, cellsUpload);
+            GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, cellsUpload);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, shapeTexture);
             GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, shapeUpload);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, detailTexture);
             GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, detailUpload);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, airTexture);
             GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_BYTE, airUpload);
-            FogNear.sectionChanged(sectionX, sectionY, sectionZ);
+            if (changed) {
+                FogNear.sectionChanged(sectionX, sectionY, sectionZ);
+            }
             uploadedLastFrame++;
         }
         builtLastFrame++;
@@ -643,7 +698,8 @@ public final class Lattice {
         if (chunk == null || index < 0) {
             // Not loaded, or below the world: unknown
             for (int i = 0; i < 4096; i++) {
-                cellsUpload.put(i, 0);
+                cellsUpload.put(2 * i, 0);
+                cellsUpload.put(2 * i + 1, 0);
                 shapeUpload.put(2 * i, 0);
                 shapeUpload.put(2 * i + 1, 0);
                 detailUpload.put(i, 0);
@@ -655,7 +711,8 @@ public final class Lattice {
             // Above the world: open air
             int air = tag | (level.dimensionType().hasSkyLight() ? 15 << 4 : 0);
             for (int i = 0; i < 4096; i++) {
-                cellsUpload.put(i, air);
+                cellsUpload.put(2 * i, air);
+                cellsUpload.put(2 * i + 1, 0);
                 shapeUpload.put(2 * i, 0);
                 shapeUpload.put(2 * i + 1, 0);
                 detailUpload.put(i, tag);
@@ -683,6 +740,7 @@ public final class Lattice {
         int[] skyHeights = openSky(chunk, sectionX, sectionZ);
         BlockState lastState = null;
         int lastId = -1;
+        int lastColour = 0;
         int i = 0;
         for (int z = 0; z < 16; z++) {
             for (int y = 0; y < 16; y++) {
@@ -690,16 +748,19 @@ public final class Lattice {
                     long shape = 0;
                     int bits = 0;
                     int detail = LatticeDetail.NONE;
+                    int colour = 0;
                     int air = sectionY * 16 + y >= skyHeights[x + 16 * z] ? AIR_UNDER_SKY : 0;
                     if (!onlyAir) {
                         BlockState state = section.getBlockState(x, y, z);
                         if (state != lastState) {
                             lastState = state;
                             lastId = stateId(state, sectionX * 16 + x, sectionY * 16 + y, sectionZ * 16 + z);
+                            lastColour = state.isAir() ? 0 : colourOf(lastId);
                         }
                         shape = stateShape[lastId];
                         bits = stateBits[lastId];
                         detail = stateDetail[lastId];
+                        colour = lastColour;
                         air |= stateAir[lastId];
                     }
                     int block = blockLight == null ? 0 : blockLight.get(x, y, z);
@@ -710,7 +771,8 @@ public final class Lattice {
                         sky = DoorLight.light(LightLayer.SKY, at, sky);
                     }
                     int light = block | sky << 4;
-                    cellsUpload.put(i, tag | light | bits);
+                    cellsUpload.put(2 * i, tag | light | bits);
+                    cellsUpload.put(2 * i + 1, colour);
                     shapeUpload.put(2 * i, (int) shape);
                     shapeUpload.put(2 * i + 1, (int) (shape >>> 32));
                     detailUpload.put(i, tag | detail);
@@ -868,7 +930,7 @@ public final class Lattice {
     private static long hash() {
         long h = 0x9E3779B97F4A7C15L;
         for (int i = 0; i < 4096; i++) {
-            h = (h ^ cellsUpload.get(i)) * 0x100000001B3L;
+            h = (h ^ cellsUpload.get(2 * i)) * 0x100000001B3L;
         }
         for (int i = 0; i < 8192; i++) {
             h = (h ^ shapeUpload.get(i)) * 0x100000001B3L;
@@ -880,11 +942,20 @@ public final class Lattice {
         return h;
     }
 
+    /** The blocks' colours, apart: they come late and change nothing for the fog's near field. */
+    private static long colourHash() {
+        long h = 0x9E3779B97F4A7C15L;
+        for (int i = 0; i < 4096; i++) {
+            h = (h ^ cellsUpload.get(2 * i + 1)) * 0x100000001B3L;
+        }
+        return h;
+    }
+
     /** Shapes and the plant and see-through flags: what the openness field reads. */
     private static long shapeHash() {
         long h = 0xC2B2AE3D27D4EB4FL;
         for (int i = 0; i < 4096; i++) {
-            h = (h ^ (cellsUpload.get(i) & (SEE_THROUGH | NO_COLLISION))) * 0x100000001B3L;
+            h = (h ^ (cellsUpload.get(2 * i) & (SEE_THROUGH | NO_COLLISION))) * 0x100000001B3L;
             h = (h ^ shapeUpload.get(2 * i)) * 0x100000001B3L;
             h = (h ^ shapeUpload.get(2 * i + 1)) * 0x100000001B3L;
         }
@@ -904,13 +975,86 @@ public final class Lattice {
             stateDetail = Arrays.copyOf(stateDetail, length);
             stateAir = Arrays.copyOf(stateAir, length);
             stateKnown = Arrays.copyOf(stateKnown, length);
+            stateColour = Arrays.copyOf(stateColour, length);
+            stateColourKind = Arrays.copyOf(stateColourKind, length);
+            stateColourStamp = Arrays.copyOf(stateColourStamp, length);
         }
         if (!stateKnown[id]) {
             stateKnown[id] = true;
             statesKnown++;
             describe(id, state, pos.set(x, y, z));
+            if (stateColourKind[id] == COLOUR_UNKNOWN && !state.isAir()) {
+                if (System.nanoTime() < frameEnds) {
+                    workOutColour(id, state);
+                } else {
+                    coloursWaiting.add(id);
+                }
+            }
         }
         return id;
+    }
+
+    /** A known state's colour in the section being read, 0 while it isn't worked out. */
+    private static int colourOf(int id) {
+        byte kind = stateColourKind[id];
+        if (kind == COLOUR_UNKNOWN) {
+            sectionColourless = true;
+            return 0;
+        }
+        if (kind == COLOUR_TINTED && stateColourStamp[id] != sectionStamp) {
+            if (tintsStamp != sectionStamp) {
+                tintsStamp = sectionStamp;
+                tints[0] = level.getBlockTint(sectionMiddle, BiomeColors.GRASS_COLOR_RESOLVER);
+                tints[1] = level.getBlockTint(sectionMiddle, BiomeColors.FOLIAGE_COLOR_RESOLVER);
+                tints[2] = level.getBlockTint(sectionMiddle, BiomeColors.WATER_COLOR_RESOLVER);
+            }
+            int[] known = tintedFaces.get(id);
+            stateColour[id] = StateColors.blockColour(known, known[6], tints);
+            stateColourStamp[id] = sectionStamp;
+        }
+        return stateColour[id];
+    }
+
+    private static void workOutColour(int id, BlockState state) {
+        long start = System.nanoTime();
+        int kinds = 0;
+        try {
+            kinds = StateColors.faces(Minecraft.getInstance(), state, faces, 0);
+        } catch (RuntimeException e) {
+            // A model or tint provider that needs more than is at hand: grey
+            Arrays.fill(faces, state.canOcclude() ? 0xFF808080 : 0x55808080);
+        }
+        if (kinds == 0) {
+            stateColour[id] = StateColors.blockColour(faces, 0, tints);
+            stateColourKind[id] = COLOUR_KNOWN;
+        } else {
+            int[] known = Arrays.copyOf(faces, 7);
+            known[6] = kinds;
+            tintedFaces.put(id, known);
+            stateColourStamp[id] = 0;
+            stateColourKind[id] = COLOUR_TINTED;
+        }
+        coloursKnown++;
+        colourNanos += System.nanoTime() - start;
+    }
+
+    /** The colours an earlier frame had no time for; with the last of them, the sections that miss one are read again. */
+    private static void catchUpColours(long until) {
+        if (coloursWaiting.isEmpty()) {
+            return;
+        }
+        do {
+            int id = coloursWaiting.popInt();
+            BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
+            if (state != null && stateColourKind[id] == COLOUR_UNKNOWN) {
+                workOutColour(id, state);
+            }
+        } while (!coloursWaiting.isEmpty() && System.nanoTime() < until);
+        if (coloursWaiting.isEmpty()) {
+            for (int slot = 0; slot < slotColourless.length; slot++) {
+                slotDirty[slot] |= slotColourless[slot];
+            }
+        }
     }
 
     private static void describe(int id, BlockState state, BlockPos blockPos) {
@@ -965,6 +1109,12 @@ public final class Lattice {
             int bits = (stateBits[id] & ~CLASS_BITS) | (state == null ? 0 : Materials.classOf(classIds, state) << CLASS_SHIFT);
             changed |= bits != stateBits[id];
             stateBits[id] = bits;
+            if (state != null && state.getBlock() instanceof LiquidBlock && stateColourKind[id] != COLOUR_UNKNOWN) {
+                // The fluid table was made again: a modded liquid's colour may differ
+                int before = stateColour[id];
+                workOutColour(id, state);
+                changed |= stateColourKind[id] == COLOUR_KNOWN && stateColour[id] != before;
+            }
         }
         if (changed) {
             Arrays.fill(slotDirty, true);
