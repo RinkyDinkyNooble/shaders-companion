@@ -31,8 +31,9 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The fog's ground map (API.md, "Fog", {@code fog_map}): a texel per chunk over 8 km around the camera, in world space,
  * in {@link #SLICES} slices of one 3D texture: how high fog reaches there, where the ground is and how much fog the place
- * collects; how much of each of the dimension's styles ({@link FogConfig.Style}) its biomes have; their tint. A chunk's
- * texel is its coordinates modulo {@link #SIZE}, so the window follows the camera without moving data.
+ * collects; how much of each of the dimension's styles ({@link FogConfig.Style}) its biomes have; their tint; whether rain
+ * or snow falls there while it rains. A chunk's texel is its coordinates modulo {@link #SIZE}, so the window follows the
+ * camera without moving data.
  * <p>
  * The land: each loaded chunk's ground height (trees looked through; the lower half of 16 columns, so a street counts and
  * the roofs beside it don't), water and biome, read on the main thread within a budget, and past them the far store's
@@ -44,8 +45,8 @@ final class FogGround {
     static final int SIZE = 512;
     /** Blocks per texel: a chunk. */
     static final int TEXEL = 16;
-    /** The land, the weights of styles 0 to 3 and 4 to 7, the biomes' tint: four values a texel each. */
-    static final int SLICES = 4;
+    /** The land, the weights of styles 0 to 3 and 4 to 7, the biomes' tint, what falls from the sky: four values a texel each. */
+    static final int SLICES = 5;
     private static final int VALUES = SLICES * 4;
     private static final int TILE = FarGround.CELLS;
     private static final int TILES = SIZE / TILE;
@@ -56,6 +57,11 @@ final class FogGround {
     private static final long COMPOSE_NANOS = 500_000_000L;
     private static final int ROWS_PER_FRAME = 32;
     private static final long NONE = Long.MIN_VALUE;
+    /** What falls on a cell while it rains: nothing (a desert), rain, snow, or not known (a biome the game doesn't have). */
+    private static final byte FALLS_NOTHING = 0;
+    private static final byte FALLS_RAIN = 1;
+    private static final byte FALLS_SNOW = 2;
+    private static final byte FALLS_UNKNOWN = 3;
 
     /** The land per cell, by chunk coordinates modulo SIZE (guarded by itself: the main thread writes, the worker copies). */
     private static final class Land {
@@ -65,10 +71,11 @@ final class FogGround {
         final float[] water = new float[SIZE * SIZE];
         final float[] moisture = new float[SIZE * SIZE];
         final short[] rule = new short[SIZE * SIZE];
+        final byte[] falls = new byte[SIZE * SIZE];
     }
 
-    /** What a biome is to the fog: its moisture and its rule ({@link FogConfig.Profile#ruleOf}). */
-    private record Climate(float moisture, int rule) {
+    /** What a biome is to the fog: its moisture, its rule ({@link FogConfig.Profile#ruleOf}), itself (null for one the game doesn't have). */
+    private record Climate(float moisture, int rule, Biome biome) {
     }
 
     private static Land land;
@@ -92,6 +99,7 @@ final class FogGround {
     private static int uploadRow;
     private static ShortBuffer upload;
     private static boolean filled;
+    private static final BlockPos.MutableBlockPos fallsAt = new BlockPos.MutableBlockPos();
     // For the status line
     private static int chunksRead;
     private static int tilesRead;
@@ -257,12 +265,24 @@ final class FogGround {
         }
         Holder<Biome> biome = chunk.getNoiseBiome(QuartPos.fromBlock(x * 16 + 8), QuartPos.fromBlock(Math.round(ground) + 1), QuartPos.fromBlock(z * 16 + 8));
         int rule = profile.ruleOf(biome);
-        put(x, z, ground, water / 16.0F, profile.moistureOf(biome, rule), rule, true);
+        put(x, z, ground, water / 16.0F, profile.moistureOf(biome, rule), rule, falls(biome.value(), x, z, ground), true);
         chunksRead++;
         return true;
     }
 
-    private static void put(int x, int z, float ground, float water, float moisture, int rule, boolean exact) {
+    /** What falls on a cell while it rains, by its biome and how high its ground is: cold heights get snow. */
+    private static byte falls(Biome biome, int x, int z, float ground) {
+        if (biome == null) {
+            return FALLS_UNKNOWN;
+        }
+        return switch (biome.getPrecipitationAt(fallsAt.set(x * 16 + 8, Math.round(ground), z * 16 + 8))) {
+            case NONE -> FALLS_NOTHING;
+            case RAIN -> FALLS_RAIN;
+            case SNOW -> FALLS_SNOW;
+        };
+    }
+
+    private static void put(int x, int z, float ground, float water, float moisture, int rule, byte falls, boolean exact) {
         int cell = cell(x, z);
         long key = key(x, z);
         Land l = land;
@@ -271,7 +291,7 @@ final class FogGround {
             return;
         }
         if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.moisture[cell] == moisture
-                && l.rule[cell] == rule) {
+                && l.rule[cell] == rule && l.falls[cell] == falls) {
             l.exact[cell] |= exact;
             return;
         }
@@ -282,6 +302,7 @@ final class FogGround {
             l.water[cell] = water;
             l.moisture[cell] = moisture;
             l.rule[cell] = (short) rule;
+            l.falls[cell] = falls;
         }
         dirty = true;
     }
@@ -330,7 +351,8 @@ final class FogGround {
                     int i = x + TILE * z;
                     if (!Float.isNaN(tile.ground()[i])) {
                         Climate climate = climate(tile.biome()[i]);
-                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], climate.moisture, climate.rule, false);
+                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], climate.moisture, climate.rule,
+                                falls(climate.biome, tx * TILE + x, tz * TILE + z, tile.ground()[i]), false);
                     }
                 }
             }
@@ -341,11 +363,11 @@ final class FogGround {
         return climateByName.computeIfAbsent(name, id -> {
             ResourceLocation location = id.isEmpty() ? null : ResourceLocation.tryParse(id);
             Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
-            return location == null ? new Climate(profile.moisture, 0) : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
+            return location == null ? new Climate(profile.moisture, 0, null) : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
                     .map(holder -> {
                         int rule = profile.ruleOf(holder);
-                        return new Climate(profile.moistureOf(holder, rule), rule);
-                    }).orElse(new Climate(profile.moisture, 0));
+                        return new Climate(profile.moistureOf(holder, rule), rule, holder.value());
+                    }).orElse(new Climate(profile.moisture, 0, null));
         });
     }
 
@@ -376,10 +398,13 @@ final class FogGround {
             int cx = centreX;
             int cz = centreZ;
             boolean ease = filled;
+            // For where no land is known at all: what falls where the camera is
+            BlockPos eye = Minecraft.getInstance().gameRenderer.getMainCamera().getBlockPosition();
+            byte here = falls(level.getBiome(eye).value(), centreX, centreZ, eye.getY());
             Fog.WORKER.execute(() -> {
                 try {
                     long start = System.nanoTime();
-                    result = compose(from, p, g, cx, cz, ease);
+                    result = compose(from, p, g, cx, cz, here, ease);
                     composeMillis = (System.nanoTime() - start) / 1_000_000;
                 } catch (Throwable t) {
                     ShadersCompanion.LOGGER.error("Shaders Companion fog: the ground map failed", t);
@@ -418,9 +443,10 @@ final class FogGround {
 
     /**
      * The map's texels, slice after slice: top of the fog (world Y at full strength), ground (world Y), how much fog the
-     * place collects (0 to 1), moisture; the weights of the styles (a biome's density in its own style's); the tint.
+     * place collects (0 to 1), moisture; the weights of the styles (a biome's density in its own style's); the tint; the
+     * share of what falls (rain or snow), the part of it that is snow, the first over a wider stretch.
      */
-    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, boolean ease) {
+    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, byte atCamera, boolean ease) {
         int n = SIZE * SIZE;
         int minX = cx - SIZE / 2;
         int minZ = cz - SIZE / 2;
@@ -431,6 +457,8 @@ final class FogGround {
         int styles = p.styles.size();
         float[][] weight = new float[styles][n];
         float[][] tint = new float[3][n];
+        byte[] falls = new byte[n];
+        Arrays.fill(falls, FALLS_UNKNOWN);
         synchronized (from) {
             for (int z = 0; z < SIZE; z++) {
                 for (int x = 0; x < SIZE; x++) {
@@ -441,6 +469,7 @@ final class FogGround {
                         ground[i] = from.ground[cell];
                         water[i] = from.water[cell];
                         moisture[i] = from.moisture[cell];
+                        falls[i] = from.falls[cell];
                         int rule = from.rule[cell];
                         int style = p.styleOf(rule);
                         if (style >= 0) {
@@ -473,6 +502,19 @@ final class FogGround {
         for (float[] field : tint) {
             blur(field, 2, 2);
         }
+        // What falls from the sky: every cell has some, so plain means: over about 100 blocks from edge to edge of a border,
+        // and over some 500 for the clouds above it
+        fillNearest(falls, atCamera);
+        float[] wets = new float[n];
+        float[] snows = new float[n];
+        for (int i = 0; i < n; i++) {
+            wets[i] = falls[i] == FALLS_RAIN || falls[i] == FALLS_SNOW ? 1.0F : 0.0F;
+            snows[i] = falls[i] == FALLS_SNOW ? 1.0F : 0.0F;
+        }
+        float[] cover = wets.clone();
+        blur(wets, 2, 2);
+        blur(snows, 2, 2);
+        blur(cover, 7, 3);
         if (shown == null) {
             shown = new float[n * VALUES];
             composed = new short[n * VALUES];
@@ -509,6 +551,10 @@ final class FogGround {
                     value[12 + c] = land ? tint[c][i] / middle[i] : 1.0F;
                 }
                 value[15] = 1.0F;
+                value[16] = wets[i];
+                value[17] = snows[i];
+                value[18] = cover[i];
+                value[19] = 0.0F;
                 long key = key(minX + x, minZ + z);
                 boolean same = ease && shownKey[cell] == key;
                 shownKey[cell] = key;
@@ -528,6 +574,53 @@ final class FogGround {
             }
         }
         return new Result(g, texels, settled);
+    }
+
+    /**
+     * Gives every unknown cell what its nearest known one has (two sweeps that hand the nearest found so far on, near
+     * enough to exact), or {@code none} where nothing is known.
+     */
+    private static void fillNearest(byte[] falls, byte none) {
+        int n = falls.length;
+        int[] nearest = new int[n];
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            nearest[i] = falls[i] == FALLS_UNKNOWN ? -1 : i;
+            any |= nearest[i] >= 0;
+        }
+        if (!any) {
+            Arrays.fill(falls, none);
+            return;
+        }
+        for (int sweep = 0; sweep < 2; sweep++) {
+            int way = sweep == 0 ? -1 : 1;
+            for (int k = 0; k < n; k++) {
+                int i = sweep == 0 ? k : n - 1 - k;
+                int x = i % SIZE;
+                int z = i / SIZE;
+                for (int side = 0; side < 4; side++) {
+                    int nx = x + (side == 3 ? way : side - 1);
+                    int nz = side == 3 ? z : z + way;
+                    if (nx < 0 || nx >= SIZE || nz < 0 || nz >= SIZE) {
+                        continue;
+                    }
+                    int other = nearest[nz * SIZE + nx];
+                    if (other >= 0 && (nearest[i] < 0 || apart(other, x, z) < apart(nearest[i], x, z))) {
+                        nearest[i] = other;
+                    }
+                }
+            }
+        }
+        byte[] known = falls.clone();
+        for (int i = 0; i < n; i++) {
+            falls[i] = nearest[i] < 0 ? none : known[nearest[i]];
+        }
+    }
+
+    private static int apart(int cell, int x, int z) {
+        int dx = cell % SIZE - x;
+        int dz = cell / SIZE - z;
+        return dx * dx + dz * dz;
     }
 
     /** Box blurs of a SIZE x SIZE field along both axes, edges repeated; the same on values and weights, so their quotient is a mean. */
@@ -585,7 +678,7 @@ final class FogGround {
                 filled ? "ready" : "filling", chunksRead, tilesRead, composeMillis);
     }
 
-    /** Dev checks: the shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint), or null. */
+    /** The shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint and 1, what falls: {share, snow, wide, 0}), or null. */
     static float[] valueForChecks(int blockX, int blockZ) {
         float[] s = shown;
         int cell = cell(blockX >> 4, blockZ >> 4);
@@ -605,6 +698,29 @@ final class FogGround {
                 int r = Math.round(clamp(s[cell + 2]) * 255.0F);
                 int green = Math.round(clamp((s[cell] - s[cell + 1]) / 48.0F) * 255.0F);
                 int b = Math.round(clamp((s[cell + 1] - 40.0F) / 120.0F) * 255.0F);
+                pixels[z * SIZE + x] = 0xFF000000 | b << 16 | green << 8 | r;
+            }
+        }
+        return pixels;
+    }
+
+    /** Where rain (blue) and snow (white) fall around the camera, and what stays dry (sand), 512 x 512 ABGR, shaded by the ground's height. */
+    static int[] rainPicture() {
+        float[] s = shown;
+        int[] pixels = new int[SIZE * SIZE];
+        if (s == null) {
+            return pixels;
+        }
+        for (int z = 0; z < SIZE; z++) {
+            for (int x = 0; x < SIZE; x++) {
+                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * VALUES;
+                float snow = clamp(s[cell + 17]);
+                float rain = clamp(s[cell + 16]) - snow;
+                float dry = 1.0F - rain - snow;
+                float light = 0.55F + 0.45F * clamp((s[cell + 1] - 40.0F) / 120.0F);
+                int r = Math.round(255.0F * clamp(light * (0.9F * dry + 0.15F * rain + snow)));
+                int green = Math.round(255.0F * clamp(light * (0.75F * dry + 0.35F * rain + snow)));
+                int b = Math.round(255.0F * clamp(light * (0.45F * dry + 0.95F * rain + snow)));
                 pixels[z * SIZE + x] = 0xFF000000 | b << 16 | green << 8 | r;
             }
         }

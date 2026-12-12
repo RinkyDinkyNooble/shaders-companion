@@ -22,7 +22,8 @@ import net.minecraftforge.client.gui.overlay.ForgeGui;
  * {@code /shaderscompanion debug} shows the cube faces in a corner, {@code status} prints the state, {@code dump} saves
  * the views as pictures, and {@code on} and {@code off} start and stop all drawing. {@code clouds status}, {@code clouds
  * reload} (config/shaderscompanion-clouds.json) and {@code clouds dump} (the clouds' textures as pictures) are the
- * companion clouds'. {@code lod map <level> [radius]}
+ * companion clouds', {@code fog status}, {@code reload}, {@code dump} and {@code flow} (shows the air's movement around
+ * you in the corner, the same again hides it) the fog's. {@code lod map <level> [radius]}
  * saves a map of the far store's level around you, {@code lod stats} prints its sizes and {@code lod import [radius]}
  * (singleplayer) adds the world's saved chunks within that many chunks of you to it, {@code lod import stop} stops
  * that. {@code far reset} offers to delete this world's far terrain in the current dimension and build it again,
@@ -96,10 +97,11 @@ public final class DebugOverlay {
                             return 1;
                         }))
                         .then(Commands.literal("reload").executes(context -> say(context.getSource(), Fog.reload())))
+                        .then(Commands.literal("flow").executes(context -> say(context.getSource(), Fog.toggleFlowView())))
                         .then(Commands.literal("dump").executes(context -> {
                             String message;
                             try {
-                                message = "Saved screenshots/" + Fog.dump() + " (red: how much fog, green: how thick, blue: the ground's height)";
+                                message = "Saved screenshots/" + Fog.dump() + " (red: how much fog, green: how thick, blue: the ground's height) and the same with -rain (blue: rain falls there, white: snow, sand: it stays dry)";
                             } catch (Exception e) {
                                 message = "Saving failed: " + e;
                             }
@@ -255,6 +257,9 @@ public final class DebugOverlay {
     }
 
     public static void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
+        if (FogFlow.viewReady()) {
+            renderFlow(graphics, screenWidth, screenHeight);
+        }
         if (!visible) {
             return;
         }
@@ -289,6 +294,23 @@ public final class DebugOverlay {
         for (String line : statusLines()) {
             graphics.drawString(font, line, x0, y, ChatFormatting.WHITE.getColor(), true);
             y += font.lineHeight + 1;
+        }
+    }
+
+    /** The air's movement ({@code fog flow}) in the top right corner: the level slice, the upright one under it, what they show. */
+    private static void renderFlow(GuiGraphics graphics, int screenWidth, int screenHeight) {
+        Font font = Minecraft.getInstance().font;
+        int width = FogFlow.VIEW_TEXTURE.width();
+        int height = FogFlow.VIEW_TEXTURE.height();
+        int shown = Math.min(height, screenHeight - 40);
+        int w = shown * width / height;
+        int x = screenWidth - w - 4;
+        graphics.fill(x - 2, 2, x + w + 2, shown + 6, 0xC0101010);
+        graphics.blit(Fog.FLOW_VIEW, x, 4, w, shown, 0.0F, 0.0F, width, height, width, height);
+        int y = shown + 8;
+        for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(FogFlow.viewText()), Math.max(w, 160))) {
+            graphics.drawString(font, line, screenWidth - Math.max(w, 160) - 4, y, 0xFFFFFFFF, true);
+            y += font.lineHeight;
         }
     }
 }

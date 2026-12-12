@@ -23,7 +23,8 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The fog's flow (API.md, "Fog", {@code fog_flow}): air simulated as an incompressible fluid in a window of up to
  * {@link #MAX_WIDTH} x {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, a cell per block, by compute shaders
- * ({@code fog_flow.csh}): the wind drives it, walls, glass and closed doors stop it, what moves pushes it. It carries the
+ * ({@code fog_flow.csh}): the wind and its gusts drive it, walls, glass and closed doors stop it, what moves pushes it,
+ * explosions blow it apart ({@link #blast}). It carries the
  * near field's outside air ({@link FogNear}) and is drawn back to it, so fog blows in through an open door, parts behind a
  * car and closes again, and is the world's plain fog where nothing disturbs it. {@link #STEPS_PER_SECOND} steps a second,
  * each a whole solve; only while the pack binds the texture. It is this player's own: nothing in it is synced or saved.
@@ -42,14 +43,19 @@ final class FogFlow {
     /** Slower things don't count, and faster ones have been teleported (blocks a second). */
     private static final double SLOWEST = 1.0;
     private static final double FASTEST = 400.0;
+    /** Explosions at once, how many steps the air rushes out of one, and how fast at first (blocks a second). */
+    private static final int MOST_BLASTS = 4;
+    private static final int BLAST_STEPS = 10;
+    private static final float BLAST_SPEED = 8.0F;
 
-    private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT"};
+    private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
     private static final int MOVE = 1;
     private static final int DIVERGE = 2;
     private static final int PRESSURE = 3;
     private static final int PROJECT = 4;
-    private static final int UNITS = 3;
+    private static final int VIEW = 5;
+    private static final int UNITS = 4;
     private static final int IMAGES = 2;
 
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW, true);
@@ -80,6 +86,22 @@ final class FogFlow {
     private static final float[] moverAt = new float[MOST_MOVERS * 4];
     private static final float[] moverHalf = new float[MOST_MOVERS * 4];
     private static final float[] moverSpeed = new float[MOST_MOVERS * 4];
+
+    // The blasts still blowing: where in the world, how many blocks their ball is in radius, steps so far
+    private static int blasts;
+    private static long blastsSeen;
+    private static final double[] blastX = new double[MOST_BLASTS];
+    private static final double[] blastY = new double[MOST_BLASTS];
+    private static final double[] blastZ = new double[MOST_BLASTS];
+    private static final float[] blastBall = new float[MOST_BLASTS];
+    private static final int[] blastSteps = new int[MOST_BLASTS];
+    private static final float[] blastAt = new float[MOST_BLASTS * 4];
+    private static final float[] blastSpeed = new float[MOST_BLASTS];
+
+    /** The picture of {@code /shaderscompanion fog flow} ({@link #view}): a level slice, under it an upright one. */
+    static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
+    private static final int VIEW_SCALE = 4;
+    static boolean viewShown;
 
     private static final int[] queries = new int[2];
     private static boolean pending;
@@ -210,6 +232,59 @@ final class FogFlow {
     /** Starts over from the near field (another world). */
     static void reset() {
         first = true;
+        blasts = 0;
+    }
+
+    /** An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. */
+    static void blast(double x, double y, double z, float power) {
+        if (width == 0) {
+            return;
+        }
+        float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
+        for (int i = 0; i < blasts; i++) {
+            // The same one told twice (its packet, its particles), or one of many particles: one blast, a little larger
+            double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
+            if (apart < blastBall[i] + 2.0) {
+                blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (apart > 1.0 ? 0.15F : 0.0F), ball));
+                return;
+            }
+        }
+        if (blasts < MOST_BLASTS) {
+            blastX[blasts] = x;
+            blastY[blasts] = y;
+            blastZ[blasts] = z;
+            blastBall[blasts] = ball;
+            blastSteps[blasts++] = 0;
+            blastsSeen++;
+        }
+    }
+
+    /** The blasts for this step, in the window's cells; those that have blown are dropped. */
+    private static void gatherBlasts() {
+        int kept = 0;
+        for (int i = 0; i < blasts; i++) {
+            if (blastSteps[i] >= BLAST_STEPS) {
+                continue;
+            }
+            blastX[kept] = blastX[i];
+            blastY[kept] = blastY[i];
+            blastZ[kept] = blastZ[i];
+            blastBall[kept] = blastBall[i];
+            blastSteps[kept] = blastSteps[i] + 1;
+            blastAt[kept * 4] = (float) (blastX[kept] - minX);
+            blastAt[kept * 4 + 1] = (float) (blastY[kept] - minY);
+            blastAt[kept * 4 + 2] = (float) (blastZ[kept] - minZ);
+            blastAt[kept * 4 + 3] = blastBall[kept];
+            blastSpeed[kept] = BLAST_SPEED * (1.0F - (blastSteps[kept] - 1) / (float) BLAST_STEPS);
+            kept++;
+        }
+        blasts = kept;
+    }
+
+    private static void blastUniforms(int program) {
+        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Blasts"), blasts);
+        GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_BlastAt"), blastAt);
+        GL20C.glUniform1fv(GL20C.glGetUniformLocation(program, "u_BlastSpeed"), blastSpeed);
     }
 
     /**
@@ -230,7 +305,7 @@ final class FogFlow {
         }
         readTimer();
         owed = paused ? 0.0 : Math.min(owed + passed, 2.0 * STEP);
-        if (!first && owed < STEP) {
+        if (!first && owed < STEP && !viewShown) {
             return;
         }
         windX = (float) wind[0];
@@ -243,6 +318,9 @@ final class FogFlow {
             while (owed >= STEP) {
                 owed -= STEP;
                 step(level, camera, seconds, partialTick);
+            }
+            if (viewShown) {
+                drawView(camera);
             }
         } finally {
             restore(saved);
@@ -263,6 +341,7 @@ final class FogFlow {
         minY = y;
         minZ = z;
         gatherMovers(level, partialTick);
+        gatherBlasts();
         boolean timed = !pending;
         if (timed) {
             GL33C.glQueryCounter(queries[0], GL33C.GL_TIMESTAMP);
@@ -274,7 +353,7 @@ final class FogFlow {
         GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
         GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearMin"), FogNear.minX(), FogNear.minY(), FogNear.minZ());
         GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearSize"), FogNear.width(), FogNear.HEIGHT, FogNear.width());
-        textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture());
+        textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture(), FogNear.passageTexture());
         image(0, mask, GL15C.GL_WRITE_ONLY, GL30C.GL_RG8UI);
         dispatch(8);
 
@@ -288,6 +367,7 @@ final class FogFlow {
         GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverAt"), moverAt);
         GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverHalf"), moverHalf);
         GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverSpeed"), moverSpeed);
+        blastUniforms(program);
         textures(mask, velocity, 0);
         image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
@@ -295,6 +375,7 @@ final class FogFlow {
         program = use(DIVERGE);
         GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Shift"), shiftX, shiftY, shiftZ);
         GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_First"), first ? 1 : 0);
+        blastUniforms(program);
         textures(mask, moved, pressures[pressure]);
         pressure ^= 1;
         image(0, divergence, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
@@ -352,12 +433,60 @@ final class FogFlow {
             moverAt[i + 1] = (float) ((box.minY + box.maxY) * 0.5 + vy * 0.05 * behind - minY);
             moverAt[i + 2] = (float) ((box.minZ + box.maxZ) * 0.5 + vz * 0.05 * behind - minZ);
             moverAt[i + 3] = (float) Math.min(0.5, speed * 0.03);
-            moverHalf[i] = (float) box.getXsize() * 0.5F;
-            moverHalf[i + 1] = (float) box.getYsize() * 0.5F;
-            moverHalf[i + 2] = (float) box.getZsize() * 0.5F;
+            // The faster it goes, the wider the air it takes along
+            float wide = (float) Math.min(1.5, speed * 0.05);
+            moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
+            moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
+            moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
             moverSpeed[i] = (float) vx;
             moverSpeed[i + 1] = (float) vy;
             moverSpeed[i + 2] = (float) vz;
+        }
+    }
+
+    // The debug view
+
+    /** Draws the picture of the flow: the window's level slice at the eyes, north up, and an upright one the way the camera looks. */
+    private static void drawView(Vec3 camera) {
+        VIEW_TEXTURE.allocate(width * VIEW_SCALE, (width + HEIGHT) * VIEW_SCALE);
+        int program = use(VIEW);
+        GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "u_Wind"), windX, windZ);
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Eye"), Mth.floor(camera.x) - minX, Mth.floor(camera.y) - minY, Mth.floor(camera.z) - minZ);
+        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Across"), viewAcross());
+        textures(mask, flow);
+        GL42C.glBindImageTexture(0, VIEW_TEXTURE.glId(), 0, false, 0, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
+        GL43C.glDispatchCompute(width * VIEW_SCALE / 8, (width + HEIGHT) * VIEW_SCALE / 8, 1);
+        GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
+    }
+
+    /** The axis the upright slice runs along: the one the camera looks along most, 0 for x, 2 for z. */
+    private static int viewAcross() {
+        float yaw = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getYRot();
+        return Math.abs(Mth.sin(yaw * Mth.DEG_TO_RAD)) > Math.abs(Mth.cos(yaw * Mth.DEG_TO_RAD)) ? 0 : 2;
+    }
+
+    static boolean viewReady() {
+        return viewShown && width() > 0 && VIEW_TEXTURE.width() > 0;
+    }
+
+    static String viewText() {
+        return String.format(Locale.ROOT, "The air around you, north up; below, upright %s. Grey: fog. Colour: how fast the air moves, blue 1, green 2, red 4 blocks/s (the wind is %.1f)",
+                viewAcross() == 0 ? "west to east" : "north to south", Math.hypot(windX, windZ));
+    }
+
+    /** Dev checks and the status command: the air's movement apart from the wind (blocks a second) and the fog it carries at a block, or null. */
+    static float[] valueForChecks(int x, int y, int z) {
+        if (width() == 0 || x < minX || y < minY || z < minZ || x >= minX + width || y >= minY + HEIGHT || z >= minZ + width) {
+            return null;
+        }
+        java.nio.FloatBuffer out = MemoryUtil.memAllocFloat(width * HEIGHT * width * 4);
+        try (PixelTransfer transfer = PixelTransfer.save3D()) {
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, flow);
+            GL11C.glGetTexImage(GL12C.GL_TEXTURE_3D, 0, GL11C.GL_RGBA, GL11C.GL_FLOAT, out);
+            int i = (((z - minZ) * HEIGHT + y - minY) * width + x - minX) * 4;
+            return new float[]{out.get(i), out.get(i + 1), out.get(i + 2), out.get(i + 3)};
+        } finally {
+            MemoryUtil.memFree(out);
         }
     }
 
@@ -433,7 +562,7 @@ final class FogFlow {
         if (checked && !available) {
             return "flow off (" + problem + ")";
         }
-        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it (last step %.2f ms GPU, %d a second)",
-                width, HEIGHT, width, steps, movers, gpuMillis, STEPS_PER_SECOND);
+        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (last step %.2f ms GPU, %d a second)",
+                width, HEIGHT, width, steps, movers, blastsSeen, gpuMillis, STEPS_PER_SECOND);
     }
 }

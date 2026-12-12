@@ -21,6 +21,8 @@ import org.lwjgl.system.MemoryUtil;
  * The fog's near field (API.md, "Fog", {@code fog_near}): a texel per block in a window of up to {@link #MAX_WIDTH} x
  * {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, made from the lattice by a compute shader of the mod's own
  * ({@code fog_near.csh}): sky light, lamp light, how much outside air reaches the block, and whether it holds air at all.
+ * Outside air is judged by the way it takes ({@link #passage}): a cave's mouth lets all of it in, a door or a gap in a
+ * window frame only a part.
  * It belongs to the world: a texel changes when blocks or light near it do, never because the camera moved or turned, so
  * fog read from it is the same from inside a cave and from in front of it. A changed section and its neighbours get
  * {@link #PASSES} passes, one a frame at most, so fog takes a fraction of a second to come in through an opened door.
@@ -38,16 +40,17 @@ final class FogNear {
     private static boolean checked;
     private static boolean available;
     static String problem;
-    private static int program;
-    private static int uSectionMin;
-    private static int uLatticeMin;
-    private static int uLatticeSize;
-    private static int uLog2Width;
-    private static int uNearMin;
-    private static int uNearSize;
+    private static final String[] STAGES = {"STAGE_PASSAGE", "STAGE_SPREAD"};
+    private static final int PASSAGE = 0;
+    private static final int SPREAD = 1;
+    private static final int UNITS = 3;
+    private static final int[] programs = new int[STAGES.length];
+    private static final int[] uSectionMin = new int[STAGES.length];
     private static int uFirst;
 
     private static int texture;
+    /** How wide the way through each block is and how far its lower faces are open (fog_near.csh, STAGE_PASSAGE; R32UI). */
+    private static int passage;
     private static int width;
     private static int sections;
     private static int minX;
@@ -56,8 +59,12 @@ final class FogNear {
     private static final int SECTIONS_Y = HEIGHT / 16;
     private static long[] slotSection = new long[0];
     private static int[] slotPasses = new int[0];
+    /** Per section: its passages are to be worked out again before its next pass. */
+    private static boolean[] slotStale = new boolean[0];
     private static int[] offsets = new int[0];
     private static int cursor;
+    /** The sections new in this frame (x, y, z each). */
+    private static final int[] newSlots = new int[FIRST_PER_FRAME * 3];
 
     // GPU time of the passes, from timestamps read a few frames later
     private static final int[] queries = new int[8];
@@ -101,6 +108,10 @@ final class FogNear {
         return texture;
     }
 
+    static int passageTexture() {
+        return passage;
+    }
+
     /** The window's width in blocks while the field is kept, else 0. */
     static int width() {
         return width;
@@ -131,19 +142,16 @@ final class FogNear {
             return false;
         }
         try {
-            program = Shaders.link("fog_near", Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_near.csh"));
+            for (int i = 0; i < STAGES.length; i++) {
+                programs[i] = Shaders.link("fog_near " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_near.csh", "#define " + STAGES[i] + "\n"));
+                uSectionMin[i] = GL20C.glGetUniformLocation(programs[i], "u_SectionMin");
+            }
         } catch (RuntimeException e) {
             ShadersCompanion.LOGGER.error("Shaders Companion: the fog's near field is off", e);
             problem = "its shader failed (see the log)";
             return false;
         }
-        uSectionMin = GL20C.glGetUniformLocation(program, "u_SectionMin");
-        uLatticeMin = GL20C.glGetUniformLocation(program, "u_LatticeMin");
-        uLatticeSize = GL20C.glGetUniformLocation(program, "u_LatticeSize");
-        uLog2Width = GL20C.glGetUniformLocation(program, "u_Log2Width");
-        uNearMin = GL20C.glGetUniformLocation(program, "u_NearMin");
-        uNearSize = GL20C.glGetUniformLocation(program, "u_NearSize");
-        uFirst = GL20C.glGetUniformLocation(program, "u_First");
+        uFirst = GL20C.glGetUniformLocation(programs[SPREAD], "u_First");
         GL15C.glGenQueries(queries);
         return available = true;
     }
@@ -160,7 +168,10 @@ final class FogNear {
             width = 0;
             slotSection = new long[0];
             slotPasses = new int[0];
+            slotStale = new boolean[0];
             Gl.deleteTexture(texture);
+            Gl.deleteTexture(passage);
+            passage = 0;
             register();
         }
     }
@@ -176,6 +187,7 @@ final class FogNear {
                     int slot = slot(x + dx, y + dy, z + dz);
                     if (slotSection[slot] == SectionPos.asLong(x + dx, y + dy, z + dz)) {
                         slotPasses[slot] = PASSES;
+                        slotStale[slot] = true;
                     }
                 }
             }
@@ -191,6 +203,7 @@ final class FogNear {
         sections = width / 16;
         slotSection = new long[sections * sections * SECTIONS_Y];
         slotPasses = new int[slotSection.length];
+        slotStale = new boolean[slotSection.length];
         offsets = LatticeField.nearestFirst(sections / 2, SECTIONS_Y / 2, sections / 2);
         cursor = 0;
         reset();
@@ -201,11 +214,18 @@ final class FogNear {
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
             GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, GL11C.GL_RGBA8, width, HEIGHT, width);
             parameters();
+            Gl.deleteTexture(passage);
+            passage = GL11C.glGenTextures();
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, passage);
+            GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, GL30C.GL_R32UI, width, HEIGHT, width);
+            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
         }
         ByteBuffer open = MemoryUtil.memAlloc(4);
         try {
             open.put((byte) -1).put((byte) 0).put((byte) -1).put((byte) -1).flip();
             GL44C.glClearTexImage(texture, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, open);
+            GL44C.glClearTexImage(passage, 0, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, (ByteBuffer) null);
         } finally {
             MemoryUtil.memFree(open);
         }
@@ -229,31 +249,55 @@ final class FogNear {
         minZ = (cameraZ - sections / 2) * 16;
         readTimer();
         int[] saved = null;
-        int first = 0;
         int count = offsets.length / 3;
         ready = 0;
+        // Sections new in the window, and the passages of those and of the changed ones, before any pass reads them
+        int first = 0;
+        int passages = 0;
         for (int i = 0; i < count; i++) {
             int x = cameraX + offsets[i * 3];
             int y = cameraY + offsets[i * 3 + 1];
             int z = cameraZ + offsets[i * 3 + 2];
             int slot = slot(x, y, z);
             long key = SectionPos.asLong(x, y, z);
-            if (slotSection[slot] == key) {
+            boolean known = slotSection[slot] == key;
+            if (known) {
                 ready += slotPasses[slot] == 0 ? 1 : 0;
-                continue;
+                if (!slotStale[slot]) {
+                    continue;
+                }
             }
-            if (first >= FIRST_PER_FRAME || !Lattice.holds(x, y, z)) {
+            if (passages >= FIRST_PER_FRAME || !known && !Lattice.holds(x, y, z)) {
                 continue;
             }
             if (saved == null) {
                 saved = bind();
             }
-            pass(x, y, z, true);
-            slotSection[slot] = key;
-            slotPasses[slot] = PASSES;
-            first++;
+            dispatch(PASSAGE, x, y, z);
+            slotStale[slot] = false;
+            passages++;
+            if (!known) {
+                slotSection[slot] = key;
+                slotPasses[slot] = PASSES;
+                newSlots[first * 3] = x;
+                newSlots[first * 3 + 1] = y;
+                newSlots[first * 3 + 2] = z;
+                first++;
+            }
+        }
+        if (passages > 0) {
+            GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
         }
         if (first > 0) {
+            stage(SPREAD);
+            GL20C.glUniform1i(uFirst, 1);
+            for (int i = 0; i < first; i++) {
+                dispatch(SPREAD, newSlots[i * 3], newSlots[i * 3 + 1], newSlots[i * 3 + 2]);
+                if (Lattice.width() > width) {
+                    // (The lattice had it already, so nothing tells the sections beside it)
+                    settleBeside(newSlots[i * 3], newSlots[i * 3 + 1], newSlots[i * 3 + 2]);
+                }
+            }
             GL42C.glMemoryBarrier(GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
         }
         int passes = 0;
@@ -264,13 +308,17 @@ final class FogNear {
             int y = cameraY + offsets[i * 3 + 1];
             int z = cameraZ + offsets[i * 3 + 2];
             int slot = slot(x, y, z);
-            if (slotPasses[slot] == 0 || slotSection[slot] != SectionPos.asLong(x, y, z)) {
+            if (slotPasses[slot] == 0 || slotStale[slot] || slotSection[slot] != SectionPos.asLong(x, y, z)) {
                 continue;
             }
             if (saved == null) {
                 saved = bind();
             }
-            pass(x, y, z, false);
+            if (passes == 0) {
+                stage(SPREAD);
+                GL20C.glUniform1i(uFirst, 0);
+            }
+            dispatch(SPREAD, x, y, z);
             slotPasses[slot]--;
             passes++;
             cursor = (i + 1) % count;
@@ -280,39 +328,66 @@ final class FogNear {
             endTimer();
             restore(saved);
         }
-        dispatched = first + passes;
+        dispatched = passages + first + passes;
         return true;
     }
 
-    private static void pass(int x, int y, int z, boolean first) {
-        GL20C.glUniform3i(uSectionMin, x * 16, y * 16, z * 16);
-        GL20C.glUniform1i(uFirst, first ? 1 : 0);
+    private static void settleBeside(int x, int y, int z) {
+        for (int axis = 0; axis < 3; axis++) {
+            for (int way = -1; way <= 1; way += 2) {
+                int nx = x + (axis == 0 ? way : 0);
+                int ny = y + (axis == 1 ? way : 0);
+                int nz = z + (axis == 2 ? way : 0);
+                int slot = slot(nx, ny, nz);
+                if (slotSection[slot] == SectionPos.asLong(nx, ny, nz)) {
+                    slotPasses[slot] = PASSES;
+                    slotStale[slot] = true;
+                }
+            }
+        }
+    }
+
+    private static void dispatch(int stage, int x, int y, int z) {
+        GL20C.glUniform3i(uSectionMin[stage], x * 16, y * 16, z * 16);
         GL43C.glDispatchCompute(2, 2, 2);
     }
 
-    /** Binds the program, the lattice and the field; returns what was bound before (as LatticeField does). */
+    /** Uses a stage's program with what it reads and writes. */
+    private static void stage(int stage) {
+        int program = programs[stage];
+        GL20C.glUseProgram(program);
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
+        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearMin"), minX, minY, minZ);
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearSize"), width, HEIGHT, width);
+        GL13C.glActiveTexture(GL13C.GL_TEXTURE2);
+        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, stage == PASSAGE ? Lattice.shapeTexture() : passage);
+        if (stage == PASSAGE) {
+            GL42C.glBindImageTexture(0, passage, 0, true, 0, GL15C.GL_WRITE_ONLY, GL30C.GL_R32UI);
+        } else {
+            GL42C.glBindImageTexture(0, texture, 0, true, 0, GL15C.GL_READ_WRITE, GL11C.GL_RGBA8);
+        }
+    }
+
+    /** Binds the lattice and the first stage; returns what was bound before (as LatticeField does). */
     private static int[] bind() {
-        int[] saved = new int[4 + 6];
+        int[] saved = new int[2 + UNITS + 6];
         saved[0] = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         saved[1] = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        for (int unit = 0; unit < 2; unit++) {
+        for (int unit = 0; unit < UNITS; unit++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             saved[2 + unit] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, unit == 0 ? Lattice.cellsTexture() : Lattice.airTexture());
+            if (unit < 2) {
+                GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, unit == 0 ? Lattice.cellsTexture() : Lattice.airTexture());
+            }
         }
-        saved[4] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, 0);
-        saved[5] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, 0);
-        saved[6] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, 0);
-        saved[7] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, 0);
-        saved[8] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, 0);
-        saved[9] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, 0);
-        GL42C.glBindImageTexture(0, texture, 0, true, 0, GL15C.GL_READ_WRITE, GL11C.GL_RGBA8);
-        GL20C.glUseProgram(program);
-        GL20C.glUniform3i(uLatticeMin, Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(uLatticeSize, Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(uLog2Width, Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform3i(uNearMin, minX, minY, minZ);
-        GL20C.glUniform3i(uNearSize, width, HEIGHT, width);
+        int i = 2 + UNITS;
+        for (int name : new int[]{GL42C.GL_IMAGE_BINDING_NAME, GL42C.GL_IMAGE_BINDING_LEVEL, GL42C.GL_IMAGE_BINDING_LAYERED, GL42C.GL_IMAGE_BINDING_LAYER,
+                GL42C.GL_IMAGE_BINDING_ACCESS, GL42C.GL_IMAGE_BINDING_FORMAT}) {
+            saved[i++] = GL30C.glGetIntegeri(name, 0);
+        }
+        stage(PASSAGE);
         if (!pending[nextQuery]) {
             GL33C.glQueryCounter(queries[nextQuery * 2], GL33C.GL_TIMESTAMP);
         }
@@ -320,12 +395,13 @@ final class FogNear {
     }
 
     private static void restore(int[] saved) {
-        for (int unit = 0; unit < 2; unit++) {
+        for (int unit = 0; unit < UNITS; unit++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, saved[2 + unit]);
         }
-        if (saved[4] != 0) {
-            GL42C.glBindImageTexture(0, saved[4], saved[5], saved[6] != 0, saved[7], saved[8], saved[9]);
+        int i = 2 + UNITS;
+        if (saved[i] != 0) {
+            GL42C.glBindImageTexture(0, saved[i], saved[i + 1], saved[i + 2] != 0, saved[i + 3], saved[i + 4], saved[i + 5]);
         } else {
             GL42C.glBindImageTexture(0, 0, 0, false, 0, GL15C.GL_READ_ONLY, GL11C.GL_RGBA8);
         }

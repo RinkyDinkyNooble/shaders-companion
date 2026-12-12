@@ -10,6 +10,8 @@
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
     "EntityRenderDispatcherMixin",
+    "ExplosionPacketMixin",
+    "ExplosionParticleMixin",
     "FleroviumEntityMixin",
     "GameRendererMixin",
     "LatticeTextureMixin",

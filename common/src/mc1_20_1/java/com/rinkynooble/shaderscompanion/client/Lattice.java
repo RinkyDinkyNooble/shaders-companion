@@ -68,13 +68,15 @@ public final class Lattice {
     private static final long NONE = Long.MIN_VALUE;
 
     // Air flags ({@link #airTexture}, for the fog's near field, FogNear): whether a block stops air along an axis (its shape
-    // covers the whole block seen along it: walls, glass, panes, closed doors, slabs from above), whether no air is in it, and
-    // whether nothing that stops air lies between it and the sky
+    // covers the whole block seen along it: walls, glass, panes, closed doors, slabs from above), whether no air is in it,
+    // whether nothing that stops air lies between it and the sky, and whether its quarter-block shape is part of the block
+    // (a way through it is as wide as that leaves open)
     static final int AIR_STOPS_X = 1;
     static final int AIR_STOPS_Y = 2;
     static final int AIR_STOPS_Z = 4;
     static final int AIR_NONE = 8;
     static final int AIR_UNDER_SKY = 16;
+    static final int AIR_PARTIAL = 32;
     /** How far down from the rain's height the open sky is followed through leaves and plants, in blocks. */
     private static final int SKY_DESCENT = 48;
     private static final int COLUMNS = 16;
@@ -774,7 +776,7 @@ public final class Lattice {
         if (shape == 0L || !collides && !DoorLight.isDoor(state) || state.is(BlockTags.LEAVES)) {
             return 0;
         }
-        int flags = shape == -1L ? AIR_NONE : 0;
+        int flags = shape == -1L ? AIR_NONE : AIR_PARTIAL;
         // Seen along y: the four layers of 16 cells over each other; along x and z: each row of 4 cells in x (or z) has one filled
         long down = shape | shape >>> 16 | shape >>> 32 | shape >>> 48;
         if ((down & 0xFFFFL) == 0xFFFFL) {
