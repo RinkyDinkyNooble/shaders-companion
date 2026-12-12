@@ -38,9 +38,12 @@ final class PixelTransfer implements AutoCloseable {
         return new PixelTransfer(GL11C.GL_TEXTURE_2D, GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D));
     }
 
-    /** As {@link #save2D} for the 3D binding. */
+    /** As {@link #save2D} for the 3D binding, with slices packed one after the other and none skipped. */
     static PixelTransfer save3D() {
-        return new PixelTransfer(GL12C.GL_TEXTURE_3D, GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D));
+        PixelTransfer transfer = new PixelTransfer(GL12C.GL_TEXTURE_3D, GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D));
+        GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
+        GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
+        return transfer;
     }
 
     /** The pixel transfer state alone: the caller binds what it needs, and its own caller puts the binding back. */

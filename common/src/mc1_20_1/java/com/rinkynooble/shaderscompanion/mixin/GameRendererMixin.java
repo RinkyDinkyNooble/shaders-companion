@@ -6,8 +6,10 @@ import com.rinkynooble.shaderscompanion.client.CubeView;
 import com.rinkynooble.shaderscompanion.client.Fluids;
 import com.rinkynooble.shaderscompanion.client.Lattice;
 import com.rinkynooble.shaderscompanion.client.RainCover;
+import com.rinkynooble.shaderscompanion.client.WorldClock;
 import com.rinkynooble.shaderscompanion.client.far.FarRenderer;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,6 +31,8 @@ public abstract class GameRendererMixin {
             )
     )
     private void shaderscompanion$beforeLevel(float partialTick, long finishNanos, PoseStack poseStack, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        WorldClock.frame(mc.level, mc.level == null ? 0L : mc.level.getGameTime(), partialTick, mc.isPaused());
         Lattice.update(((GameRenderer) (Object) this).getMainCamera());
         RainCover.update(((GameRenderer) (Object) this).getMainCamera());
         Clouds.frame(((GameRenderer) (Object) this).getMainCamera(), partialTick);

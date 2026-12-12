@@ -220,6 +220,7 @@ public final class DebugOverlay {
                                 : !Config.FAR_TERRAIN_IN_VIEWS.get() ? "turned off in the config (farTerrainInViews)" : "not drawn (see the Far terrain line)"),
                 String.format("Mirror view: %s%s", MirrorView.status, MirrorView.active() && CubeView.mirrorPlayerDrawn ? ", your player in it" : ""),
                 "Rain cover: " + RainCover.status,
+                "World clock: " + WorldClock.status(),
                 "Clouds: " + Clouds.status,
                 "Lattice: " + Lattice.status,
                 "Materials: " + Materials.status,

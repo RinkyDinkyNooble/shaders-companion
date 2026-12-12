@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.platform.Platform;
@@ -21,6 +22,8 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.ResourceLocationException;
 import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -47,7 +50,7 @@ final class CloudConfig {
      * colour) leaves that value to the biome's own climate.
      */
     record Rule(List<ResourceLocation> ids, List<String> namespaces, List<TagKey<Biome>> tags, float coverage, float type, float density, float storm,
-                float[] color, String source) {
+                float[] color) {
         boolean matches(Holder<Biome> biome) {
             ResourceLocation id = biome.unwrapKey().map(ResourceKey::location).orElse(null);
             if (id != null) {
@@ -77,7 +80,6 @@ final class CloudConfig {
         float windSpeed = 4.0F;
         /** Linear scatter tint. */
         float[] color = {1.0F, 1.0F, 1.0F};
-        String colorText = "#FFFFFF";
         float ambient = 1.0F;
         float phaseForward = 0.8F;
         float phaseBack = -0.3F;
@@ -162,11 +164,13 @@ final class CloudConfig {
                 rootElement = JsonParser.parseReader(reader);
             }
             if (!rootElement.isJsonObject()) {
-                found.add(FILE + " isn't a JSON object");
+                // An empty file is one (an editor saving it, say): as one that can't be parsed
+                throw new JsonParseException("it isn't a JSON object");
             } else {
                 JsonObject root = rootElement.getAsJsonObject();
-                if (root.has("format") && (!root.get("format").isJsonPrimitive() || root.get("format").getAsInt() != FORMAT)) {
-                    found.add(FILE + ": format " + root.get("format") + " isn't " + FORMAT + "; read as format " + FORMAT);
+                JsonElement format = root.get("format");
+                if (format != null && (!format.isJsonPrimitive() || !format.getAsJsonPrimitive().isNumber() || format.getAsInt() != FORMAT)) {
+                    found.add(FILE + ": format " + format + " isn't " + FORMAT + "; read as format " + FORMAT);
                 }
                 JsonElement dimensions = root.get("dimensions");
                 if (dimensions == null || !dimensions.isJsonObject()) {
@@ -216,6 +220,21 @@ final class CloudConfig {
         return line;
     }
 
+    /** Says in the log which biome ids, tags and namespaces of a profile's rules this world doesn't have (a typo, a mod not installed). */
+    static void reportUnknownBiomes(Profile profile, RegistryAccess registries) {
+        Registry<Biome> biomes = registries.registryOrThrow(Registries.BIOME);
+        List<String> unknown = new ArrayList<>();
+        for (Rule rule : profile.rules) {
+            rule.ids().stream().filter(id -> !biomes.containsKey(id)).forEach(id -> unknown.add(id.toString()));
+            rule.tags().stream().filter(tag -> biomes.getTag(tag).isEmpty()).forEach(tag -> unknown.add("#" + tag.location()));
+            rule.namespaces().stream().filter(name -> biomes.keySet().stream().noneMatch(id -> id.getNamespace().equals(name))).forEach(name -> unknown.add(name + ":*"));
+        }
+        if (!unknown.isEmpty()) {
+            ShadersCompanion.LOGGER.info("Shaders Companion clouds: {} in the biome rules of {} match nothing in this world: {}", unknown.size(), profile.dimension,
+                    String.join(", ", unknown));
+        }
+    }
+
     private static Profile profile(String dimension, JsonObject json, List<String> found) {
         Profile p = new Profile();
         p.dimension = dimension;
@@ -239,7 +258,6 @@ final class CloudConfig {
             float[] color = color(json.get("color"), where + " color", found);
             if (color != null) {
                 p.color = color;
-                p.colorText = json.get("color").getAsString();
             }
         }
         p.ambient = number(json, "ambient", p.ambient, 0, 4, where, found);
@@ -350,7 +368,7 @@ final class CloudConfig {
                 found.add(where + ": unknown key " + key + " (ignored)");
             }
         }
-        return new Rule(List.copyOf(ids), List.copyOf(namespaces), List.copyOf(tags), coverage, type, density, storm, color, String.join(" ", targets));
+        return new Rule(List.copyOf(ids), List.copyOf(namespaces), List.copyOf(tags), coverage, type, density, storm, color);
     }
 
     private static JsonObject object(JsonObject json, String key, String where, List<String> found) {

@@ -2364,7 +2364,14 @@ public final class DevRun {
 
     // The clouds scene (-PdevScene=clouds)
 
-    private static final String[] CLOUD_VIEWS = {"below", "above", "inside", "wake"};
+    /**
+     * -PdevCloudsViews: the views to take, "below,above,inside,wake" by default. Also "posts" (the camera slides sideways at
+     * 6 blocks a second past a row of dark posts 2 to 3 blocks in front of it, which cross the clouds as a vehicle's struts
+     * do: shots -posts-0 to -posts-7 on consecutive ticks; clouds must fill in right behind a post), "pan" (it turns in
+     * place at 60 degrees a second: what comes in at the screen's edge) and "fly" (the fly-through's speed, shots -fly-0 to -fly-7
+     * on consecutive ticks half way), all at -PdevCloudsY (posts need a height under the build limit).
+     */
+    private static final String[] CLOUD_VIEWS = System.getProperty("shaderscompanion.devCloudsViews", "below,above,inside,wake").split(",");
     /** Ticks a view waits before its shot (and the fly-through before it starts): chunks, the pack's reload and its TAA settle. */
     private static final int CLOUD_SETTLE_TICKS = 100;
     /** The fly-through: 4 seconds at 25 blocks a second. */
@@ -2449,6 +2456,10 @@ public final class DevRun {
             return;
         }
         float heading = yaw;
+        if (view.equals("posts") || view.equals("pan") || view.equals("fly")) {
+            cloudsMoving(mc, view, t, x, y, z, yaw);
+            return;
+        }
         if (wake) {
             int flyEnd = CLOUD_SETTLE_TICKS + CLOUD_FLY_TICKS;
             double dx = -Math.sin(Math.toRadians(yaw));
@@ -2497,6 +2508,45 @@ public final class DevRun {
         holdCloudsView(mc, heading, pitch, true);
         if (t == CLOUD_SETTLE_TICKS) {
             cloudsShot(mc, view);
+            nextCloudsRound(mc);
+        }
+    }
+
+    /** A tick of the "posts", "pan" and "fly" views (CLOUD_VIEWS). */
+    private static void cloudsMoving(Minecraft mc, String view, int t, double x, double y, double z, float yaw) {
+        boolean pan = view.equals("pan");
+        int shotsFrom = CLOUD_SETTLE_TICKS + 30;
+        int end = shotsFrom + 8;
+        boolean posts = view.equals("posts");
+        if (posts && (t == 1 || t == end)) {
+            MinecraftServer server = mc.getSingleplayerServer();
+            var state = t == 1 ? Blocks.BLACK_CONCRETE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            server.execute(() -> {
+                for (int post = -20; post <= 20; post += 4) {
+                    for (int dy = -3; dy <= 6; dy++) {
+                        server.overworld().setBlock(BlockPos.containing(x + post, y + dy, z + 2.0), state, 3);
+                    }
+                }
+            });
+        }
+        boolean moving = t >= CLOUD_SETTLE_TICKS;
+        mc.player.setXRot(0.0F);
+        mc.player.xRotO = 0.0F;
+        if (pan) {
+            float turned = moving ? (t - CLOUD_SETTLE_TICKS) * 3.0F : 0.0F;
+            mc.player.yRotO = yaw + Math.max(0.0F, turned - 3.0F);
+            mc.player.setYRot(yaw + turned);
+            mc.player.setDeltaMovement(0.0, 0.0, 0.0);
+        } else {
+            mc.player.setYRot(yaw);
+            mc.player.yRotO = yaw;
+            double speed = !moving ? 0.0 : posts ? 0.3 : CLOUD_FLY_SPEED;
+            double heading = Math.toRadians(posts ? yaw + 90.0F : yaw);
+            mc.player.setDeltaMovement(-Math.sin(heading) * speed, 0.0, Math.cos(heading) * speed);
+        }
+        if (t >= shotsFrom && t < end) {
+            cloudsShot(mc, view + "-" + (t - shotsFrom));
+        } else if (t == end) {
             nextCloudsRound(mc);
         }
     }

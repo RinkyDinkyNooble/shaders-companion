@@ -358,7 +358,19 @@ A cascade is redrawn (at most one a frame) when the camera has moved an eighth o
 
 The rows are written every frame for this frame's camera, also between redraws. A point lies in a cascade when `u` and `v` are within 0 and 1; use cascade 0 where it does and cascade 1 beyond, and blend over cascade 0's last stretch (its texels are about 8 times finer). A lookup moved out along the surface's normal by a texel or two and toward the light by half a texel (`reference = depth - blocks * depth per block`) shows no acne.
 
-## Clouds (1.20.1, clouds protocol 1)
+## World clock (4.1.0; Minecraft 1.20.1 only for now)
+
+```glsl
+uniform float scWorldClock;
+```
+
+The world's own time in seconds, for motion every player should see alike, such as clouds drifting: use it in place of `frameTimeCounter`, which counts each player's own time since their game started. A plain uniform the mod registers with Oculus beside `frameTimeCounter`: it takes no texture unit, works in every program, and needs no line in `shaders.properties`.
+
+- Above 0 in a world; 0 without the mod (an unset uniform), so `scWorldClock > 0.0 ? scWorldClock : frameTimeCounter` falls back by itself.
+- The game time / 20 (which the server counts and sends to everyone; the server doesn't need the mod), not the time of day: it doesn't stop or jump when someone sleeps or sets the time. Modulo 65536 seconds, so it starts over every 18 hours or so of world time, at the same moment for everyone.
+- Smooth from frame to frame: it runs on real time and works off its difference from the game time by running up to twice as fast or standing still, so a slow server doesn't make things twitch. A difference of more than 5 seconds is taken over at once. It stands still while the game is paused.
+
+## Clouds (experimental; 1.20.1, clouds protocol 1)
 
 ```properties
 customTexture.scCloudsInfo = shaderscompanion:clouds_info
@@ -387,7 +399,7 @@ Companion clouds: the mod keeps the cloud field and the pack marches and lights 
 | Texel | Contents |
 | --- | --- |
 | 0 | `(4245 magic, protocol 1, enabled, 32)`: enabled is 1 when this dimension has a profile, 0 when it is left to the pack (its own clouds or none); 32 is the map's texel size in blocks. The magic is 0 while the clouds aren't kept (the mod or its `clouds` setting off, no world, the pack not reading them, and for a second or two after the pack first binds them, while the noise is made and uploaded): draw your own clouds then. With magic 0 or enabled 0 the texels below are 0. |
-| 1 | `(wind offset x, wind offset z, clock, rain)`: how far cloud space has moved, in blocks, `velocity * seconds` wrapped to 0 .. 65536 (every noise period divides 65536, so the wrap doesn't show); clock is the game time in seconds with the partial tick, modulo 4096; rain is the level's rain strength 0 to 1. |
+| 1 | `(wind offset x, wind offset z, clock, rain)`: how far cloud space has moved, in blocks, `velocity * seconds` wrapped to 0 .. 65536 (every noise period divides 65536, so the wrap doesn't show); clock is the world clock (above) modulo 4096; rain is the level's rain strength 0 to 1. |
 | 2 | `(layer base Y, layer top Y, coverage add -1 .. 1, density scale 0 .. 8)`. |
 | 3 | `(shape period, detail period, 2D noise period, detail erosion strength 0 .. 4)`: blocks per texture period, 1024, 128 and 8192 at the profile's `size` 1, times `size`, rounded so that 65536 is a whole number of periods. Sample `texture(scCloudsShape, cloud / t3.x)`, `texture(scCloudsDetail, cloud / t3.y)`, `texture(scCloudsNoise, cloud.xz / t3.z)`; a whole multiple of a frequency stays seamless too. |
 | 4 | `(scatter tint r, g, b (linear), ambient strength)`: the profile's colour, or where biome rules give colours, those rules' colours blended around the camera (over the blend radius, eased over about a second). |
@@ -411,9 +423,9 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read
 - `clouds_shape` (`RGBA8` 3D, 128 x 128 x 128, linear, repeat, 8 mip levels, trilinear), period t3 x on every axis: R Perlin-Worley from 8 Perlin cells and Worley from 4, 8, 16 cells; G Worley fBm from 8, 16, 32 cells; B 16, 32, 64; A 32, 64 (two octaves).
 - `clouds_detail` (`RGBA8` 3D, 32 x 32 x 32, linear, repeat, 6 mip levels), period t3 y: R Worley fBm from 2, 4, 8 cells; G 4, 8, 16; B 8, 16 (two octaves); A 0 (spare).
 
-**`clouds_disturb`** (`RG16F` 3D, 128 x 64 x 128, linear, repeat): what entities carved, in cloud space. A texel is `floor(cloud / 2)` modulo the size: sample `texture(scCloudsDisturb, cloud / vec3(256.0, 128.0, 256.0))`, and only inside the window (t6); outside it nothing is carved. R is how much was carved (0 to 1), G the clock when it was carved (t1 z then; as a half float it is exact to a second below 2048 and to 2 seconds above). Remove `R * clamp(1 - age / heal, 0, 1)` of the density, `age = mod(t1.z - G, 4096)`: wakes drift with the cloud they cut and heal by themselves; the mod writes a texel only when it is carved again.
+**`clouds_disturb`** (`RG16F` 3D, 128 x 64 x 128, linear, repeat): what entities carved, in cloud space. A texel is `floor(cloud / 2)` modulo the size: sample `texture(scCloudsDisturb, cloud / vec3(256.0, 128.0, 256.0))`, and only inside the window (t6); outside it nothing is carved. R is how much was carved (0 to 1), G the clock when it was carved (t1 z then; rounded down to a half float, so up to 2 seconds early). Remove `R * clamp(1 - age / heal, 0, 1)` of the density, `age = mod(t1.z - G + 4100, 4096) - 4` (an age just below 0 stays just below 0 instead of turning into a whole turn of the clock): wakes drift with the cloud they cut and heal by themselves; the mod writes a texel only when it is carved again.
 
-- Each client tick, every entity whose box reaches into base - 8 to top + 8 (spectators aside) carves a capsule from where its box's centre was last tick to where it is now, each in the cloud space of its moment, radius `max(width, height) * 0.75 + 1` blocks plus 0.05 times its speed in blocks a second (a player flying at 25 blocks a second: 3.6 blocks): fully carved within half the radius, a smoothstep to nothing at the radius. A texel keeps the stronger of what is left of its old carving and the new one. A move over 16 blocks in a tick is a teleport: only its end is carved. The profile's `interact: false` carves nothing.
+- Each client tick, every entity whose box reaches into base - 8 to top + 8 (spectators aside) carves a capsule from where its box's centre was last tick to where it is now, each in the cloud space of its moment, radius `max(width, height) * 0.75 + 1` blocks plus 0.05 times its speed in blocks a second (a player flying at 25 blocks a second: 3.6 blocks): fully carved within half the radius, a smoothstep to nothing at the radius. Uncarved texels up to 3.5 blocks past the edge take the time too (R 0), so filtering between them and the carved ones keeps the edge soft. A texel keeps the stronger of what is left of its old carving and the new one. A move over 16 blocks in a tick is a teleport: only its end is carved. The profile's `interact: false` carves nothing.
 - Cleared: the slabs that enter the window as it moves (with the camera and the wind), a 16-texel brick nothing has carved for longer than heal + 2 seconds (else a wake would come back when the clock wraps), and everything on a wind wrap, a new dimension, a config reload or a jump in the game time. Changed boxes are uploaded on the next frame.
 
 **Costs and memory.** Video memory about 16 MB: the shape 9.6 MB with its mips, the wakes 4 MB, the map and the 2D noise 1 MB each, the detail 0.15 MB. On the heap 5 MB (copies of the wakes and the map), and about 45 MB for a moment while the noise is made. The render thread spent about 0.03 ms a frame on the clouds in the dev client (the info texture, the map's uploads, the wakes' boxes), the wakes about 0.01 ms a client tick with the camera flying through the layer.

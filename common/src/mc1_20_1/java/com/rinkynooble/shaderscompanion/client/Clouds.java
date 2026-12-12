@@ -34,7 +34,7 @@ import org.lwjgl.system.MemoryUtil;
  * {@code clouds_noise}, {@code clouds_shape} and {@code clouds_detail} (the noise, {@link CloudNoise}, generated once
  * per game) and {@code clouds_disturb} (what entities carved, {@link CloudDisturbance}). The settings are per dimension
  * ({@link CloudConfig}); a dimension without a profile is left to the pack (enabled 0). The wind and the clock run on
- * the world's game time, so every player sees the same clouds at the same moment.
+ * the world's time ({@link WorldClock}), so every player sees the same clouds at the same moment.
  */
 public final class Clouds {
     static final int PROTOCOL = 1;
@@ -66,7 +66,7 @@ public final class Clouds {
         return thread;
     });
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.CLOUDS);
+    private static final TextureDemand demand = new TextureDemand(CompanionTexture.CLOUDS, true);
     private static int shapeTexture;
     private static int detailTexture;
     private static int disturbTexture;
@@ -96,6 +96,7 @@ public final class Clouds {
     private static double offsetZ;
     private static double lastOffsetX = Double.NaN;
     private static double lastOffsetZ = Double.NaN;
+    private static double lastStampSeconds = Double.NaN;
     private static float clock;
     private static float rain;
     private static float thunder;
@@ -166,25 +167,16 @@ public final class Clouds {
      * Oculus as a 3D texture), or null for the mod's other names. Each bind counts as a request.
      */
     public static IntSupplier textureForPack(String location) {
-        if (SHAPE_NAME.equals(location)) {
-            return () -> {
-                CompanionTexture.countRequest(CompanionTexture.CLOUDS);
-                return shapeTexture;
-            };
-        }
-        if (DETAIL_NAME.equals(location)) {
-            return () -> {
-                CompanionTexture.countRequest(CompanionTexture.CLOUDS);
-                return detailTexture;
-            };
-        }
-        if (DISTURB_NAME.equals(location)) {
-            return () -> {
-                CompanionTexture.countRequest(CompanionTexture.CLOUDS);
-                return disturbTexture;
-            };
-        }
-        return null;
+        IntSupplier texture = switch (location) {
+            case SHAPE_NAME -> () -> shapeTexture;
+            case DETAIL_NAME -> () -> detailTexture;
+            case DISTURB_NAME -> () -> disturbTexture;
+            default -> null;
+        };
+        return texture == null ? null : () -> {
+            CompanionTexture.countRequest(CompanionTexture.CLOUDS);
+            return texture.getAsInt();
+        };
     }
 
     // The frame and the tick
@@ -235,7 +227,7 @@ public final class Clouds {
         if (!linked || level != mc.level || configVersion != CloudConfig.version() || p != profile) {
             start(mc.level, p);
         }
-        double seconds = (mc.level.getGameTime() + partialTick) / 20.0;
+        double seconds = WorldClock.seconds();
         rain = mc.level.getRainLevel(partialTick);
         thunder = mc.level.getThunderLevel(partialTick);
         clock = (float) floorMod(seconds, CloudDisturbance.CLOCK_PERIOD);
@@ -255,8 +247,6 @@ public final class Clouds {
             CloudDisturbance.place(position.x - offsetX, position.y, position.z - offsetZ, p.base, p.top);
             if (CloudDisturbance.pending()) {
                 try (PixelTransfer transfer = PixelTransfer.save3D()) {
-                    GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
-                    GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
                     CloudDisturbance.upload(disturbTexture);
                 }
             } else {
@@ -270,7 +260,7 @@ public final class Clouds {
             offsetZ = 0.0;
         }
         long infoStart = System.nanoTime();
-        writeInfo(noiseReady ? MAGIC : 0.0F, p);
+        writeInfo(noiseReady ? MAGIC : 0.0F, noiseReady ? p : null);
         part(2, System.nanoTime() - infoStart);
         status = statusLine(p, dimension);
     }
@@ -288,7 +278,11 @@ public final class Clouds {
         configVersion = CloudConfig.version();
         lastOffsetX = Double.NaN;
         lastOffsetZ = Double.NaN;
+        lastStampSeconds = Double.NaN;
         CloudDisturbance.clear();
+        if (p != null) {
+            CloudConfig.reportUnknownBiomes(p, world.registryAccess());
+        }
         if (!disturbAllocated) {
             disturbAllocated = true;
             try (PixelTransfer transfer = PixelTransfer.save3D()) {
@@ -318,7 +312,7 @@ public final class Clouds {
 
     /** The world is unloading. */
     public static void forgetWorld() {
-        linked = false;
+        unlink();
         level = null;
         CloudClimate.stop();
         CloudDisturbance.clear();
@@ -340,16 +334,18 @@ public final class Clouds {
                 CloudDisturbance.entitiesLastTick = 0;
                 return;
             }
-            // Entities are where they will be drawn at the next tick (game time + 1), and were where they are drawn now
-            double before = mc.level.getGameTime() / 20.0;
-            double now = (mc.level.getGameTime() + 1) / 20.0;
+            // Entities are where they will be drawn at the next tick, and were where they were at the last one: the wind's
+            // offsets of those moments by the clock the clouds are drawn with
+            double now = WorldClock.seconds() + 0.05;
+            double before = Double.isNaN(lastStampSeconds) ? now - 0.05 : lastStampSeconds;
+            lastStampSeconds = now;
             double beforeX = floorMod(p.windX() * before, WRAP);
             double beforeZ = floorMod(p.windZ() * before, WRAP);
             double nowX = floorMod(p.windX() * now, WRAP);
             double nowZ = floorMod(p.windZ() * now, WRAP);
             if (Math.abs(nowX - beforeX) < WRAP / 2 && Math.abs(nowZ - beforeZ) < WRAP / 2) {
                 // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
-                CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now, CloudDisturbance.CLOCK_PERIOD), now);
+                CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now - 0.05, CloudDisturbance.CLOCK_PERIOD), now);
             }
             Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
             CloudClimate.tick(mc.level, camera.x, camera.z);
@@ -435,7 +431,7 @@ public final class Clouds {
         if (noiseReady) {
             return;
         }
-        if (noiseJob == null) {
+        if (noise == null && noiseJob == null) {
             noiseJob = CompletableFuture.supplyAsync(CloudNoise::generate, WORKER);
             return;
         }
@@ -444,13 +440,12 @@ public final class Clouds {
                 return;
             }
             noise = noiseJob.join();
+            noiseJob = null;
             noiseMillis = noise.nanos() / 1_000_000;
             ShadersCompanion.LOGGER.info("Shaders Companion clouds: noise generated in {}", noise.summary());
             noiseStep = 0;
         }
         try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_IMAGE_HEIGHT, 0);
-            GL11C.glPixelStorei(GL12C.GL_UNPACK_SKIP_IMAGES, 0);
             uploadNoiseStep(noiseStep++);
         }
     }

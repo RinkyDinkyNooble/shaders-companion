@@ -18,6 +18,7 @@
     "MaterialMappingMixin",
     "RenderBuffersMixin",
     "ShadowCullingMixin",
+    "SystemTimeUniformsMixin",
     "TaczArmMixin",
     "TaczFirstPersonMixin",
     "TaczGunVboMixin"

@@ -22,7 +22,9 @@ import org.lwjgl.system.MemoryUtil;
  * Each client tick, every entity whose box reaches into the layer (base - 8 to top + 8) carves a capsule from where it
  * was last tick to where it is (both in the cloud space of their moment), radius {@code max(width, height) * 0.75 + 1}
  * blocks plus 0.05 times its speed in blocks a second: fully inside half the radius, fading to nothing at the radius. A
- * texel keeps the stronger of what is left of its old carving and the new one. Slabs entering the window are cleared
+ * texel keeps the stronger of what is left of its old carving and the new one. The uncarved texels just outside a capsule
+ * take its time too (with nothing carved), since the pack reads both channels filtered: a time of 0 there would age the
+ * wake's edge by thousands of seconds and cut it off hard. Times are rounded down, never ahead of the clock. Slabs entering the window are cleared
  * (those nothing carved since they were last cleared are zero already and left alone); a 16-texel brick nothing carved
  * for longer than the heal time is cleared too (the clock wraps after 4096 seconds, which would bring an old wake
  * back); everything on a wind wrap, a new dimension, a config reload and a time jump. Changed boxes are uploaded on the
@@ -41,6 +43,8 @@ final class CloudDisturbance {
     /** A move longer than this in one tick is a teleport: only the end is carved. */
     private static final double TELEPORT = 16.0;
     private static final int BOXES_PER_FRAME = 96;
+    /** Uncarved texels this far past a capsule's edge (blocks) take its time: every texel the filter reads beside a carved one. */
+    private static final double RIM = TEXEL * 1.75;
 
     /** R, G per texel as half floats, x fastest, then y, then z (as the texture). */
     private static final short[] data = new short[SX * SY * SZ * 2];
@@ -211,12 +215,13 @@ final class CloudDisturbance {
 
     /** Carves a capsule; returns the texels written. */
     static int stamp(double ax, double ay, double az, double bx, double by, double bz, double radius, float clock, float heal, double seconds) {
-        int x0 = Math.max(centreX - SX / 2, (int) Math.floor((Math.min(ax, bx) - radius) / TEXEL));
-        int x1 = Math.min(centreX + SX / 2 - 1, (int) Math.floor((Math.max(ax, bx) + radius) / TEXEL));
-        int y0 = Math.max(centreY - SY / 2, (int) Math.floor((Math.min(ay, by) - radius) / TEXEL));
-        int y1 = Math.min(centreY + SY / 2 - 1, (int) Math.floor((Math.max(ay, by) + radius) / TEXEL));
-        int z0 = Math.max(centreZ - SZ / 2, (int) Math.floor((Math.min(az, bz) - radius) / TEXEL));
-        int z1 = Math.min(centreZ + SZ / 2 - 1, (int) Math.floor((Math.max(az, bz) + radius) / TEXEL));
+        double rim = radius + RIM;
+        int x0 = Math.max(centreX - SX / 2, (int) Math.floor((Math.min(ax, bx) - rim) / TEXEL));
+        int x1 = Math.min(centreX + SX / 2 - 1, (int) Math.floor((Math.max(ax, bx) + rim) / TEXEL));
+        int y0 = Math.max(centreY - SY / 2, (int) Math.floor((Math.min(ay, by) - rim) / TEXEL));
+        int y1 = Math.min(centreY + SY / 2 - 1, (int) Math.floor((Math.max(ay, by) + rim) / TEXEL));
+        int z0 = Math.max(centreZ - SZ / 2, (int) Math.floor((Math.min(az, bz) - rim) / TEXEL));
+        int z1 = Math.min(centreZ + SZ / 2 - 1, (int) Math.floor((Math.max(az, bz) + rim) / TEXEL));
         if (x0 > x1 || y0 > y1 || z0 > z1) {
             return 0;
         }
@@ -225,7 +230,7 @@ final class CloudDisturbance {
         double dz = bz - az;
         double length2 = dx * dx + dy * dy + dz * dz;
         double inner = radius * 0.5;
-        short now = toHalf(clock);
+        short now = toHalfDown(clock);
         float stored = fromHalf(now);
         int written = 0;
         for (int tz = z0; tz <= z1; tz++) {
@@ -241,16 +246,16 @@ final class CloudDisturbance {
                     double ey = py - dy * t;
                     double ez = pz - dz * t;
                     double distance = Math.sqrt(ex * ex + ey * ey + ez * ez);
-                    if (distance >= radius) {
+                    if (distance >= rim) {
                         continue;
                     }
-                    float strength = distance <= inner ? 1.0F : (float) (1.0 - smooth((distance - inner) / (radius - inner)));
+                    float strength = distance <= inner ? 1.0F : distance >= radius ? 0.0F : (float) (1.0 - smooth((distance - inner) / (radius - inner)));
                     int sx = Math.floorMod(tx, SX);
                     int i = ((sz * SY + sy) * SX + sx) * 2;
                     float carved = fromHalf(data[i]);
                     float age = Math.floorMod((int) Math.floor(stored - fromHalf(data[i + 1])), (int) CLOCK_PERIOD);
                     float left = carved * Math.max(0.0F, 1.0F - age / heal);
-                    if (strength <= left + 1.0F / 512.0F) {
+                    if (strength <= left + 1.0F / 512.0F && (left > 0.0F || data[i + 1] == now)) {
                         continue;
                     }
                     data[i] = toHalf(strength);
@@ -382,11 +387,6 @@ final class CloudDisturbance {
         GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, box[0], box[1], box[2], box[3], box[4], box[5], GL30C.GL_RG, GL30C.GL_HALF_FLOAT, zeros);
     }
 
-    /** Boxes still waiting to be uploaded. */
-    static int waiting() {
-        return dirty.size();
-    }
-
     /**
      * The slice at a cloud-space height for a picture: 2 x 128 by 128, left what was carved, right what is left of it now
      * (ABGR ints, the window's lowest corner at the top left).
@@ -394,7 +394,7 @@ final class CloudDisturbance {
     static int[] picture(double y, float clock, float heal) {
         int ty = Math.floorMod((int) Math.floor(y / TEXEL), SY);
         int[] pixels = new int[SX * 2 * SZ];
-        float stored = fromHalf(toHalf(clock));
+        float stored = fromHalf(toHalfDown(clock));
         for (int z = 0; z < SZ; z++) {
             int sz = Math.floorMod(centreZ - SZ / 2 + z, SZ);
             for (int x = 0; x < SX; x++) {
@@ -442,6 +442,12 @@ final class CloudDisturbance {
         // Round to nearest (a carry into the exponent is right)
         half += (mantissa >>> 12) & 1;
         return (short) Math.min(half, 0x7BFF);
+    }
+
+    /** The largest half float not above a value of at least 0. */
+    static short toHalfDown(float value) {
+        short half = toHalf(value);
+        return half > 0 && fromHalf(half) > value ? (short) (half - 1) : half;
     }
 
     static float fromHalf(short half) {
