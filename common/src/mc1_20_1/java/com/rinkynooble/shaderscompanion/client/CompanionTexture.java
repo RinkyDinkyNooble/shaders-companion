@@ -46,9 +46,11 @@ final class CompanionTexture extends AbstractTexture {
     static final int CLOUDS = FLUIDS + 1;
     /** The fog's textures ({@link Fog}). */
     static final int FOG = CLOUDS + 1;
+    /** The fog's flow ({@link FogFlow}), simulated only for a pack that reads it. */
+    static final int FOG_FLOW = FOG + 1;
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[FOG + 1];
+    private static final long[] requests = new long[FOG_FLOW + 1];
 
     private final int group;
     private final int internalFormat;

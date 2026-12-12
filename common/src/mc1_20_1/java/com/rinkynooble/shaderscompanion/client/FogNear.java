@@ -50,6 +50,9 @@ final class FogNear {
     private static int texture;
     private static int width;
     private static int sections;
+    private static int minX;
+    private static int minY;
+    private static int minZ;
     private static final int SECTIONS_Y = HEIGHT / 16;
     private static long[] slotSection = new long[0];
     private static int[] slotPasses = new int[0];
@@ -101,6 +104,19 @@ final class FogNear {
     /** The window's width in blocks while the field is kept, else 0. */
     static int width() {
         return width;
+    }
+
+    /** The window's lowest block, as of the last update. */
+    static int minX() {
+        return minX;
+    }
+
+    static int minY() {
+        return minY;
+    }
+
+    static int minZ() {
+        return minZ;
     }
 
     private static boolean available() {
@@ -208,6 +224,9 @@ final class FogNear {
         if (wanted != width) {
             allocate(wanted);
         }
+        minX = (cameraX - sections / 2) * 16;
+        minY = (cameraY - SECTIONS_Y / 2) * 16;
+        minZ = (cameraZ - sections / 2) * 16;
         readTimer();
         int[] saved = null;
         int first = 0;
@@ -227,7 +246,7 @@ final class FogNear {
                 continue;
             }
             if (saved == null) {
-                saved = bind(cameraX, cameraY, cameraZ);
+                saved = bind();
             }
             pass(x, y, z, true);
             slotSection[slot] = key;
@@ -249,7 +268,7 @@ final class FogNear {
                 continue;
             }
             if (saved == null) {
-                saved = bind(cameraX, cameraY, cameraZ);
+                saved = bind();
             }
             pass(x, y, z, false);
             slotPasses[slot]--;
@@ -272,7 +291,7 @@ final class FogNear {
     }
 
     /** Binds the program, the lattice and the field; returns what was bound before (as LatticeField does). */
-    private static int[] bind(int cameraX, int cameraY, int cameraZ) {
+    private static int[] bind() {
         int[] saved = new int[4 + 6];
         saved[0] = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         saved[1] = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
@@ -292,7 +311,7 @@ final class FogNear {
         GL20C.glUniform3i(uLatticeMin, Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
         GL20C.glUniform3i(uLatticeSize, Lattice.width(), Lattice.HEIGHT, Lattice.width());
         GL20C.glUniform1i(uLog2Width, Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform3i(uNearMin, (cameraX - sections / 2) * 16, (cameraY - SECTIONS_Y / 2) * 16, (cameraZ - sections / 2) * 16);
+        GL20C.glUniform3i(uNearMin, minX, minY, minZ);
         GL20C.glUniform3i(uNearSize, width, HEIGHT, width);
         if (!pending[nextQuery]) {
             GL33C.glQueryCounter(queries[nextQuery * 2], GL33C.GL_TIMESTAMP);

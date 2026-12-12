@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.forge;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
@@ -10,10 +11,13 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 
@@ -32,6 +36,7 @@ final class ForgeClient {
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onChunkUnload);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onClientTick);
         MinecraftForge.EVENT_BUS.addListener(FarTerrain::onRenderFog);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ForgeClient::onOverlay);
     }
 
     private static void onClientSetup(FMLClientSetupEvent event) {
@@ -40,6 +45,17 @@ final class ForgeClient {
 
     private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
         event.registerAboveAll("cube_debug", DebugOverlay::render);
+    }
+
+    /**
+     * Turns depth writes on at the vignette, the HUD's first vanilla overlay. The vanilla vignette ends by turning them
+     * on; Oculus skips it for packs with "vignette = false", and a mod's overlay below it (Superb Warfare's vehicle HUD)
+     * leaves them off. Without them an item's inside is drawn over its outside in the hotbar.
+     */
+    private static void onOverlay(RenderGuiOverlayEvent.Pre event) {
+        if (event.getOverlay() == VanillaGuiOverlay.VIGNETTE.type()) {
+            RenderSystem.depthMask(true);
+        }
     }
 
     private static void onModelsBaked(ModelEvent.BakingCompleted event) {

@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
@@ -28,24 +29,30 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * World-space fog (API.md, "Fog"; research/fog/PLAN.md): the mod keeps where fog is in the world, the shader pack draws and
- * lights it. Three textures, written only while the pack binds them: {@code fog_info} (the weather of the fog, its look,
- * every frame), {@code fog_map} (where the land collects fog, {@link FogGround}) and {@code fog_near} (outside air, sky light
- * and lamp light around the camera, {@link FogNear}). Nothing in them depends on where the camera looks from, so the fog of
- * a cave is the same seen from inside and from outside. The settings are per dimension ({@link FogConfig}); a dimension
- * without a profile is left to the pack (enabled 0). Wind and time of day follow the world, so every player sees the same.
+ * lights it. Textures written only while the pack binds them: {@code fog_info} (the weather of the fog and the layers of its
+ * styles as they are now, every frame), {@code fog_map} (where the land collects fog and which styles its biomes have,
+ * {@link FogGround}), {@code fog_near} (outside air, sky light and lamp light around the camera, {@link FogNear}) and, for a
+ * pack that asks for it, {@code fog_flow} (the air's movement around the camera, {@link FogFlow}). Nothing in them depends on
+ * where the camera looks from, so the fog of a cave is the same seen from inside and from outside. The settings are per
+ * dimension and biome ({@link FogConfig}); a dimension without a profile is left to the pack (enabled 0). Wind and time of
+ * day follow the world, so every player sees the same, but for the flow's eddies.
  */
 public final class Fog {
-    static final int PROTOCOL = 1;
+    static final int PROTOCOL = 2;
     static final float MAGIC = 4246.0F;
-    static final int INFO_WIDTH = 8;
-    /** The wind's offset wraps here. */
-    private static final double WRAP = 65536.0;
+    /** Texels of a layer, the info texture's width (a style's layers side by side) and height (the head, then a row per style). */
+    private static final int LAYER_TEXELS = 4;
+    static final int INFO_WIDTH = FogConfig.MAX_LAYERS * LAYER_TEXELS;
+    static final int INFO_HEIGHT = 1 + FogConfig.MAX_STYLES;
+    /** Extinction per block of a layer of density 1. */
+    private static final float EXTINCTION = 0.03F;
+    /** A layer's drift wraps after this many of its billows: its noise repeats there at every size the pack draws it in. */
+    private static final double WRAP_BILLOWS = 384.0;
     /** Seconds in which the ground gets wet in rain, and dries after it. */
     private static final double WETTING = 40.0;
     private static final double DRYING = 150.0;
 
     static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.FOG, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
-    static final CompanionTexture MAP = new CompanionTexture(CompanionTexture.FOG, GL30C.GL_RGBA16F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_LINEAR).repeating();
 
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Shaders Companion fog");
@@ -64,7 +71,9 @@ public final class Fog {
     /** How wet the ground is from rain, 0 to 1 (NaN: take the rain's as it is, on joining). */
     private static double wetness = Double.NaN;
     private static double lastSeconds;
-    private static final float[] info = new float[INFO_WIDTH * 4];
+    private static float rain;
+    private static float time;
+    private static final float[] info = new float[INFO_WIDTH * INFO_HEIGHT * 4];
     private static FloatBuffer infoBuffer;
     public static String status = "not started";
     private static double millisAverage;
@@ -74,19 +83,35 @@ public final class Fog {
 
     static void register(TextureManager manager) {
         manager.register(new ResourceLocation(ShadersCompanion.MOD_ID, "fog_info"), INFO);
-        manager.register(new ResourceLocation(ShadersCompanion.MOD_ID, "fog_map"), MAP);
-        INFO.allocate(INFO_WIDTH, 1);
-        MAP.allocate(1, 1);
+        INFO.allocate(INFO_WIDTH, INFO_HEIGHT);
+        FogGround.register();
         FogNear.register();
+        FogFlow.register();
         FogConfig.load();
     }
 
-    /** The 3D texture a pack binds for {@code shaderscompanion:fog_near}, or null for other names; it needs the lattice kept. */
+    /**
+     * The 3D texture a pack binds for {@code shaderscompanion:fog_map}, {@code fog_near} or {@code fog_flow}, or null for
+     * other names. The last two need the lattice kept.
+     */
     public static IntSupplier textureForPack(String location) {
-        return !FogNear.NAME.equals(location) ? null : () -> {
-            CompanionTexture.countRequest(CompanionTexture.FOG);
-            CompanionTexture.countRequest(CompanionTexture.LATTICE);
-            return FogNear.texture();
+        return switch (location) {
+            case "fog_map" -> () -> {
+                CompanionTexture.countRequest(CompanionTexture.FOG);
+                return FogGround.texture();
+            };
+            case FogNear.NAME -> () -> {
+                CompanionTexture.countRequest(CompanionTexture.FOG);
+                CompanionTexture.countRequest(CompanionTexture.LATTICE);
+                return FogNear.texture();
+            };
+            case FogFlow.NAME -> () -> {
+                CompanionTexture.countRequest(CompanionTexture.FOG);
+                CompanionTexture.countRequest(CompanionTexture.LATTICE);
+                CompanionTexture.countRequest(CompanionTexture.FOG_FLOW);
+                return FogFlow.texture();
+            };
+            default -> null;
         };
     }
 
@@ -122,6 +147,7 @@ public final class Fog {
         if (!linked || level != mc.level || configVersion != FogConfig.version()) {
             if (level != mc.level) {
                 wetness = Double.NaN;
+                FogFlow.reset();
             }
             linked = true;
             level = mc.level;
@@ -134,22 +160,26 @@ public final class Fog {
             }
         }
         if (p == null) {
-            writeInfo(0.0F, null, 0.0F);
+            writeInfo(0.0F, null, null, partialTick);
             status = "no profile for " + dimension + " in " + FogConfig.FILE + ": the shader pack's own fog";
             return;
         }
         FogGround.frame();
         Vec3 at = camera.getPosition();
         boolean near = FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
-        float amount = amount(p, mc.level, partialTick);
-        writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, amount);
-        status = String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour and weather (ground %.0f%% wet); %s; %s; render thread %.3f ms a frame", dimension,
-                amount * 100.0F, wetness * 100.0, FogGround.status(), near ? FogNear.status() : "near field waiting for the lattice", millisAverage);
+        updateWeather(mc.level, partialTick);
+        double seconds = WorldClock.seconds();
+        FogFlow.frame(mc.level, at, p.wind(1.0, 0.0), seconds, mc.isPaused(), partialTick);
+        writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, camera, partialTick);
+        status = String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour and weather (ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
+                dimension, amount(p.hours) * 100.0F, wetness * 100.0, p.styles.isEmpty() ? "none" : String.join(", ", p.styles.stream().map(FogConfig.Style::name).toList()),
+                FogGround.status(), near ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
     }
 
-    /** How much of its fog a place has now, 0 to 1: the hour's share, at least the rain's, and what wet ground gives off after it. */
-    private static float amount(FogConfig.Profile p, ClientLevel world, float partialTick) {
-        float rain = world.getRainLevel(partialTick);
+    /** The hour, the rain and how wet the ground is, for {@link #amount}. */
+    private static void updateWeather(ClientLevel world, float partialTick) {
+        rain = world.getRainLevel(partialTick);
+        time = world.dimensionType().hasFixedTime() ? 0.77F : world.getTimeOfDay(partialTick);
         double seconds = WorldClock.seconds();
         double elapsed = Math.max(0.0, Math.min(1.0, seconds - lastSeconds));
         lastSeconds = seconds;
@@ -157,42 +187,45 @@ public final class Fog {
             wetness = rain;
         }
         wetness += (rain - wetness) * (1.0 - Math.exp(-elapsed / (rain > wetness ? WETTING : DRYING)));
-        float hour = hour(p, world.dimensionType().hasFixedTime() ? 0.77F : world.getTimeOfDay(partialTick));
-        return Math.max(hour, Math.max(p.rain * rain, p.afterRain * (float) wetness * (1.0F - rain)));
+    }
+
+    /** How much of its fog a place or a layer has now, 0 to 1: the hour's share, at least the rain's, and what wet ground gives off after it. */
+    private static float amount(FogConfig.Hours hours) {
+        return Math.max(hour(hours, time), Math.max(hours.rain() * rain, hours.afterRain() * (float) wetness * (1.0F - rain)));
     }
 
     /**
      * The hour's share; {@code time} as Minecraft's getTimeOfDay: 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise. Fog
      * gathers through the night, is thickest just after sunrise and burns off within about two hours (of 24) of sun.
      */
-    static float hour(FogConfig.Profile p, float time) {
+    static float hour(FogConfig.Hours p, float time) {
         float t = time - (float) Math.floor(time);
         if (t < 0.17F) {
-            return p.noon;
+            return p.noon();
         }
         if (t < 0.25F) {
-            return Mth.lerp(ease((t - 0.17F) / 0.08F), p.noon, p.dusk);
+            return Mth.lerp(ease((t - 0.17F) / 0.08F), p.noon(), p.dusk());
         }
         if (t < 0.4F) {
-            return Mth.lerp(ease((t - 0.25F) / 0.15F), p.dusk, p.night);
+            return Mth.lerp(ease((t - 0.25F) / 0.15F), p.dusk(), p.night());
         }
         if (t < 0.66F) {
-            return p.night;
+            return p.night();
         }
         if (t < 0.755F) {
-            return Mth.lerp(ease((t - 0.66F) / 0.095F), p.night, p.dawn);
+            return Mth.lerp(ease((t - 0.66F) / 0.095F), p.night(), p.dawn());
         }
         if (t < 0.785F) {
-            return p.dawn;
+            return p.dawn();
         }
-        return t < 0.88F ? Mth.lerp(ease((t - 0.785F) / 0.095F), p.dawn, p.noon) : p.noon;
+        return t < 0.88F ? Mth.lerp(ease((t - 0.785F) / 0.095F), p.dawn(), p.noon()) : p.noon();
     }
 
     private static float ease(float v) {
         return v * v * (3.0F - 2.0F * v);
     }
 
-    private static void writeInfo(float magic, FogConfig.Profile p, float amount) {
+    private static void writeInfo(float magic, FogConfig.Profile p, Camera camera, float partialTick) {
         float[] t = info;
         Arrays.fill(t, 0.0F);
         t[0] = magic;
@@ -201,26 +234,103 @@ public final class Fog {
         t[3] = magic != 0.0F && Lattice.kept() ? FogNear.width() : 0.0F;
         if (p != null) {
             double seconds = WorldClock.seconds();
-            t[4] = (float) wrap(p.windX() * seconds, WRAP);
-            t[5] = (float) wrap(p.windZ() * seconds, WRAP);
-            t[6] = (float) wrap(seconds, 4096.0);
-            t[7] = Double.isNaN(wetness) ? 0.0F : (float) wetness;
-            t[8] = amount;
-            t[9] = p.density;
-            t[10] = p.lampGlow;
-            t[11] = FogGround.TEXEL;
-            t[12] = p.color[0];
-            t[13] = p.color[1];
-            t[14] = p.color[2];
-            t[16] = FogGround.centreBlockX();
-            t[17] = FogGround.centreBlockZ();
+            t[4] = p.styles.size();
+            t[5] = (float) wrap(seconds, 4096.0);
+            t[6] = Double.isNaN(wetness) ? 0.0F : (float) wetness;
+            t[7] = p.lampGlow;
+            t[8] = p.color[0];
+            t[9] = p.color[1];
+            t[10] = p.color[2];
+            t[11] = -1.0E30F;
+            t[12] = FogGround.centreBlockX();
+            t[13] = FogGround.centreBlockZ();
+            t[14] = FogGround.TEXEL;
+            if (FogFlow.width() > 0) {
+                t[16] = FogFlow.minX();
+                t[17] = FogFlow.minY();
+                t[18] = FogFlow.minZ();
+                t[19] = FogFlow.width();
+                t[20] = FogFlow.windX();
+                t[21] = FogFlow.windZ();
+                t[22] = FogFlow.HEIGHT;
+            }
+            t[23] = -1.0E30F;
+            writeCabin(t, camera, partialTick);
+            for (int s = 0; s < p.styles.size(); s++) {
+                writeStyle(t, (1 + s) * INFO_WIDTH * 4, p, p.styles.get(s), seconds);
+            }
         }
         if (infoBuffer == null) {
-            infoBuffer = MemoryUtil.memAllocFloat(INFO_WIDTH * 4);
+            infoBuffer = MemoryUtil.memAllocFloat(info.length);
         }
         infoBuffer.clear();
         infoBuffer.put(t).flip();
-        INFO.writeRow(infoBuffer, INFO_WIDTH);
+        INFO.writeRows(infoBuffer, INFO_WIDTH, INFO_HEIGHT);
+    }
+
+    /** The box around a closed vehicle's rider that has no fog (texels 6 and 7 of the head), as the camera's entity rides one. */
+    private static void writeCabin(float[] t, Camera camera, float partialTick) {
+        Entity rider = camera.getEntity();
+        Entity vehicle = rider == null ? null : rider.getVehicle();
+        FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.cabin(vehicle);
+        if (cabin == null) {
+            return;
+        }
+        Vec3 middle = rider.getEyePosition(partialTick).subtract(camera.getPosition());
+        t[24] = (float) middle.x;
+        t[25] = (float) middle.y;
+        t[26] = (float) middle.z;
+        t[27] = (float) Math.toRadians(vehicle.getViewYRot(partialTick));
+        t[28] = cabin.width();
+        t[29] = cabin.height();
+        t[30] = cabin.length();
+        t[31] = 1.0F;
+    }
+
+    /**
+     * A style's layers that have fog at this hour, side by side from its row's start: (what its height counts from, how
+     * strictly it gathers in 31 steps << 2 and how far from its middle it reaches << 7; height, or the share of the hour for
+     * the hollows; half its thickness; extinction per block now), (tint, gathers), (patches,
+     * swell, size, soft), (drift x, drift z, a number of its own, wind speed times). One of extinction 0 ends them.
+     * Raises the head's most layers of any style and highest reach of any layer above the ground and in the world.
+     */
+    private static void writeStyle(float[] t, int at, FogConfig.Profile p, FogConfig.Style style, double seconds) {
+        int written = 0;
+        for (int l = 0; l < style.layers().size(); l++) {
+            FogConfig.Layer layer = style.layers().get(l);
+            float amount = amount(layer.hours() == null ? p.hours : layer.hours());
+            float extinction = EXTINCTION * p.density * layer.density() * amount;
+            if (extinction < 1.0E-5F) {
+                continue;
+            }
+            boolean hollows = layer.from() == FogConfig.FROM_HOLLOWS;
+            boolean land = layer.from() == FogConfig.FROM_LAND;
+            float reach = layer.thickness() * 0.8F + layer.swell();
+            t[at] = layer.from() | Math.round(layer.gathers() * 31.0F) << 2 | Mth.ceil(hollows ? layer.swell() : reach) << 7;
+            t[at + 1] = hollows ? amount : land ? layer.height() * p.height : layer.height();
+            t[at + 2] = hollows ? layer.thickness() / 12.0F : layer.thickness() * 0.5F;
+            t[at + 3] = extinction;
+            if (layer.from() == FogConfig.FROM_ALTITUDE) {
+                t[23] = Math.max(t[23], layer.height() + reach);
+            } else {
+                // (the pack adds twice the mist's depth in the map, enough for hollows of ordinary thickness)
+                t[11] = Math.max(t[11], !hollows ? t[at + 1] + reach : t[at + 2] > 1.2F ? 70.0F * p.height * t[at + 2] : layer.swell() + 6.0F);
+            }
+            System.arraycopy(layer.color(), 0, t, at + 4, 3);
+            t[at + 7] = layer.gathers();
+            t[at + 8] = layer.patches();
+            t[at + 9] = layer.swell();
+            t[at + 10] = layer.size();
+            t[at + 11] = layer.soft();
+            double[] wind = p.wind(layer.wind(), layer.turn());
+            double period = WRAP_BILLOWS * layer.size();
+            t[at + 12] = (float) wrap(wind[0] * seconds, period);
+            t[at + 13] = (float) wrap(wind[1] * seconds, period);
+            t[at + 14] = l;
+            t[at + 15] = layer.wind();
+            at += LAYER_TEXELS * 4;
+            t[15] = Math.max(t[15], ++written);
+        }
     }
 
     private static double wrap(double value, double period) {
@@ -233,9 +343,10 @@ public final class Fog {
             linked = false;
             level = null;
             FogGround.stop();
+            FogGround.release();
             FogNear.release();
-            MAP.allocate(1, 1);
-            writeInfo(0.0F, null, 0.0F);
+            FogFlow.release();
+            writeInfo(0.0F, null, null, 0.0F);
         }
     }
 
@@ -270,7 +381,7 @@ public final class Fog {
         ShadersCompanion.LOGGER.error("Shaders Companion stopped the fog after an error", t);
         try {
             FogGround.stop();
-            writeInfo(0.0F, null, 0.0F);
+            writeInfo(0.0F, null, null, 0.0F);
         } catch (Throwable ignored) {
             // The info keeps what it had
         }
@@ -296,7 +407,13 @@ public final class Fog {
         int z = Mth.floor(at.z);
         float[] map = FogGround.valueForChecks(x, z);
         int[] near = FogNear.texelForChecks(x, y, z);
-        return (map == null ? "map not ready" : String.format(Locale.ROOT, "ground %.1f, fog up to %.1f, amount %.2f, moisture %.2f", map[1], map[0], map[2], map[3]))
+        StringBuilder styles = new StringBuilder();
+        for (int s = 0; map != null && profile != null && s < profile.styles.size(); s++) {
+            if (map[4 + s] > 0.005F) {
+                styles.append(String.format(Locale.ROOT, ", %s %.2f", profile.styles.get(s).name(), map[4 + s]));
+            }
+        }
+        return (map == null ? "map not ready" : String.format(Locale.ROOT, "ground %.1f, mist up to %.1f, collects %.2f, moisture %.2f%s", map[1], map[0], map[2], map[3], styles))
                 + (near == null ? "; no near field" : String.format(Locale.ROOT, "; outside air %.2f, sky light %.2f, lamp light %.2f", near[2] / 255.0, near[0] / 255.0,
                 near[1] / 255.0));
     }

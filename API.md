@@ -325,7 +325,7 @@ All layer textures use nearest filtering; read them with `texelFetch` at the pix
 
 **The chunk edge.** Nothing is drawn within the chunk terrain radius of the camera, horizontally (a cylinder, as Embeddium culls sections) and vertically. Embeddium's chunks reach about a chunk farther, so the two overlap by about a chunk; show far terrain only where the chunk terrain drew nothing (its solid depth is 1). Chunks Embeddium hasn't built yet inside that radius aren't covered in protocol 1. In the overlap the far terrain holds thin blocks (snow layers, slabs, fence gaps) as whole voxels, so its depth there can lie up to about a block in front of the chunk terrain's: never compare the two depths to choose between them.
 
-**Dimensions**: drawn in every dimension. Where the dimension has sky light and no ceiling (the overworld), caves and closed rooms are left out at every detail level (air the sky doesn't reach counts as solid, so a cave mouth is closed); in the Nether and the End every air voxel is dark, so their far terrain keeps its caves and open spaces at every level, the Nether's roof included (its underside from below, its top from above). Far texels there carry sky light 0, as the chunk terrain's do: light them as the dimension's chunk terrain.
+**Dimensions**: drawn in every dimension. Where the dimension has sky light and no ceiling (the overworld), caves and closed rooms are left out at every detail level (air the sky doesn't reach counts as solid, so a cave mouth is closed), except seen from inside near the chunk edge: up to about 40 blocks past the chunk terrain radius the caves' own walls are drawn (sky light 0), closed with stone where they go on farther, so a cave that runs out of the chunk terrain shows dark rock; in the Nether and the End every air voxel is dark, so their far terrain keeps its caves and open spaces at every level, the Nether's roof included (its underside from below, its top from above). Far texels there carry sky light 0, as the chunk terrain's do: light them as the dimension's chunk terrain.
 
 **Not drawn:** without OpenGL 4.3, while a Voxy mod is loaded (unless the player sets `farTerrain = companion`), and while the player's far terrain is off (`farStore`, `farTerrain`). The cube and the mirror views draw the far terrain whenever it is on, Voxy or not ("What is drawn in the cube"). The mod doesn't check for Distant Horizons: with it installed, both far terrains are drawn.
 
@@ -370,38 +370,56 @@ The world's own time in seconds, for motion every player should see alike, such 
 - The game time / 20 (which the server counts and sends to everyone; the server doesn't need the mod), not the time of day: it doesn't stop or jump when someone sleeps or sets the time. Modulo 65536 seconds, so it starts over every 18 hours or so of world time, at the same moment for everyone.
 - Smooth from frame to frame: it runs on real time and works off its difference from the game time by running up to twice as fast or standing still, so a slow server doesn't make things twitch. A difference of more than 5 seconds is taken over at once. It stands still while the game is paused.
 
-## Fog (experimental; 1.20.1, fog protocol 1)
+## Fog (experimental; 1.20.1, fog protocol 2)
 
 ```properties
 customTexture.scFogInfo = shaderscompanion:fog_info
 customTexture.scFogMap = shaderscompanion:fog_map
 customTexture.scFogNear = shaderscompanion:fog_near
+customTexture.scFogFlow = shaderscompanion:fog_flow
 ```
 ```glsl
 uniform sampler2D scFogInfo;
-uniform sampler2D scFogMap;
+uniform sampler3D scFogMap;
 uniform sampler3D scFogNear;
+uniform sampler3D scFogFlow;
 ```
 
-World-space fog: the mod says where fog is in the world, the pack shapes, lights and draws it. Nothing in these textures depends on where the camera stands or looks (only on what is loaded around it), so fog read from them is the same seen from inside a cave and from in front of it. Written only while the pack binds any of them; `fog_near` also keeps the lattice. Without the mod Oculus binds Minecraft's 16 x 16 missing texture: check the size and the magic.
+World-space fog: the mod says where fog is in the world, the pack shapes, lights and draws it. Nothing in these textures depends on where the camera stands or looks (only on what is loaded around it), so fog read from them is the same seen from inside a cave and from in front of it. Written only while the pack binds any of them; `fog_near` and `fog_flow` also keep the lattice, and the flow is simulated only while the pack binds `fog_flow` (leave its line out for plain fog). Without the mod Oculus binds Minecraft's 16 x 16 missing texture: check the size and the magic.
 
-**`fog_info`** (`RGBA32F`, 8 x 1, `texelFetch` row 0), every frame:
+Fog is made of **styles**, stacks of up to 6 layers, set in the config. A dimension uses up to 8; its biomes each have one, and where biomes meet, their styles blend.
+
+**`fog_info`** (`RGBA32F`, 24 x 9, `texelFetch`), every frame. Row 0, the head:
 
 | Texel | Values |
 |---|---|
-| 0 | `(4246 magic, protocol 1, enabled, near width)`: the magic is 0 while the fog isn't kept and for the first moment in a world; enabled is 0 in a dimension without a profile (the texels below are 0 then: draw your own fog); near width is `fog_near`'s width in blocks, 0 while there is none. |
-| 1 | `(wind offset x, wind offset z, clock, ground wetness)`: blocks the fog has drifted, wrapped at 65536; the world clock modulo 4096 seconds; 0 to 1, up within a minute of rain, down over some minutes after it. |
-| 2 | `(amount, density, lamp glow, 16)`: how much of its fog a place has now (the hour and the weather, 0 to 1), the profile's density and lamp glow, the map's blocks per texel. |
-| 3 | `(tint r, g, b, 0)`, linear. |
-| 4 | `(map centre x, map centre z, 0, 0)`, world blocks. |
+| 0 | `(4246 magic, protocol 2, enabled, near width)`: the magic is 0 while the fog isn't kept and for the first moment in a world; enabled is 0 in a dimension without a profile (everything else is 0 then: draw your own fog); near width is `fog_near`'s width in blocks, 0 while there is none. |
+| 1 | `(styles, clock, ground wetness, lamp glow)`: how many styles there are; the world clock modulo 4096 seconds; 0 to 1, up within a minute of rain, down over some minutes after it. |
+| 2 | `(tint r, g, b, highest over the ground)`: linear, over everything; how far over the ground a layer reaches (add twice the mist's depth of the map), -1e30 without one. |
+| 3 | `(map centre x, map centre z, 16, most layers)`: world blocks; blocks per texel of the map; the most layers any style has now. |
+| 4 | `(flow's lowest block x, y, z, flow width)`: width 0 while there is no flow. |
+| 5 | `(wind x, wind z, flow height, highest altitude)`: the wind in the flow in blocks a second; the highest world Y a layer counted from altitude reaches, -1e30 without one. |
+| 6 | `(cabin x, y, z, yaw)`: the eyes of the rider of a closed vehicle, relative to the camera; the way the vehicle faces, radians, as Minecraft's yaw. |
+| 7 | `(cabin half width, half height, half length, 1 or 0)`: no fog within this ellipsoid; the last value is 1 while there is one. |
 
-**`fog_map`** (`RGBA16F`, 512 x 512, linear, repeat): a texel per chunk over 8 km, `texture(scFogMap, world.xz / 8192.0)`. R the fog's top (world Y, at amount 1), G the ground (world Y, trees looked through), B how much fog the place collects (0 to 1: hollows, lakes and rivers much, flat land a little, ridges and dry biomes none), A its moisture. From the loaded chunks and, past them, the far store. Read it within about 3.6 km of its centre.
+Rows 1 to 8, a style each, its layers side by side, 4 texels a layer, only those with fog at this hour; extinction 0 ends them:
+
+| Texel | Values |
+|---|---|
+| 0 | `(packed, height, half thickness, extinction)`. Packed, as an integer: bits 0-1 what the height counts from (0 the ground, 1 the world's Y 0, 2 the hollows), bits 2-6 how strictly it gathers where the land collects fog (0 everywhere, 31 only there), bits 7 and up how far from its middle it reaches, in blocks. Height is its middle. For the hollows, height is the share of its fog at this hour (0 to 1; the less, the lower it lies) and half thickness a factor on the map's depth. Extinction per block, with density, hour and weather in it. |
+| 1 | `(tint r, g, b, gathers 0 to 1)`, linear. |
+| 2 | `(patches 0 to 1, swell in blocks, billow size in blocks, softness of its edges 0 to 1)`. |
+| 3 | `(drift x, drift z, number, wind)`: blocks it has drifted, wrapped at 384 billows; a number of its own, to shift its noise by; how many times the dimension's wind it drifts with. |
+
+**`fog_map`** (`RGBA16F` 3D, 512 x 512 x 4, linear, repeat across): a texel per chunk over 8 km, `texture(scFogMap, vec3(world.xz / 8192.0, (slice + 0.5) / 4.0))`. Slice 0: R the mist's top (world Y, in full), G the ground (world Y, trees looked through), B how much fog the place collects (0 to 1: hollows, lakes and rivers much, flat land a little, ridges and dry biomes none), A its moisture. Slices 1 and 2: the weights of styles 0 to 3 and 4 to 7 there (a biome's density in its own style's). Slice 3: RGB the biomes' tint. From the loaded chunks and, past them, the far store. Read it within about 3.6 km of its centre.
 
 **`fog_near`** (`RGBA8` 3D, near width x 128 x near width, linear, repeat): a texel per block, at the block's position modulo the size; it reaches at least 48 blocks from the camera every way (with the lattice at 128). R sky light, G lamp light (the light engine's, over 15), B outside air, A 1 for a block with air in it and 0 for a solid one, whose other channels are 0. Sample it filtered and divide by A: solid blocks then don't count, and since the filter reaches one block, nothing comes through a wall. Outside air is 1 under the open sky (through leaves too) and drops by 1/16 a block along the shortest open way in; walls, glass, panes, closed doors and trapdoors and liquids stop it. After a change it settles over 24 frames at most per section.
 
-The profiles: `config/shaderscompanion-fog.json`, per dimension (density, height, the share at dawn, noon, dusk and night, rain, wind, tint, lamp glow, moisture per biome), read again by `/shaderscompanion fog reload` and when the file changes.
+**`fog_flow`** (`RGBA16F` 3D, flow width x 48 x flow width, linear, clamped): the air around the camera simulated as a fluid, a texel per block from the head's lowest block, 30 steps a second. RGB how the air moves apart from the wind (blocks a second), A the fog it carries, which takes the place of the near field's outside air. Solid blocks are 0: divide a filtered sample by `fog_near`'s A at the same point, and fade to the near field over the last 8 blocks before the window's edge. The wind drives it; walls, glass and closed doors stop it; players, mobs and vehicles push it and part the fog. Where nothing disturbs it, A is the near field's B. It is each player's own.
 
-**Costs.** Video memory 10 MB (near field 8 MB, map 2 MB) and 2 MB for the lattice's air flags. The near field's passes took 0.12 ms of GPU time for 48 sections, the most a frame does, only while something changed or the camera crossed into new sections (RTX 5050, measured outside the game).
+The profiles: `config/shaderscompanion-fog.json` (styles; per dimension its style, density, height, hours, rain, wind, tint, lamp glow; per biome style, density, tint, moisture; which vehicles are closed), read again by `/shaderscompanion fog reload` and when the file changes.
+
+**Costs.** Video memory 16 MB (near field 8 MB, map 8 MB), 2 MB for the lattice's air flags, and 17 MB more with the flow. The near field's passes took 0.12 ms of GPU time for 48 sections, the most a frame does, only while something changed or the camera crossed into new sections. A step of the flow took 0.25 ms (RTX 5050).
 
 ## Clouds (experimental; 1.20.1, clouds protocol 1)
 
@@ -467,7 +485,7 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read
 
 The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
 
-- Fog protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog").
+- Fog protocol 2 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog"): styles of layers, weights per biome, the flow, closed vehicles. Protocol 1 was in test builds only.
 - Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").
 
 - 4.0.0 (Minecraft 1.20.1): the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant, so packs that name it still compile, and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0; such a value now decodes as an entity). `farTerrain = auto` stands back only for a Voxy mod. Memory the pack can't be reading is given back: the mirror view's textures go back to 1 x 1 while the mirror view is off or not bound (the behind textures while they aren't bound), the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, and the lattice's textures when the lattice is unlinked (magic 0, as before).

@@ -52,6 +52,18 @@ public final class MixinPlugin implements IMixinConfigPlugin {
                 return present;
             }
         }
+        if (mixinName.startsWith("Flerovium")) {
+            // Puts right what Flerovium's model drawing takes from Entity Texture Features: only with both installed
+            if (!Platform.INSTANCE.isModLoaded("flerovium") || !Platform.INSTANCE.isModLoaded("entity_texture_features")) {
+                return false;
+            }
+            boolean present = Platform.INSTANCE.modHasClass("flerovium", targetClassName);
+            if (!present) {
+                ShadersCompanion.LOGGER.info("Shaders Companion: skipped {}: Flerovium {} has no {}", mixinName,
+                        Platform.INSTANCE.modVersion("flerovium"), targetClassName.substring(targetClassName.lastIndexOf('.') + 1));
+            }
+            return present;
+        }
         return true;
     }
 

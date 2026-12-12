@@ -24,13 +24,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
  * The fog's ground map (API.md, "Fog", {@code fog_map}): a texel per chunk over 8 km around the camera, in world space,
- * saying how high fog reaches there, where the ground is and how much fog the place collects. A chunk's texel is its
- * coordinates modulo {@link #SIZE}, so the window follows the camera without moving data.
+ * in {@link #SLICES} slices of one 3D texture: how high fog reaches there, where the ground is and how much fog the place
+ * collects; how much of each of the dimension's styles ({@link FogConfig.Style}) its biomes have; their tint. A chunk's
+ * texel is its coordinates modulo {@link #SIZE}, so the window follows the camera without moving data.
  * <p>
  * The land: each loaded chunk's ground height (trees looked through; the lower half of 16 columns, so a street counts and
  * the roofs beside it don't), water and biome, read on the main thread within a budget, and past them the far store's
@@ -42,6 +44,9 @@ final class FogGround {
     static final int SIZE = 512;
     /** Blocks per texel: a chunk. */
     static final int TEXEL = 16;
+    /** The land, the weights of styles 0 to 3 and 4 to 7, the biomes' tint: four values a texel each. */
+    static final int SLICES = 4;
+    private static final int VALUES = SLICES * 4;
     private static final int TILE = FarGround.CELLS;
     private static final int TILES = SIZE / TILE;
     private static final int CHUNKS_PER_TICK = 24;
@@ -49,7 +54,7 @@ final class FogGround {
     private static final long AGAIN_UNKNOWN = 30_000_000_000L;
     private static final long AGAIN_KNOWN = 300_000_000_000L;
     private static final long COMPOSE_NANOS = 500_000_000L;
-    private static final int ROWS_PER_FRAME = 64;
+    private static final int ROWS_PER_FRAME = 32;
     private static final long NONE = Long.MIN_VALUE;
 
     /** The land per cell, by chunk coordinates modulo SIZE (guarded by itself: the main thread writes, the worker copies). */
@@ -59,6 +64,11 @@ final class FogGround {
         final float[] ground = new float[SIZE * SIZE];
         final float[] water = new float[SIZE * SIZE];
         final float[] moisture = new float[SIZE * SIZE];
+        final short[] rule = new short[SIZE * SIZE];
+    }
+
+    /** What a biome is to the fog: its moisture and its rule ({@link FogConfig.Profile#ruleOf}). */
+    private record Climate(float moisture, int rule) {
     }
 
     private static Land land;
@@ -75,7 +85,7 @@ final class FogGround {
     private static final long[] tileAsked = new long[TILES * TILES];
     private static final long[] tileKey = new long[TILES * TILES];
     private static int asking;
-    private static final Map<String, Float> moistureByName = new HashMap<>();
+    private static final Map<String, Climate> climateByName = new HashMap<>();
     private static final AtomicBoolean composing = new AtomicBoolean();
     private static volatile Result result;
     private static Result uploading;
@@ -91,10 +101,53 @@ final class FogGround {
     private static long[] shownKey;
     private static float[] shown;
 
+    private static short[] composed;
+
+    private static int texture;
+    private static int textureSize;
+
     private record Result(int generation, short[] texels, boolean settled) {
     }
 
     private FogGround() {
+    }
+
+    /** At startup (render thread): one empty texel. */
+    static void register() {
+        allocate(1, 1);
+    }
+
+    /** No longer read: the video memory goes. */
+    static void release() {
+        allocate(1, 1);
+    }
+
+    static int texture() {
+        return texture;
+    }
+
+    private static void allocate(int size, int slices) {
+        if (textureSize == size) {
+            return;
+        }
+        textureSize = size;
+        try (PixelTransfer transfer = PixelTransfer.save3D()) {
+            if (texture == 0) {
+                texture = GL11C.glGenTextures();
+            }
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+            ShortBuffer zeros = size == 1 ? MemoryUtil.memCallocShort(4) : null;
+            GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, GL30C.GL_RGBA16F, size, size, slices, 0, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, zeros);
+            MemoryUtil.memFree(zeros);
+            for (int name : new int[]{GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_TEXTURE_MAG_FILTER}) {
+                GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_LINEAR);
+            }
+            for (int name : new int[]{GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_TEXTURE_WRAP_T}) {
+                GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_REPEAT);
+            }
+            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_WRAP_R, GL12C.GL_CLAMP_TO_EDGE);
+            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+        }
     }
 
     static int centreBlockX() {
@@ -125,8 +178,8 @@ final class FogGround {
         result = null;
         chunksRead = 0;
         tilesRead = 0;
-        moistureByName.clear();
-        Fog.MAP.allocate(SIZE, SIZE);
+        climateByName.clear();
+        allocate(SIZE, SLICES);
     }
 
     static void stop() {
@@ -203,12 +256,13 @@ final class FogGround {
             ground += heights[i] / 8.0F;
         }
         Holder<Biome> biome = chunk.getNoiseBiome(QuartPos.fromBlock(x * 16 + 8), QuartPos.fromBlock(Math.round(ground) + 1), QuartPos.fromBlock(z * 16 + 8));
-        put(x, z, ground, water / 16.0F, profile.moistureOf(biome), true);
+        int rule = profile.ruleOf(biome);
+        put(x, z, ground, water / 16.0F, profile.moistureOf(biome, rule), rule, true);
         chunksRead++;
         return true;
     }
 
-    private static void put(int x, int z, float ground, float water, float moisture, boolean exact) {
+    private static void put(int x, int z, float ground, float water, float moisture, int rule, boolean exact) {
         int cell = cell(x, z);
         long key = key(x, z);
         Land l = land;
@@ -216,7 +270,8 @@ final class FogGround {
         if (same && l.exact[cell] && !exact) {
             return;
         }
-        if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.moisture[cell] == moisture) {
+        if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.moisture[cell] == moisture
+                && l.rule[cell] == rule) {
             l.exact[cell] |= exact;
             return;
         }
@@ -226,6 +281,7 @@ final class FogGround {
             l.ground[cell] = ground;
             l.water[cell] = water;
             l.moisture[cell] = moisture;
+            l.rule[cell] = (short) rule;
         }
         dirty = true;
     }
@@ -273,19 +329,23 @@ final class FogGround {
                 for (int x = 0; x < TILE; x++) {
                     int i = x + TILE * z;
                     if (!Float.isNaN(tile.ground()[i])) {
-                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], moisture(tile.biome()[i]), false);
+                        Climate climate = climate(tile.biome()[i]);
+                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], climate.moisture, climate.rule, false);
                     }
                 }
             }
         }, Minecraft.getInstance());
     }
 
-    private static float moisture(String name) {
-        return moistureByName.computeIfAbsent(name, id -> {
+    private static Climate climate(String name) {
+        return climateByName.computeIfAbsent(name, id -> {
             ResourceLocation location = id.isEmpty() ? null : ResourceLocation.tryParse(id);
             Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
-            return location == null ? profile.moisture : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
-                    .map(holder -> profile.moistureOf(holder)).orElse(profile.moisture);
+            return location == null ? new Climate(profile.moisture, 0) : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
+                    .map(holder -> {
+                        int rule = profile.ruleOf(holder);
+                        return new Climate(profile.moistureOf(holder, rule), rule);
+                    }).orElse(new Climate(profile.moisture, 0));
         });
     }
 
@@ -337,10 +397,13 @@ final class FogGround {
             if (upload == null) {
                 upload = MemoryUtil.memAllocShort(SIZE * ROWS_PER_FRAME * 4);
             }
-            upload.clear();
-            upload.put(uploading.texels, uploadRow * SIZE * 4, SIZE * ROWS_PER_FRAME * 4).flip();
-            try (PixelTransfer transfer = PixelTransfer.bind2D(Fog.MAP.glId())) {
-                GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, uploadRow, SIZE, ROWS_PER_FRAME, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, upload);
+            try (PixelTransfer transfer = PixelTransfer.save3D()) {
+                GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+                for (int slice = 0; slice < SLICES; slice++) {
+                    upload.clear();
+                    upload.put(uploading.texels, (slice * SIZE + uploadRow) * SIZE * 4, SIZE * ROWS_PER_FRAME * 4).flip();
+                    GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, 0, uploadRow, slice, SIZE, ROWS_PER_FRAME, 1, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, upload);
+                }
             }
             uploadRow += ROWS_PER_FRAME;
             if (uploadRow >= SIZE) {
@@ -353,7 +416,10 @@ final class FogGround {
 
     // Worker
 
-    /** The map's texels: top of the fog (world Y at full strength), ground (world Y), how much fog (0 to 1), moisture. */
+    /**
+     * The map's texels, slice after slice: top of the fog (world Y at full strength), ground (world Y), how much fog the
+     * place collects (0 to 1), moisture; the weights of the styles (a biome's density in its own style's); the tint.
+     */
     private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, boolean ease) {
         int n = SIZE * SIZE;
         int minX = cx - SIZE / 2;
@@ -362,6 +428,9 @@ final class FogGround {
         float[] ground = new float[n];
         float[] water = new float[n];
         float[] moisture = new float[n];
+        int styles = p.styles.size();
+        float[][] weight = new float[styles][n];
+        float[][] tint = new float[3][n];
         synchronized (from) {
             for (int z = 0; z < SIZE; z++) {
                 for (int x = 0; x < SIZE; x++) {
@@ -372,6 +441,15 @@ final class FogGround {
                         ground[i] = from.ground[cell];
                         water[i] = from.water[cell];
                         moisture[i] = from.moisture[cell];
+                        int rule = from.rule[cell];
+                        int style = p.styleOf(rule);
+                        if (style >= 0) {
+                            weight[style][i] = p.densityOf(rule);
+                        }
+                        float[] color = p.colorOf(rule);
+                        for (int c = 0; c < 3; c++) {
+                            tint[c][i] = color[c];
+                        }
                     }
                 }
             }
@@ -389,12 +467,20 @@ final class FogGround {
         blur(middle, 2, 2);
         blur(water, 2, 2);
         blur(moisture, 2, 2);
+        for (float[] field : weight) {
+            blur(field, 2, 2);
+        }
+        for (float[] field : tint) {
+            blur(field, 2, 2);
+        }
         if (shown == null) {
-            shown = new float[n * 4];
+            shown = new float[n * VALUES];
+            composed = new short[n * VALUES];
             shownKey = new long[n];
             Arrays.fill(shownKey, NONE);
         }
-        short[] texels = new short[n * 4];
+        short[] texels = composed;
+        float[] value = new float[VALUES];
         boolean settled = true;
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
@@ -411,22 +497,33 @@ final class FogGround {
                 float collects = clamp(0.35F + below / 20.0F + 0.35F * wet);
                 float amount = smooth(clamp((total - 0.08F) / 0.5F)) * collects * (float) Math.exp(-above / 14.0F);
                 float top = here + p.height * (5.0F + 8.0F * total + 5.0F * wet + 0.65F * Math.min(below, 48.0F));
-                float[] value = {top, here, amount, total};
+                value[0] = top;
+                value[1] = here;
+                value[2] = amount;
+                value[3] = total;
+                boolean land = middle[i] > 1e-3F;
+                for (int k = 0; k < styles; k++) {
+                    value[4 + k] = land ? weight[k][i] / middle[i] : k == p.style ? 1.0F : 0.0F;
+                }
+                for (int c = 0; c < 3; c++) {
+                    value[12 + c] = land ? tint[c][i] / middle[i] : 1.0F;
+                }
+                value[15] = 1.0F;
                 long key = key(minX + x, minZ + z);
                 boolean same = ease && shownKey[cell] == key;
                 shownKey[cell] = key;
-                for (int c = 0; c < 4; c++) {
+                for (int c = 0; c < VALUES; c++) {
                     float v = value[c];
                     if (same) {
-                        float old = shown[cell * 4 + c];
+                        float old = shown[cell * VALUES + c];
                         float apart = v - old;
                         if (Math.abs(apart) > (c < 2 ? 0.25F : 0.01F)) {
                             v = old + apart * 0.4F;
                             settled = false;
                         }
                     }
-                    shown[cell * 4 + c] = v;
-                    texels[cell * 4 + c] = Half.of(v);
+                    shown[cell * VALUES + c] = v;
+                    texels[((c >> 2) * n + cell) * 4 + (c & 3)] = Half.of(v);
                 }
             }
         }
@@ -488,11 +585,11 @@ final class FogGround {
                 filled ? "ready" : "filling", chunksRead, tilesRead, composeMillis);
     }
 
-    /** Dev checks: the shown values at a block, {top, ground, amount, moisture}, or null. */
+    /** Dev checks: the shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint), or null. */
     static float[] valueForChecks(int blockX, int blockZ) {
         float[] s = shown;
         int cell = cell(blockX >> 4, blockZ >> 4);
-        return s == null || !filled ? null : Arrays.copyOfRange(s, cell * 4, cell * 4 + 4);
+        return s == null || !filled ? null : Arrays.copyOfRange(s, cell * VALUES, cell * VALUES + VALUES);
     }
 
     /** The map around the camera for a picture, 512 x 512 ABGR: red how much fog, green how far its top is above the ground, blue the ground's height. */
@@ -504,7 +601,7 @@ final class FogGround {
         }
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
-                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * 4;
+                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * VALUES;
                 int r = Math.round(clamp(s[cell + 2]) * 255.0F);
                 int green = Math.round(clamp((s[cell] - s[cell + 1]) / 48.0F) * 255.0F);
                 int b = Math.round(clamp((s[cell + 1] - 40.0F) / 120.0F) * 255.0F);
