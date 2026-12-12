@@ -44,9 +44,11 @@ final class CompanionTexture extends AbstractTexture {
     static final int FLUIDS = FAR_SHADOW + 1;
     /** The clouds' textures ({@link Clouds}). */
     static final int CLOUDS = FLUIDS + 1;
+    /** The fog's textures ({@link Fog}). */
+    static final int FOG = CLOUDS + 1;
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[CLOUDS + 1];
+    private static final long[] requests = new long[FOG + 1];
 
     private final int group;
     private final int internalFormat;

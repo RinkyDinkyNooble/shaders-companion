@@ -88,6 +88,23 @@ public final class DebugOverlay {
                             }
                             return say(context.getSource(), message);
                         })))
+                .then(Commands.literal("fog")
+                        .then(Commands.literal("status").executes(context -> {
+                            for (String line : Fog.statusLines()) {
+                                context.getSource().sendSuccess(() -> Component.literal(line), false);
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("reload").executes(context -> say(context.getSource(), Fog.reload())))
+                        .then(Commands.literal("dump").executes(context -> {
+                            String message;
+                            try {
+                                message = "Saved screenshots/" + Fog.dump() + " (red: how much fog, green: how thick, blue: the ground's height)";
+                            } catch (Exception e) {
+                                message = "Saving failed: " + e;
+                            }
+                            return say(context.getSource(), message);
+                        })))
                 .then(Commands.literal("lod")
                         .then(Commands.literal("map")
                                 .then(Commands.argument("level", IntegerArgumentType.integer(0, 6))
@@ -222,6 +239,7 @@ public final class DebugOverlay {
                 "Rain cover: " + RainCover.status,
                 "World clock: " + WorldClock.status(),
                 "Clouds: " + Clouds.status,
+                "Fog: " + Fog.status,
                 "Lattice: " + Lattice.status,
                 "Materials: " + Materials.status,
                 "Fluids: " + Fluids.statusLine(),

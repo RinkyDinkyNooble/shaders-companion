@@ -1,0 +1,516 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.far.FarGround;
+import java.nio.ShortBuffer;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL30C;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * The fog's ground map (API.md, "Fog", {@code fog_map}): a texel per chunk over 8 km around the camera, in world space,
+ * saying how high fog reaches there, where the ground is and how much fog the place collects. A chunk's texel is its
+ * coordinates modulo {@link #SIZE}, so the window follows the camera without moving data.
+ * <p>
+ * The land: each loaded chunk's ground height (trees looked through; the lower half of 16 columns, so a street counts and
+ * the roofs beside it don't), water and biome, read on the main thread within a budget, and past them the far store's
+ * ({@link FarGround}). From it, on the fog's worker: how far a place lies below the land within about 300 blocks (a valley
+ * holds fog, a ridge stands out of it), how wet it is (its biome, water nearby). Worked out again a moment after the land
+ * known changed, and eased from what was shown, so nothing jumps as chunks load.
+ */
+final class FogGround {
+    static final int SIZE = 512;
+    /** Blocks per texel: a chunk. */
+    static final int TEXEL = 16;
+    private static final int TILE = FarGround.CELLS;
+    private static final int TILES = SIZE / TILE;
+    private static final int CHUNKS_PER_TICK = 24;
+    private static final int ASKS = 4;
+    private static final long AGAIN_UNKNOWN = 30_000_000_000L;
+    private static final long AGAIN_KNOWN = 300_000_000_000L;
+    private static final long COMPOSE_NANOS = 500_000_000L;
+    private static final int ROWS_PER_FRAME = 64;
+    private static final long NONE = Long.MIN_VALUE;
+
+    /** The land per cell, by chunk coordinates modulo SIZE (guarded by itself: the main thread writes, the worker copies). */
+    private static final class Land {
+        final long[] key = new long[SIZE * SIZE];
+        final boolean[] exact = new boolean[SIZE * SIZE];
+        final float[] ground = new float[SIZE * SIZE];
+        final float[] water = new float[SIZE * SIZE];
+        final float[] moisture = new float[SIZE * SIZE];
+    }
+
+    private static Land land;
+    private static FogConfig.Profile profile;
+    private static ClientLevel level;
+    private static int generation;
+    private static int centreX;
+    private static int centreZ;
+    private static int composedX;
+    private static int composedZ;
+    private static boolean dirty;
+    private static long lastCompose;
+    private static int chunkCursor;
+    private static final long[] tileAsked = new long[TILES * TILES];
+    private static final long[] tileKey = new long[TILES * TILES];
+    private static int asking;
+    private static final Map<String, Float> moistureByName = new HashMap<>();
+    private static final AtomicBoolean composing = new AtomicBoolean();
+    private static volatile Result result;
+    private static Result uploading;
+    private static int uploadRow;
+    private static ShortBuffer upload;
+    private static boolean filled;
+    // For the status line
+    private static int chunksRead;
+    private static int tilesRead;
+    private static volatile long composeMillis;
+
+    // The worker's: what was shown last, to ease from
+    private static long[] shownKey;
+    private static float[] shown;
+
+    private record Result(int generation, short[] texels, boolean settled) {
+    }
+
+    private FogGround() {
+    }
+
+    static int centreBlockX() {
+        return composedX * TEXEL;
+    }
+
+    static int centreBlockZ() {
+        return composedZ * TEXEL;
+    }
+
+    /** Whether the map holds a first result for this world. */
+    static boolean filled() {
+        return filled;
+    }
+
+    static void start(FogConfig.Profile p, ClientLevel world) {
+        generation++;
+        profile = p;
+        level = world;
+        land = new Land();
+        Arrays.fill(land.key, NONE);
+        Arrays.fill(tileKey, NONE);
+        asking = 0;
+        chunkCursor = 0;
+        dirty = false;
+        filled = false;
+        uploading = null;
+        result = null;
+        chunksRead = 0;
+        tilesRead = 0;
+        moistureByName.clear();
+        Fog.MAP.allocate(SIZE, SIZE);
+    }
+
+    static void stop() {
+        if (level != null) {
+            generation++;
+            level = null;
+            profile = null;
+            land = null;
+            filled = false;
+            uploading = null;
+            result = null;
+        }
+    }
+
+    // Main thread: the land
+
+    /** Each client tick: some loaded chunks read (new ones first come, then each again in turn), some far tiles asked for. */
+    static void tick(double cameraX, double cameraZ) {
+        if (level == null) {
+            return;
+        }
+        centreX = (int) Math.floor(cameraX / TEXEL);
+        centreZ = (int) Math.floor(cameraZ / TEXEL);
+        int reach = Minecraft.getInstance().options.getEffectiveRenderDistance() + 1;
+        int side = 2 * reach + 1;
+        int read = 0;
+        for (int i = 0; i < side * side && read < CHUNKS_PER_TICK; i++) {
+            int x = centreX - reach + i % side;
+            int z = centreZ - reach + i / side;
+            int cell = cell(x, z);
+            if (land.key[cell] != key(x, z) || !land.exact[cell]) {
+                read += readChunk(x, z) ? 1 : 0;
+            }
+        }
+        // One known chunk again in turn: land changes
+        chunkCursor = (chunkCursor + 1) % (side * side);
+        readChunk(centreX - reach + chunkCursor % side, centreZ - reach + chunkCursor / side);
+        askTiles();
+    }
+
+    private static boolean readChunk(int x, int z) {
+        LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
+        if (chunk == null) {
+            return false;
+        }
+        Heightmap tops = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int[] heights = new int[16];
+        int water = 0;
+        int bottom = level.getMinBuildHeight();
+        for (int i = 0; i < 16; i++) {
+            int bx = (i & 3) * 4 + 2;
+            int bz = (i >> 2) * 4 + 2;
+            int y = tops.getFirstAvailable(bx, bz);
+            int stop = Math.max(bottom, y - 48);
+            boolean wet = false;
+            while (y > stop) {
+                BlockState state = chunk.getBlockState(at.set(x * 16 + bx, y - 1, z * 16 + bz));
+                if (state.getFluidState().is(FluidTags.WATER)) {
+                    wet = true;
+                    break;
+                }
+                if (!state.isAir() && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS) && state.canOcclude()) {
+                    break;
+                }
+                y--;
+            }
+            heights[i] = y;
+            water += wet ? 1 : 0;
+        }
+        Arrays.sort(heights);
+        float ground = 0.0F;
+        for (int i = 0; i < 8; i++) {
+            ground += heights[i] / 8.0F;
+        }
+        Holder<Biome> biome = chunk.getNoiseBiome(QuartPos.fromBlock(x * 16 + 8), QuartPos.fromBlock(Math.round(ground) + 1), QuartPos.fromBlock(z * 16 + 8));
+        put(x, z, ground, water / 16.0F, profile.moistureOf(biome), true);
+        chunksRead++;
+        return true;
+    }
+
+    private static void put(int x, int z, float ground, float water, float moisture, boolean exact) {
+        int cell = cell(x, z);
+        long key = key(x, z);
+        Land l = land;
+        boolean same = l.key[cell] == key;
+        if (same && l.exact[cell] && !exact) {
+            return;
+        }
+        if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.moisture[cell] == moisture) {
+            l.exact[cell] |= exact;
+            return;
+        }
+        synchronized (l) {
+            l.key[cell] = key;
+            l.exact[cell] = exact;
+            l.ground[cell] = ground;
+            l.water[cell] = water;
+            l.moisture[cell] = moisture;
+        }
+        dirty = true;
+    }
+
+    /** The far store's tiles around the camera, nearest first, a few at a time; unknown ones again after a while. */
+    private static void askTiles() {
+        if (asking >= ASKS || !FarGround.available()) {
+            return;
+        }
+        long now = System.nanoTime();
+        int tileX = Math.floorDiv(centreX, TILE);
+        int tileZ = Math.floorDiv(centreZ, TILE);
+        for (int ring = 0; ring < TILES / 2 && asking < ASKS; ring++) {
+            for (int dz = -ring; dz <= ring && asking < ASKS; dz++) {
+                for (int dx = -ring; dx <= ring && asking < ASKS; dx += dz == -ring || dz == ring ? 1 : Math.max(1, 2 * ring)) {
+                    int tx = tileX + dx;
+                    int tz = tileZ + dz;
+                    int slot = Math.floorMod(tz, TILES) * TILES + Math.floorMod(tx, TILES);
+                    if (tileKey[slot] == key(tx, tz) && now - tileAsked[slot] < 0L) {
+                        continue;
+                    }
+                    tileKey[slot] = key(tx, tz);
+                    tileAsked[slot] = now + AGAIN_UNKNOWN;
+                    ask(tx, tz, slot);
+                }
+            }
+        }
+    }
+
+    private static void ask(int tx, int tz, int slot) {
+        int asked = generation;
+        asking++;
+        CompletableFuture<FarGround.Tile> future = FarGround.ask(tx, tz);
+        future.whenCompleteAsync((tile, error) -> {
+            if (asked != generation) {
+                return;
+            }
+            asking--;
+            if (error != null || tile == null) {
+                return;
+            }
+            tilesRead++;
+            tileAsked[slot] = System.nanoTime() + AGAIN_KNOWN;
+            for (int z = 0; z < TILE; z++) {
+                for (int x = 0; x < TILE; x++) {
+                    int i = x + TILE * z;
+                    if (!Float.isNaN(tile.ground()[i])) {
+                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], moisture(tile.biome()[i]), false);
+                    }
+                }
+            }
+        }, Minecraft.getInstance());
+    }
+
+    private static float moisture(String name) {
+        return moistureByName.computeIfAbsent(name, id -> {
+            ResourceLocation location = id.isEmpty() ? null : ResourceLocation.tryParse(id);
+            Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
+            return location == null ? profile.moisture : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
+                    .map(holder -> profile.moistureOf(holder)).orElse(profile.moisture);
+        });
+    }
+
+    private static int cell(int x, int z) {
+        return (z & SIZE - 1) * SIZE + (x & SIZE - 1);
+    }
+
+    private static long key(int x, int z) {
+        return (long) x << 32 | (z & 0xFFFFFFFFL);
+    }
+
+    // Render thread: the upload
+
+    static void frame() {
+        if (level == null) {
+            return;
+        }
+        long now = System.nanoTime();
+        boolean moved = Math.abs(centreX - composedX) >= 16 || Math.abs(centreZ - composedZ) >= 16;
+        if ((dirty || moved) && now - lastCompose > COMPOSE_NANOS && result == null && uploading == null && composing.compareAndSet(false, true)) {
+            dirty = false;
+            lastCompose = now;
+            composedX = centreX;
+            composedZ = centreZ;
+            Land from = land;
+            FogConfig.Profile p = profile;
+            int g = generation;
+            int cx = centreX;
+            int cz = centreZ;
+            boolean ease = filled;
+            Fog.WORKER.execute(() -> {
+                try {
+                    long start = System.nanoTime();
+                    result = compose(from, p, g, cx, cz, ease);
+                    composeMillis = (System.nanoTime() - start) / 1_000_000;
+                } catch (Throwable t) {
+                    ShadersCompanion.LOGGER.error("Shaders Companion fog: the ground map failed", t);
+                } finally {
+                    composing.set(false);
+                }
+            });
+        }
+        if (uploading == null && result != null) {
+            uploading = result.generation == generation ? result : null;
+            result = null;
+            uploadRow = 0;
+        }
+        if (uploading != null) {
+            if (upload == null) {
+                upload = MemoryUtil.memAllocShort(SIZE * ROWS_PER_FRAME * 4);
+            }
+            upload.clear();
+            upload.put(uploading.texels, uploadRow * SIZE * 4, SIZE * ROWS_PER_FRAME * 4).flip();
+            try (PixelTransfer transfer = PixelTransfer.bind2D(Fog.MAP.glId())) {
+                GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, uploadRow, SIZE, ROWS_PER_FRAME, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, upload);
+            }
+            uploadRow += ROWS_PER_FRAME;
+            if (uploadRow >= SIZE) {
+                dirty |= !uploading.settled;
+                uploading = null;
+                filled = true;
+            }
+        }
+    }
+
+    // Worker
+
+    /** The map's texels: top of the fog (world Y at full strength), ground (world Y), how much fog (0 to 1), moisture. */
+    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, boolean ease) {
+        int n = SIZE * SIZE;
+        int minX = cx - SIZE / 2;
+        int minZ = cz - SIZE / 2;
+        float[] known = new float[n];
+        float[] ground = new float[n];
+        float[] water = new float[n];
+        float[] moisture = new float[n];
+        synchronized (from) {
+            for (int z = 0; z < SIZE; z++) {
+                for (int x = 0; x < SIZE; x++) {
+                    int i = z * SIZE + x;
+                    int cell = cell(minX + x, minZ + z);
+                    if (from.key[cell] == key(minX + x, minZ + z)) {
+                        known[i] = 1.0F;
+                        ground[i] = from.ground[cell];
+                        water[i] = from.water[cell];
+                        moisture[i] = from.moisture[cell];
+                    }
+                }
+            }
+        }
+        float[] near = known.clone();
+        float[] local = ground.clone();
+        blur(near, 1, 1);
+        blur(local, 1, 1);
+        float[] wide = known.clone();
+        float[] around = ground.clone();
+        // Three box blurs, 7 chunks to each side: about a Gaussian of 120 blocks, reaching some 300
+        blur(wide, 7, 3);
+        blur(around, 7, 3);
+        float[] middle = known.clone();
+        blur(middle, 2, 2);
+        blur(water, 2, 2);
+        blur(moisture, 2, 2);
+        if (shown == null) {
+            shown = new float[n * 4];
+            shownKey = new long[n];
+            Arrays.fill(shownKey, NONE);
+        }
+        short[] texels = new short[n * 4];
+        boolean settled = true;
+        for (int z = 0; z < SIZE; z++) {
+            for (int x = 0; x < SIZE; x++) {
+                int i = z * SIZE + x;
+                int cell = cell(minX + x, minZ + z);
+                float mean = wide[i] > 1e-3F ? around[i] / wide[i] : 64.0F;
+                float here = near[i] > 1e-3F ? local[i] / near[i] : mean;
+                float wet = middle[i] > 1e-3F ? water[i] / middle[i] : 0.0F;
+                float damp = middle[i] > 1e-3F ? moisture[i] / middle[i] : p.moisture;
+                float below = Math.max(mean - here, 0.0F);
+                float above = Math.max(here - mean, 0.0F);
+                float total = clamp(damp * 0.85F + wet * 0.5F);
+                // Flat land keeps a thin layer, a hollow 20 blocks deep or a lake fills up, a ridge sheds it; dry land has none
+                float collects = clamp(0.35F + below / 20.0F + 0.35F * wet);
+                float amount = smooth(clamp((total - 0.08F) / 0.5F)) * collects * (float) Math.exp(-above / 14.0F);
+                float top = here + p.height * (5.0F + 8.0F * total + 5.0F * wet + 0.65F * Math.min(below, 48.0F));
+                float[] value = {top, here, amount, total};
+                long key = key(minX + x, minZ + z);
+                boolean same = ease && shownKey[cell] == key;
+                shownKey[cell] = key;
+                for (int c = 0; c < 4; c++) {
+                    float v = value[c];
+                    if (same) {
+                        float old = shown[cell * 4 + c];
+                        float apart = v - old;
+                        if (Math.abs(apart) > (c < 2 ? 0.25F : 0.01F)) {
+                            v = old + apart * 0.4F;
+                            settled = false;
+                        }
+                    }
+                    shown[cell * 4 + c] = v;
+                    texels[cell * 4 + c] = Half.of(v);
+                }
+            }
+        }
+        return new Result(g, texels, settled);
+    }
+
+    /** Box blurs of a SIZE x SIZE field along both axes, edges repeated; the same on values and weights, so their quotient is a mean. */
+    private static void blur(float[] field, int radius, int times) {
+        float[] line = new float[SIZE];
+        float scale = 1.0F / (2 * radius + 1);
+        for (int t = 0; t < times; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                int step = axis == 0 ? 1 : SIZE;
+                int next = axis == 0 ? SIZE : 1;
+                for (int row = 0; row < SIZE; row++) {
+                    int start = row * next;
+                    for (int i = 0; i < SIZE; i++) {
+                        line[i] = field[start + i * step];
+                    }
+                    double sum = 0.0;
+                    for (int i = -radius; i <= radius; i++) {
+                        sum += line[Math.max(0, Math.min(SIZE - 1, i))];
+                    }
+                    for (int i = 0; i < SIZE; i++) {
+                        field[start + i * step] = (float) (sum * scale);
+                        sum += line[Math.min(SIZE - 1, i + radius + 1)] - line[Math.max(0, i - radius)];
+                    }
+                }
+            }
+        }
+    }
+
+    private static float clamp(float v) {
+        return Math.max(0.0F, Math.min(1.0F, v));
+    }
+
+    private static float smooth(float v) {
+        return v * v * (3.0F - 2.0F * v);
+    }
+
+    /** A float as a half float (GL_HALF_FLOAT), rounded; out of range clamped. */
+    static final class Half {
+        private Half() {
+        }
+
+        static short of(float value) {
+            int bits = Float.floatToIntBits(value);
+            int sign = bits >>> 16 & 0x8000;
+            int rounded = (bits & 0x7FFFFFFF) + 0x1000;
+            if (rounded >= 0x47800000) {
+                return (short) (sign | 0x7BFF);
+            }
+            return (short) (rounded < 0x38800000 ? sign : sign | rounded - 0x38000000 >>> 13);
+        }
+    }
+
+    static String status() {
+        return level == null ? "ground map not started" : String.format(Locale.ROOT, "ground map %s (%d chunks and %d far tiles read, last worked out in %d ms)",
+                filled ? "ready" : "filling", chunksRead, tilesRead, composeMillis);
+    }
+
+    /** Dev checks: the shown values at a block, {top, ground, amount, moisture}, or null. */
+    static float[] valueForChecks(int blockX, int blockZ) {
+        float[] s = shown;
+        int cell = cell(blockX >> 4, blockZ >> 4);
+        return s == null || !filled ? null : Arrays.copyOfRange(s, cell * 4, cell * 4 + 4);
+    }
+
+    /** The map around the camera for a picture, 512 x 512 ABGR: red how much fog, green how far its top is above the ground, blue the ground's height. */
+    static int[] picture() {
+        float[] s = shown;
+        int[] pixels = new int[SIZE * SIZE];
+        if (s == null) {
+            return pixels;
+        }
+        for (int z = 0; z < SIZE; z++) {
+            for (int x = 0; x < SIZE; x++) {
+                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * 4;
+                int r = Math.round(clamp(s[cell + 2]) * 255.0F);
+                int green = Math.round(clamp((s[cell] - s[cell + 1]) / 48.0F) * 255.0F);
+                int b = Math.round(clamp((s[cell + 1] - 40.0F) / 120.0F) * 255.0F);
+                pixels[z * SIZE + x] = 0xFF000000 | b << 16 | green << 8 | r;
+            }
+        }
+        return pixels;
+    }
+}

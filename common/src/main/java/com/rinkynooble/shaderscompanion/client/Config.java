@@ -28,6 +28,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue MATERIALS;
     public static final ConfigSpec.BooleanValue FLUIDS;
     public static final ConfigSpec.BooleanValue CLOUDS;
+    public static final ConfigSpec.BooleanValue FOG;
     public static final ConfigSpec.BooleanValue FAR_STORE;
     public static final ConfigSpec.IntValue FAR_STORE_BUDGET;
     public static final ConfigSpec.IntValue FAR_STORE_CACHE_MB;
@@ -117,6 +118,9 @@ public final class Config {
         CLOUDS = builder
                 .comment("Companion clouds (Minecraft 1.20.1 for now), for a shader pack that reads them: the mod keeps the cloud field (where clouds are and of which kind, per dimension and biome from config/shaderscompanion-clouds.json; the wind; the wakes entities cut through them; the noise their shapes are made of) and the pack draws and lights them. Off, or for a pack that doesn't read them, the pack draws its own clouds. /shaderscompanion clouds reload reads the JSON file again.")
                 .define("clouds", true);
+        FOG = builder
+                .comment("World-space fog (Minecraft 1.20.1 for now), for a shader pack that reads it: the mod keeps where fog is in the world (valleys and water that collect it, rooms and caves outside air doesn't reach, the light there, the hour and weather it forms in; per dimension and biome from config/shaderscompanion-fog.json) and the pack draws and lights it. Off, or for a pack that doesn't read it, the pack draws its own fog. /shaderscompanion fog reload reads the JSON file again.")
+                .define("fog", true);
         FAR_STORE = builder
                 .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader 3. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);

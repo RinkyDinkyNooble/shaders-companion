@@ -4,6 +4,7 @@ import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fluids;
+import com.rinkynooble.shaderscompanion.client.Fog;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
@@ -54,6 +55,7 @@ final class ForgeClient {
         if (event.getLevel().isClientSide()) {
             Fluids.forgetWorld();
             Clouds.forgetWorld();
+            Fog.forgetWorld();
         }
     }
 
@@ -73,6 +75,7 @@ final class ForgeClient {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
             Clouds.clientTick();
+            Fog.clientTick();
         }
     }
 }

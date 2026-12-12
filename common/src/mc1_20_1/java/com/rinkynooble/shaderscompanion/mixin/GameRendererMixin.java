@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.CubeView;
 import com.rinkynooble.shaderscompanion.client.Fluids;
+import com.rinkynooble.shaderscompanion.client.Fog;
 import com.rinkynooble.shaderscompanion.client.Lattice;
 import com.rinkynooble.shaderscompanion.client.RainCover;
 import com.rinkynooble.shaderscompanion.client.WorldClock;
@@ -36,6 +37,7 @@ public abstract class GameRendererMixin {
         Lattice.update(((GameRenderer) (Object) this).getMainCamera());
         RainCover.update(((GameRenderer) (Object) this).getMainCamera());
         Clouds.frame(((GameRenderer) (Object) this).getMainCamera(), partialTick);
+        Fog.frame(((GameRenderer) (Object) this).getMainCamera(), partialTick);
         Fluids.update(((GameRenderer) (Object) this).getMainCamera());
         FarStore.frame(((GameRenderer) (Object) this).getMainCamera());
         FarRenderer.render(((GameRenderer) (Object) this).getMainCamera(), poseStack.last().pose());

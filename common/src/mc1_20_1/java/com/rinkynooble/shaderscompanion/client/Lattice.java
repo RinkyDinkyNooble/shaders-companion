@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.function.IntSupplier;
@@ -12,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.LightLayer;
@@ -20,6 +22,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -64,11 +67,25 @@ public final class Lattice {
     private static final double CELL_OVERLAP = 1.0 / 64.0;
     private static final long NONE = Long.MIN_VALUE;
 
+    // Air flags ({@link #airTexture}, for the fog's near field, FogNear): whether a block stops air along an axis (its shape
+    // covers the whole block seen along it: walls, glass, panes, closed doors, slabs from above), whether no air is in it, and
+    // whether nothing that stops air lies between it and the sky
+    static final int AIR_STOPS_X = 1;
+    static final int AIR_STOPS_Y = 2;
+    static final int AIR_STOPS_Z = 4;
+    static final int AIR_NONE = 8;
+    static final int AIR_UNDER_SKY = 16;
+    /** How far down from the rain's height the open sky is followed through leaves and plants, in blocks. */
+    private static final int SKY_DESCENT = 48;
+    private static final int COLUMNS = 16;
+    private static final long COLUMN_NANOS = 10_000_000_000L;
+
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.LATTICE);
     private static final TextureDemand fieldDemand = new TextureDemand(CompanionTexture.LATTICE_FIELD);
     private static int cellsTexture;
     private static int shapeTexture;
     private static int detailTexture;
+    private static int airTexture;
     private static int size;
     private static int log2Size;
     private static int sectionsXZ;
@@ -105,11 +122,17 @@ public final class Lattice {
     private static long[] stateShape = new long[0];
     private static int[] stateBits = new int[0];
     private static int[] stateDetail = new int[0];
+    private static byte[] stateAir = new byte[0];
     private static boolean[] stateKnown = new boolean[0];
 
     private static IntBuffer cellsUpload;
     private static IntBuffer shapeUpload;
     private static IntBuffer detailUpload;
+    private static ByteBuffer airUpload;
+    /** Per chunk column (modulo {@link #COLUMNS}): the lowest height open to the sky of its 256 columns, and when it was read. */
+    private static final int[][] openSky = new int[COLUMNS * COLUMNS][];
+    private static final long[] openSkyChunk = new long[COLUMNS * COLUMNS];
+    private static final long[] openSkyNanos = new long[COLUMNS * COLUMNS];
     private static final int[] columnSky = new int[256];
     /** A section and the blocks around it (18 x 18 x 18, x fastest): whether each has a fine detail, then near one. */
     private static final boolean[] fineAround = new boolean[18 * 18 * 18];
@@ -190,6 +213,25 @@ public final class Lattice {
         return shapeTexture;
     }
 
+    /** The air flags (R8UI, the window and addressing of the cells), for {@link FogNear}; 0 while there is no lattice. */
+    static int airTexture() {
+        return airTexture;
+    }
+
+    /** Whether the window holds this section as the world has it now. */
+    static boolean holds(int x, int y, int z) {
+        if (slotSection == null || level == null) {
+            return false;
+        }
+        int slot = slot(x, y, z);
+        return slotSection[slot] == SectionPos.asLong(x, y, z) && !slotDirty[slot];
+    }
+
+    /** The lattice is kept this frame (its info names the window). */
+    static boolean kept() {
+        return level != null && !idle && !failed && cellsTexture != 0 && infoX != Integer.MIN_VALUE;
+    }
+
     static int width() {
         return size;
     }
@@ -256,7 +298,12 @@ public final class Lattice {
     public static void markSection(int x, int y, int z) {
         if (slotDirty != null) {
             slotDirty[slot(x, y, z)] = true;
+            forgetOpenSky(x, z);
         }
+    }
+
+    private static void forgetOpenSky(int chunkX, int chunkZ) {
+        openSkyNanos[Math.floorMod(chunkZ, COLUMNS) * COLUMNS + Math.floorMod(chunkX, COLUMNS)] = 0L;
     }
 
     /** A chunk loaded or unloaded: every section of its column (render thread). */
@@ -264,6 +311,7 @@ public final class Lattice {
         if (slotDirty == null) {
             return;
         }
+        forgetOpenSky(x, z);
         for (int y = 0; y < SECTIONS_Y; y++) {
             slotDirty[slot(x, y, z)] = true;
         }
@@ -426,19 +474,23 @@ public final class Lattice {
                 cellsTexture = GL11C.glGenTextures();
                 shapeTexture = GL11C.glGenTextures();
                 detailTexture = GL11C.glGenTextures();
+                airTexture = GL11C.glGenTextures();
             }
             allocate(cellsTexture, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER);
             allocate(shapeTexture, GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER);
             allocate(detailTexture, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER);
+            allocate(airTexture, GL30C.GL_R8UI, GL30C.GL_RED_INTEGER);
             if (cellsUpload == null) {
                 cellsUpload = MemoryUtil.memAllocInt(4096);
                 shapeUpload = MemoryUtil.memAllocInt(8192);
                 detailUpload = MemoryUtil.memAllocInt(4096);
+                airUpload = MemoryUtil.memAlloc(4096);
             }
         }
         clear(cellsTexture, GL30C.GL_RED_INTEGER, 1);
         clear(shapeTexture, GL30C.GL_RG_INTEGER, 2);
         clear(detailTexture, GL30C.GL_RED_INTEGER, 1);
+        clear(airTexture, GL30C.GL_RED_INTEGER, 1);
         LatticeDetail.ensureLayers(1);
         Arrays.fill(slotSection, NONE);
         Arrays.fill(slotDirty, false);
@@ -447,6 +499,8 @@ public final class Lattice {
         Arrays.fill(slotFine, false);
         infoX = Integer.MIN_VALUE;
         LatticeField.reset();
+        FogNear.reset();
+        Arrays.fill(openSkyNanos, 0L);
         fillStart = System.nanoTime();
         fillFrames = 0;
         fillNanos = 0;
@@ -492,9 +546,11 @@ public final class Lattice {
             Gl.deleteTexture(cellsTexture);
             Gl.deleteTexture(shapeTexture);
             Gl.deleteTexture(detailTexture);
+            Gl.deleteTexture(airTexture);
             cellsTexture = 0;
             shapeTexture = 0;
             detailTexture = 0;
+            airTexture = 0;
             LatticeField.release();
             LatticeDetail.release();
         }
@@ -564,6 +620,9 @@ public final class Lattice {
             GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, shapeUpload);
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, detailTexture);
             GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, detailUpload);
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, airTexture);
+            GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, x0, y0, z0, 16, 16, 16, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_BYTE, airUpload);
+            FogNear.sectionChanged(sectionX, sectionY, sectionZ);
             uploadedLastFrame++;
         }
         builtLastFrame++;
@@ -576,6 +635,7 @@ public final class Lattice {
         cellsUpload.clear();
         shapeUpload.clear();
         detailUpload.clear();
+        airUpload.clear();
         LevelChunk chunk = level.getChunkSource().getChunk(sectionX, sectionZ, false);
         int index = level.getSectionIndexFromSectionY(sectionY);
         if (chunk == null || index < 0) {
@@ -585,6 +645,7 @@ public final class Lattice {
                 shapeUpload.put(2 * i, 0);
                 shapeUpload.put(2 * i + 1, 0);
                 detailUpload.put(i, 0);
+                airUpload.put(i, (byte) 0);
             }
             return;
         }
@@ -596,6 +657,7 @@ public final class Lattice {
                 shapeUpload.put(2 * i, 0);
                 shapeUpload.put(2 * i + 1, 0);
                 detailUpload.put(i, tag);
+                airUpload.put(i, (byte) AIR_UNDER_SKY);
             }
             return;
         }
@@ -616,6 +678,7 @@ public final class Lattice {
         // Closed doors keep light out (DoorLight): the light engine's data still holds what came through them
         boolean doors = DoorLight.hasSection(SectionPos.asLong(sectionX, sectionY, sectionZ));
         boolean onlyAir = section.hasOnlyAir();
+        int[] skyHeights = openSky(chunk, sectionX, sectionZ);
         BlockState lastState = null;
         int lastId = -1;
         int i = 0;
@@ -625,6 +688,7 @@ public final class Lattice {
                     long shape = 0;
                     int bits = 0;
                     int detail = LatticeDetail.NONE;
+                    int air = sectionY * 16 + y >= skyHeights[x + 16 * z] ? AIR_UNDER_SKY : 0;
                     if (!onlyAir) {
                         BlockState state = section.getBlockState(x, y, z);
                         if (state != lastState) {
@@ -634,6 +698,7 @@ public final class Lattice {
                         shape = stateShape[lastId];
                         bits = stateBits[lastId];
                         detail = stateDetail[lastId];
+                        air |= stateAir[lastId];
                     }
                     int block = blockLight == null ? 0 : blockLight.get(x, y, z);
                     int sky = skyLight == null ? columnSky[x + 16 * z] : skyLight.get(x, y, z);
@@ -647,12 +712,83 @@ public final class Lattice {
                     shapeUpload.put(2 * i, (int) shape);
                     shapeUpload.put(2 * i + 1, (int) (shape >>> 32));
                     detailUpload.put(i, tag | detail);
+                    airUpload.put(i, (byte) air);
                 }
             }
         }
         if (!onlyAir) {
             markNearFine(sectionX, sectionY, sectionZ);
         }
+    }
+
+    /**
+     * The lowest height open to the sky of a chunk's 256 columns (x + 16 z): the rain's height (glass stops rain), followed
+     * down through leaves, plants and whatever else lets air through from above, so a forest's floor counts as outside.
+     * Kept a few seconds per chunk column, since its sections are read one by one.
+     */
+    private static int[] openSky(LevelChunk chunk, int chunkX, int chunkZ) {
+        int slot = Math.floorMod(chunkZ, COLUMNS) * COLUMNS + Math.floorMod(chunkX, COLUMNS);
+        long key = SectionPos.asLong(chunkX, 0, chunkZ);
+        long now = System.nanoTime();
+        if (openSky[slot] != null && openSkyChunk[slot] == key && openSkyNanos[slot] != 0L && now - openSkyNanos[slot] < COLUMN_NANOS) {
+            return openSky[slot];
+        }
+        int[] heights = openSky[slot] == null ? openSky[slot] = new int[256] : openSky[slot];
+        openSkyChunk[slot] = key;
+        openSkyNanos[slot] = now;
+        if (level.dimensionType().hasCeiling()) {
+            // A closed dimension has no outside
+            Arrays.fill(heights, Integer.MAX_VALUE);
+            return heights;
+        }
+        Heightmap rain = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
+        int bottom = level.getMinBuildHeight();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                int top = rain.getFirstAvailable(x, z);
+                int y = top;
+                while (y > bottom && top - y < SKY_DESCENT) {
+                    BlockState state = chunk.getBlockState(at.set(chunkX * 16 + x, y - 1, chunkZ * 16 + z));
+                    if (!state.isAir()) {
+                        // (stateId first: it may replace the array)
+                        int id = stateId(state, at.getX(), y - 1, at.getZ());
+                        if (!state.getFluidState().isEmpty() || (stateAir[id] & AIR_STOPS_Y) != 0) {
+                            break;
+                        }
+                    }
+                    y--;
+                }
+                // Nothing solid that far down: the rain's height as it is
+                heights[x + 16 * z] = top - y >= SKY_DESCENT ? top : y;
+            }
+        }
+        return heights;
+    }
+
+    /** The air flags of a block state from its shape's cells: what it stops, whether any air is in it. */
+    private static byte airOf(BlockState state, long shape, boolean collides) {
+        if (!state.getFluidState().isEmpty() && shape == 0L) {
+            return (byte) (AIR_STOPS_X | AIR_STOPS_Y | AIR_STOPS_Z | AIR_NONE);
+        }
+        if (shape == 0L || !collides && !DoorLight.isDoor(state) || state.is(BlockTags.LEAVES)) {
+            return 0;
+        }
+        int flags = shape == -1L ? AIR_NONE : 0;
+        // Seen along y: the four layers of 16 cells over each other; along x and z: each row of 4 cells in x (or z) has one filled
+        long down = shape | shape >>> 16 | shape >>> 32 | shape >>> 48;
+        if ((down & 0xFFFFL) == 0xFFFFL) {
+            flags |= AIR_STOPS_Y;
+        }
+        long alongX = (shape | shape >>> 1 | shape >>> 2 | shape >>> 3) & 0x1111111111111111L;
+        if (alongX == 0x1111111111111111L) {
+            flags |= AIR_STOPS_X;
+        }
+        long alongZ = (shape | shape >>> 4 | shape >>> 8 | shape >>> 12) & 0x000F000F000F000FL;
+        if (alongZ == 0x000F000F000F000FL) {
+            flags |= AIR_STOPS_Z;
+        }
+        return (byte) flags;
     }
 
     /**
@@ -737,6 +873,7 @@ public final class Lattice {
         }
         for (int i = 0; i < 4096; i++) {
             h = (h ^ detailUpload.get(i)) * 0x100000001B3L;
+            h = (h ^ airUpload.get(i)) * 0x100000001B3L;
         }
         return h;
     }
@@ -763,6 +900,7 @@ public final class Lattice {
             stateShape = Arrays.copyOf(stateShape, length);
             stateBits = Arrays.copyOf(stateBits, length);
             stateDetail = Arrays.copyOf(stateDetail, length);
+            stateAir = Arrays.copyOf(stateAir, length);
             stateKnown = Arrays.copyOf(stateKnown, length);
         }
         if (!stateKnown[id]) {
@@ -811,6 +949,7 @@ public final class Lattice {
         stateShape[id] = shape;
         stateBits[id] = bits & STATE_BITS;
         stateDetail[id] = detail;
+        stateAir[id] = airOf(state, shape, collides);
     }
 
     /** The pipeline's id map changed: every known block state takes its class from the new one, every section is read again. */

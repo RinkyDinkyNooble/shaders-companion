@@ -316,7 +316,8 @@ final class CloudConfig {
     private static final List<String> KNOWN = List.of("base", "top", "coverage", "density", "size", "detail", "wind", "color", "ambient", "phase", "powder", "blend",
             "heal", "interact", "default", "biomes");
 
-    private static Rule rule(JsonObject json, String where, List<String> found) {
+    /** A rule's match list (biome ids, #tags and namespace:*) as a rule that sets nothing; null (reported) when it has none. */
+    static Rule match(JsonObject json, String where, List<String> found) {
         JsonElement match = json.get("match");
         List<String> targets = new ArrayList<>();
         if (match == null) {
@@ -358,6 +359,14 @@ final class CloudConfig {
             found.add(where + ": matches nothing; left out");
             return null;
         }
+        return new Rule(List.copyOf(ids), List.copyOf(namespaces), List.copyOf(tags), Float.NaN, Float.NaN, Float.NaN, Float.NaN, null);
+    }
+
+    private static Rule rule(JsonObject json, String where, List<String> found) {
+        Rule match = match(json, where, found);
+        if (match == null) {
+            return null;
+        }
         float coverage = json.has("coverage") ? number(json, "coverage", Float.NaN, 0, 1, where, found) : Float.NaN;
         float type = json.has("type") ? number(json, "type", Float.NaN, 0, 1, where, found) : Float.NaN;
         float density = json.has("density") ? number(json, "density", Float.NaN, 0, 2, where, found) : Float.NaN;
@@ -368,10 +377,10 @@ final class CloudConfig {
                 found.add(where + ": unknown key " + key + " (ignored)");
             }
         }
-        return new Rule(List.copyOf(ids), List.copyOf(namespaces), List.copyOf(tags), coverage, type, density, storm, color);
+        return new Rule(match.ids(), match.namespaces(), match.tags(), coverage, type, density, storm, color);
     }
 
-    private static JsonObject object(JsonObject json, String key, String where, List<String> found) {
+    static JsonObject object(JsonObject json, String key, String where, List<String> found) {
         if (!json.has(key)) {
             return null;
         }
@@ -383,7 +392,7 @@ final class CloudConfig {
     }
 
     /** A number in range; a missing key keeps the default, a bad one too (reported), one out of range is clamped (reported). */
-    private static float number(JsonObject json, String key, float fallback, float min, float max, String where, List<String> found) {
+    static float number(JsonObject json, String key, float fallback, float min, float max, String where, List<String> found) {
         JsonElement element = json.get(key);
         if (element == null) {
             return fallback;
@@ -406,7 +415,7 @@ final class CloudConfig {
     }
 
     /** "#RRGGBB" (sRGB) as a linear colour; null (reported) when it isn't one. */
-    private static float[] color(JsonElement element, String where, List<String> found) {
+    static float[] color(JsonElement element, String where, List<String> found) {
         String text = element.isJsonPrimitive() ? element.getAsString().trim() : "";
         if (text.startsWith("#")) {
             text = text.substring(1);
