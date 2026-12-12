@@ -307,7 +307,8 @@ public final class DevRun {
      * The far scene's world is kept between runs (so later runs draw the same terrain, with Chunky's chunks); the fill
      * check's is made fresh every run; every other scene's is the usual dev world.
      */
-    private static final String WORLD = FAR ? (FAR_FILL ? "shaderscompanion-fill" : System.getProperty("shaderscompanion.devFarWorld", "shaderscompanion-far")) : "shaderscompanion-dev";
+    private static final String WORLD = FAR ? (FAR_FILL ? "shaderscompanion-fill" : System.getProperty("shaderscompanion.devFarWorld", "shaderscompanion-far"))
+            : System.getProperty("shaderscompanion.devWorld", "shaderscompanion-dev");
     private static boolean worldRequested;
     private static int phase;
     private static int phaseTick;
@@ -414,8 +415,8 @@ public final class DevRun {
         if (SHADERS_LATE > 0) {
             setShaders(mc, false);
         }
-        if (FAR && !FAR_FILL && mc.getLevelSource().levelExists(WORLD)) {
-            // The far scene's world from an earlier run: loaded as it is
+        if ((FAR && !FAR_FILL || System.getProperty("shaderscompanion.devWorld") != null) && mc.getLevelSource().levelExists(WORLD)) {
+            // The far scene's world from an earlier run, or -PdevWorld's: loaded as it is
             mc.tell(() -> {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: loading world {}", WORLD);
                 mc.createWorldOpenFlows().loadLevel(new TitleScreen(), WORLD);
@@ -649,6 +650,7 @@ public final class DevRun {
         boolean fog = SCENE.equals("fog");
         boolean lodCave = SCENE.equals("lodcave");
         boolean eyes = SCENE.equals("eyes");
+        boolean views = SCENE.equals("views");
         boolean far = FAR;
         boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
@@ -704,6 +706,8 @@ public final class DevRun {
                 LodCaveScene.start(mc);
             } else if (eyes) {
                 EyesScene.start(mc);
+            } else if (views) {
+                ViewsScene.start(mc);
             } else if (fog) {
                 FogScene.start(mc);
             } else if (clouds) {
@@ -1864,6 +1868,10 @@ public final class DevRun {
             }
         } else if (phase == 1 && eyes) {
             if (EyesScene.tick(mc)) {
+                finish(mc);
+            }
+        } else if (phase == 1 && views) {
+            if (ViewsScene.tick(mc, cloudRounds())) {
                 finish(mc);
             }
         } else if (phase == 1 && fog) {
@@ -3146,6 +3154,18 @@ public final class DevRun {
             Iris.reload();
         } catch (Exception e) {
             ShadersCompanion.LOGGER.error("Shaders Companion dev run: setting {} failed", TOGGLE, e);
+        }
+    }
+
+    /** Pack options by name, "NAME:VALUE,NAME:VALUE", and the pack loaded again with them. */
+    static void setPackOptions(String text) {
+        try {
+            for (String option : text.split(",")) {
+                Iris.getShaderPackOptionQueue().put(option.substring(0, option.indexOf(':')), option.substring(option.indexOf(':') + 1));
+            }
+            Iris.reload();
+        } catch (Exception e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion dev run: setting {} failed", text, e);
         }
     }
 
