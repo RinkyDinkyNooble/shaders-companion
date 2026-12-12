@@ -47,10 +47,23 @@ final class LensDrops {
     /** Screen heights a second of air per block a second of camera movement across the view, and outward per forward block a second. */
     private static final float AIR_MOVE = 0.12F;
     private static final float AIR_FORWARD = 0.15F;
+    /**
+     * Slower movement counts for more than its share: the air pushes with the square of its speed, so without this a boat's
+     * 12 blocks a second would do next to nothing against the 60 of a jet. Times {@code 1 + SLOW_GAIN e^-(speed / SLOW)^2}.
+     */
+    private static final float SLOW_GAIN = 2.2F;
+    private static final float SLOW = 30.0F;
     /** The jolt: acceleration per change of the air's speed a second (the lens's own acceleration, scaled to the screen). */
     private static final float JOLT = 0.08F;
     /** How fast the air's speed follows the camera (seconds): a head can't change its speed in a frame. */
     private static final float AIR_SMOOTHING = 0.06F;
+    /**
+     * Over how many seconds the camera's movement is measured: longer than a tick, since a vehicle can move the camera
+     * once a tick, nothing in the frames between.
+     */
+    private static final float SPEED_SMOOTHING = 0.12F;
+    /** A step of the camera counts as a teleport past this many blocks and three times what its speed makes of a tick. */
+    private static final double TELEPORT = 2.5;
     /** The share of its radius a moving drop loses per screen height it slides (into its trail and beads). */
     private static final float LOSS = 0.6F;
 
@@ -99,6 +112,12 @@ final class LensDrops {
     private static float lastYaw = Float.NaN;
     private static float lastPitch;
     private static Vec3 lastPosition;
+    /** The level the camera was in last (its identity only: no world is kept alive). */
+    private static int lastLevel;
+    /** How fast the camera moves through the world (blocks a second), whatever moves it: walking, falling, a vehicle. */
+    private static Vec3 speed = Vec3.ZERO;
+    /** Dev checks: each frame's {seconds, blocks the camera moved, its measured speed along the view, the air's speed on the drops}. */
+    static java.util.function.Consumer<float[]> frameProbeForChecks;
     private static long lastNanos;
     private static float airX;
     private static float airY;
@@ -209,8 +228,8 @@ final class LensDrops {
     }
 
     /**
-     * One frame: reads the camera's turn and movement since the last frame (skipping pauses, the pause menu and
-     * teleports) and steps the drops. Render thread.
+     * One frame: reads the camera's turn and movement since the last frame (skipping pauses, the pause menu, teleports
+     * and other worlds) and steps the drops. Render thread.
      */
     static void frame(Camera camera, long now) {
         Minecraft mc = Minecraft.getInstance();
@@ -219,8 +238,12 @@ final class LensDrops {
         float pitch = camera.getXRot();
         Vec3 position = camera.getPosition();
         float seconds = (now - lastNanos) / 1.0e9F;
-        boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || position.distanceToSqr(lastPosition) > 4.0 || seconds <= 0.0F
-                || seconds > 0.25F;
+        int level = System.identityHashCode(mc.level);
+        if (level != lastLevel) {
+            speed = Vec3.ZERO;
+        }
+        boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || level != lastLevel || seconds <= 0.0F || seconds > 0.25F
+                || position.distanceTo(lastPosition) > TELEPORT + 3.0 * speed.length() * Math.max(seconds, 0.05F);
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
         Vector3f look = camera.getLookVector();
@@ -233,16 +256,22 @@ final class LensDrops {
             float toScreen = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11() * 0.5F;
             float turnX = (float) Math.toRadians(Mth.wrapDegrees(yaw - lastYaw)) / seconds;
             float turnY = (float) Math.toRadians(lastPitch - pitch) / seconds;
-            Vec3 moved = position.subtract(lastPosition);
-            float right = (float) -(moved.x * left.x() + moved.y * left.y() + moved.z * left.z()) / seconds;
-            float upward = (float) (moved.x * up.x() + moved.y * up.y() + moved.z * up.z()) / seconds;
-            forward = (float) (moved.x * look.x() + moved.y * look.y() + moved.z * look.z()) / seconds;
+            speed = speed.lerp(position.subtract(lastPosition).scale(1.0 / seconds), 1.0 - Math.exp(-seconds / SPEED_SMOOTHING));
+            float slow = (float) speed.length() / SLOW;
+            float gain = 1.0F + SLOW_GAIN * (float) Math.exp(-slow * slow);
+            float right = (float) -(speed.x * left.x() + speed.y * left.y() + speed.z * left.z()) * gain;
+            float upward = (float) (speed.x * up.x() + speed.y * up.y() + speed.z * up.z()) * gain;
+            forward = (float) (speed.x * look.x() + speed.y * look.y() + speed.z * look.z()) * gain;
+            if (frameProbeForChecks != null) {
+                frameProbeForChecks.accept(new float[]{seconds, (float) position.distanceTo(lastPosition), forward / gain, forward});
+            }
             targetX = -Mth.clamp(turnX, -40.0F, 40.0F) * toScreen - Mth.clamp(right, -60.0F, 60.0F) * AIR_MOVE;
             targetY = -Mth.clamp(turnY, -40.0F, 40.0F) * toScreen - Mth.clamp(upward, -60.0F, 60.0F) * AIR_MOVE;
         }
         lastYaw = yaw;
         lastPitch = pitch;
         lastPosition = position;
+        lastLevel = level;
         lastNanos = now;
         if (jumped || count == 0 && trails == 0) {
             // A pause or a teleport: the drops wait; an empty lens: nothing to step

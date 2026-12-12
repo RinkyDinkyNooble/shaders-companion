@@ -13,10 +13,12 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * -PdevScene=fog (world-space fog, research/fog/PLAN.md): a lawn at the spawn with a stone hill on it, a tunnel 40 blocks
- * into the hill, and a room with a glass roof, an oak door and a lantern on a post before it; then the views of {@link #VIEWS}
+ * into the hill, a room with a glass roof, an oak door and a lantern on a post before it, the same room with a hole of one
+ * block in its wall and with a window of fences (blocks that don't fill their place) instead; then the views of {@link #VIEWS}
  * in turn, each a shot "shaderscompanion-fog-&lt;-PdevTag&gt;-&lt;view&gt;.png" after {@link #SETTLE} ticks. With -PdevToggle (COMPANION_FOG)
  * each view is taken off and on. -PdevFogViews picks views by name. The same place seen from inside the tunnel and from
- * before it must hold the same fog; the closed room must be clear, and fill a little once its door is open.
+ * before it must hold the same fog; the closed room must be clear, and fill a little once its door is open; the hole and the
+ * fences may let in a wisp, not more.
  */
 final class FogScene {
     private static final int SETTLE = 140;
@@ -33,6 +35,8 @@ final class FogScene {
             new View("cave-deep", 0, 1, 58, 180, 0, 23700, false, false),
             new View("room-closed", -30, 1, 8, 180, 0, 23700, false, false),
             new View("room-open", -30, 1, 8, 180, 0, 23700, true, false),
+            new View("room-gap", 30, 1, 11, 180, 0, 23700, false, false),
+            new View("room-frames", 30, 1, 28, 180, 0, 23700, false, false),
             new View("lantern", -24, 1, -12, 45, 0, 18000, false, false),
             new View("noon", 0, 1, -30, 0, 0, 6000, false, false),
             // In a boat that faces 45 degrees off the view, then in a chest boat: with a rule for minecraft:boat alone in the
@@ -83,6 +87,13 @@ final class FogScene {
         fill(mc, -35, 0, 3, -25, 5, 13, "spruce_planks");
         fill(mc, -34, 0, 4, -26, 4, 12, "air");
         fill(mc, -34, 5, 4, -26, 5, 12, "glass");
+        for (int z : new int[]{3, 20}) {
+            fill(mc, 25, 0, z, 35, 5, z + 10, "spruce_planks");
+            fill(mc, 26, 0, z + 1, 34, 4, z + 9, "air");
+            fill(mc, 26, 5, z + 1, 34, 5, z + 9, "glass");
+        }
+        block(mc, 30, 1, 3, "air");
+        fill(mc, 28, 1, 20, 32, 3, 20, "oak_fence[east=true,west=true]");
         door(mc, false);
         block(mc, -27, 0, -8, "oak_fence");
         block(mc, -27, 1, -8, "oak_fence");

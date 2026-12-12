@@ -704,6 +704,10 @@ public final class DevRun {
                 LodCaveScene.start(mc);
             } else if (eyes) {
                 EyesScene.start(mc);
+            } else if (SCENE.equals("lensride")) {
+                LensScene.start(mc);
+            } else if (SCENE.equals("rainborder")) {
+                RainBorderScene.start(mc);
             } else if (fog) {
                 FogScene.start(mc);
             } else if (clouds) {
@@ -1864,6 +1868,14 @@ public final class DevRun {
             }
         } else if (phase == 1 && eyes) {
             if (EyesScene.tick(mc)) {
+                finish(mc);
+            }
+        } else if (phase == 1 && SCENE.equals("lensride")) {
+            if (LensScene.tick(mc)) {
+                finish(mc);
+            }
+        } else if (phase == 1 && SCENE.equals("rainborder")) {
+            if (RainBorderScene.tick(mc, cloudRounds())) {
                 finish(mc);
             }
         } else if (phase == 1 && fog) {
