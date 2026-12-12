@@ -9,6 +9,8 @@
 // DrawElementsIndirectCommand (6 indices of the shared quad pattern a quad, base vertex = the range's first quad times 4,
 // base instance = the record) appended to one of 4 regions: opaque, opaque reaching into the chunk terrain or past the
 // start of the far edge's fade (drawn with the discarding program), translucent, translucent reaching in or out.
+// Around the chunk terrain's edge a node's caves are drawn too (cavesAt), closed where they reach a node without them: a
+// cave seen past the chunk terrain's last sections goes on as a cave, not as a view into the ground.
 // For the far shadow map (u_ShadowDirs set, FarShadow): the planes are a cascade's box, the face directions drawn are
 // the ones facing away from the light, opaque quads only, all into region 0, with no chunk terrain cut (u_ChunkRadius 0)
 // and no fade. For the mod's own views (u_ViewRegions set, FarViews: a cube face or a mirror plane): the main view's ring
@@ -38,7 +40,10 @@ uniform int u_ShadowDirs;      // the far shadow map's pass: bit d set for each 
 uniform vec3 u_Eye;            // the view's eye relative to the camera, for the face directions it sees (0 but in the mod's views)
 uniform int u_ViewRegions;     // 1 for the mod's views: opaque commands in region 0, translucent in region 1, no discarding split
 
-const int RECORD_INTS = 48;
+const int RECORD_INTS = 53;
+// How far past the chunk terrain's radius nodes are drawn with their caves (FarResidency's CAVE_REACH): its sections end up
+// to a chunk and a section's diagonal past it
+const float CAVE_REACH = 40.0;
 const ivec3 STEP[6] = ivec3[6](ivec3(0, -1, 0), ivec3(0, 1, 0), ivec3(0, 0, -1), ivec3(0, 0, 1), ivec3(-1, 0, 0), ivec3(1, 0, 0));
 
 vec3 rel(ivec3 block) {
@@ -64,12 +69,12 @@ bool insideChunks(ivec3 lo, int size) {
     return dot(far, far) < u_ChunkRadius * u_ChunkRadius && a.y > -u_ChunkRadius && b.y < u_ChunkRadius;
 }
 
-// Partly inside the chunk terrain's cylinder
-bool reachesChunks(ivec3 lo, int size) {
+// Partly inside the cylinder of this radius around the camera (the chunk terrain's: u_ChunkRadius)
+bool reaches(ivec3 lo, int size, float radius) {
     vec3 a = rel(lo);
     vec3 b = rel(lo + ivec3(size));
     vec2 near = max(max(a.xz, -b.xz), vec2(0.0));
-    return dot(near, near) < u_ChunkRadius * u_ChunkRadius && a.y < u_ChunkRadius && b.y > -u_ChunkRadius;
+    return dot(near, near) < radius * radius && a.y < radius && b.y > -radius;
 }
 
 // Whether the node of this level at this origin is drawn at its level this frame (the ring rule and the chunk terrain)
@@ -83,6 +88,11 @@ bool drawnAt(int level, ivec3 lo) {
         return split(level + 1, (lo >> shift) << shift);
     }
     return true;
+}
+
+// Whether the node of this level at this origin is drawn with its caves this frame
+bool cavesAt(int level, ivec3 lo) {
+    return drawnAt(level, lo) && reaches(lo, 32 << level, u_ChunkRadius + CAVE_REACH);
 }
 
 // A command at an index of a region (a view's regions hold at most u_Region commands: the rest are left out)
@@ -138,7 +148,7 @@ void main() {
     // The discarding program for nodes that reach into the chunk terrain, or whose geometry reaches past the fade's start
     // (the views draw with one program)
     bool fades = u_FadeStart > 0.0 && length(max(abs(gMin), abs(gMax))) > u_FadeStart;
-    int clipped = !shadowPass && !views && (reachesChunks(lo, size) || fades) ? 1 : 0;
+    int clipped = !shadowPass && !views && (reaches(lo, size, u_ChunkRadius) || fades) ? 1 : 0;
     uint ranges = 0u;
     uint opaqueDraws = 0u;
     uint translucentDraws = 0u;
@@ -163,7 +173,23 @@ void main() {
             quads += uint(shadowPass ? opaque : count);
         }
     }
-    if (ranges == 0u) {
+    // The caves (NodeMesh, "Caves"): their walls, and their ends on the sides where the next node draws none
+    bool caves = !shadowPass && reaches(lo, size, u_ChunkRadius + CAVE_REACH);
+    int walls = caves ? records[base + 45] : 0;
+    int wallsOpaque = caves ? records[base + 46] : 0;
+    uint ends = 0u;
+    opaqueDraws += wallsOpaque > 0 ? 1u : 0u;
+    translucentDraws += walls > wallsOpaque ? 1u : 0u;
+    quads += uint(walls);
+    for (int d = 0; d < 6 && caves; d++) {
+        int count = records[base + 47 + d];
+        if (count > 0 && !cavesAt(level, lo + STEP[d] * size)) {
+            ends |= 1u << d;
+            opaqueDraws++;
+            quads += uint(count);
+        }
+    }
+    if (opaqueDraws + translucentDraws == 0u) {
         return;
     }
     uint opaqueRegion = uint(clipped);
@@ -187,5 +213,22 @@ void main() {
             writeCommand(translucentRegion, t, count - opaque, first + opaque, id);
             t++;
         }
+    }
+    int caveQuad = records[base + 44];
+    if (wallsOpaque > 0) {
+        writeCommand(opaqueRegion, o, wallsOpaque, caveQuad, id);
+        o++;
+    }
+    if (walls > wallsOpaque) {
+        writeCommand(translucentRegion, t, walls - wallsOpaque, caveQuad + wallsOpaque, id);
+    }
+    caveQuad += walls;
+    for (int d = 0; d < 6 && ends != 0u; d++) {
+        int count = records[base + 47 + d];
+        if ((ends & (1u << d)) != 0u) {
+            writeCommand(opaqueRegion, o, count, caveQuad, id);
+            o++;
+        }
+        caveQuad += count;
     }
 }

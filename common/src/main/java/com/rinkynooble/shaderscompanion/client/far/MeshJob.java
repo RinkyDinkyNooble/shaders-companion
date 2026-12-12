@@ -49,6 +49,8 @@ final class MeshJob {
     int stoneId;
     /** Whether dark air is filled at this node ({@link FarMesher#FILL}: the store's dimension and the node's level). */
     boolean fill;
+    /** Whether the mesh gets its caves too ({@link NodeMesh#caves}: a node around the chunk terrain's edge). */
+    boolean caves;
     /** Where the result goes (a residency; null for the mesh map, which meshes inline). */
     FarResidency sink;
 

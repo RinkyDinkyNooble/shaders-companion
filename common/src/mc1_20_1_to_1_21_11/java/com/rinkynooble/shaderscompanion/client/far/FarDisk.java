@@ -108,7 +108,8 @@ final class FarDisk {
     }
 
     /**
-     * Opens the folder: starts it over when its format differs, loads the ids and reads every region file's table
+     * Opens the folder: starts it over when its format differs or it holds saved chunks read with the wrong sky light
+     * ({@link #oldStamps}), loads the ids and reads every region file's table
      * (the statistics, and at level 0 which sections and chunk columns are stored).
      */
     void open() throws IOException {
@@ -131,6 +132,10 @@ final class FarDisk {
             }
             Files.writeString(format, wanted + "\nShaders Companion far store (a cache of far terrain; safe to delete while the game is closed): region files of 8 x 8 node columns, "
                     + SECTOR_BYTES + "-byte sectors, Deflater blobs; states.txt and biomes.txt number the block states and biomes (line n = id n).\n");
+        } else if (oldStamps(IMPORTED) || oldStamps(SERVED)) {
+            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} holds saved chunks read by a version before 4.1.0, which took dark caves in them for lit ones; "
+                    + "starting it over", folder);
+            wipe();
         }
         states.load(readLines(folder.resolve("states.txt"), 0));
         biomes.load(readLines(folder.resolve("biomes.txt"), 1));
@@ -227,11 +232,27 @@ final class FarDisk {
     /**
      * The stamp files, per chunk column a time in seconds: when the import last read the column's saved copy
      * ({@link FarNodes#importedAt}), and the save time of the column the server last sent ({@link FarNodes#servedAt}).
-     * Each is "SCI1", the count, then per column its ChunkPos long and the time.
+     * Each is "SCI2", the count, then per column its ChunkPos long and the time.
      */
     static final String IMPORTED = "imported.bin";
     static final String SERVED = "served.bin";
-    private static final int IMPORTED_MAGIC = 0x53434931;
+    private static final int IMPORTED_MAGIC = 0x53434932;
+    /** "SCI1", before 4.1.0: the chunks it lists were read with sky light 15 in dark sections under open columns. */
+    private static final int OLD_MAGIC = 0x53434931;
+
+    /** Whether a stamp file is there from before 4.1.0. */
+    private boolean oldStamps(String file) {
+        Path path = folder.resolve(file);
+        if (!Files.exists(path)) {
+            return false;
+        }
+        try (java.io.DataInputStream in = new java.io.DataInputStream(Files.newInputStream(path))) {
+            return in.readInt() == OLD_MAGIC;
+        } catch (IOException e) {
+            // Too short or unreadable: readStamps goes without it
+            return false;
+        }
+    }
 
     /** A stamp file as last written (none when it is missing or damaged: the columns are then read or asked for again once). */
     it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap readStamps(String file) {

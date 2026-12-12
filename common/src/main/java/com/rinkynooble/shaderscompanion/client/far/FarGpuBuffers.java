@@ -34,7 +34,7 @@ import org.lwjgl.opengl.GL43C;
  * the GPU the render thread keeps only its {@link NodeMesh#stub}.
  */
 final class FarGpuBuffers {
-    static final int RECORD_INTS = 48;
+    static final int RECORD_INTS = 53;
     static final int RECORD_BYTES = RECORD_INTS * 4;
     /** The allocation unit of the geometry buffer: 64 uints, 256 bytes (32 quads). */
     static final int UNIT_UINTS = 64;
@@ -356,7 +356,8 @@ final class FarGpuBuffers {
      * A record (ints): 0-2 the node's origin in blocks, 3 its level (-1: a free slot), 4 its first quad in the
      * geometry buffer (in quads), 5 its palette's first uint, 6 and 7 its geometry box in voxels (min, max: x | y << 6
      * | z << 12), 8-19 each range's first quad (absolute, in quads), 20-31 each range's quad count, 32-43 each range's
-     * opaque quads (from its start), 44-47 spare.
+     * opaque quads (from its start), 44 the caves' first quad (absolute, in quads), 45 their walls' quads, 46 the opaque
+     * ones of them, 47-52 the caves' ends' quads by direction, one after the other behind the walls ({@link NodeMesh#caves}).
      */
     private void writeRecord(int slot, NodeMesh mesh, int quadBase, int paletteBase) {
         int[] r = record;
@@ -374,6 +375,8 @@ final class FarGpuBuffers {
             r[20 + i] = mesh.rangeCount[i];
             r[32 + i] = mesh.rangeOpaque[i];
         }
+        System.arraycopy(mesh.caves, 0, r, 44, NodeMesh.CAVES);
+        r[44] += quadBase;
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, records);
         GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) slot * RECORD_BYTES, r);
     }

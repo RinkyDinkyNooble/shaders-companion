@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.PriorityQueue;
 import java.util.function.Consumer;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 
@@ -19,7 +20,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * 2 seconds after it loaded even while its light still changes (DESIGN's target: a loaded chunk in the far terrain
  * within 2 seconds; the light that arrives later copies it again). Each frame, due columns go into rings by
  * distance from the camera's chunk, and their sections are copied nearest first (nearest ring, then nearest section
- * height) until the budget is spent; a copy goes to the worker at once. Main thread only.
+ * height) until the budget is spent; a copy goes to the worker at once. A chunk is copied only while the client's light
+ * engine has its light ({@link #lit}): without it every section, caves too, reads as full daylight. Main thread only.
  */
 final class FarCapture {
     private static final long DELAY = 1_000_000_000L;
@@ -78,7 +80,7 @@ final class FarCapture {
     /** Sections waiting to be copied. */
     int pendingSections;
     long sectionsCaptured;
-    /** Dirty sections of unloading chunks not copied because the frame's unload allowance was spent. */
+    /** Dirty sections of unloading chunks not copied: the frame's unload allowance was spent, or they had no light. */
     long sectionsLost;
     private long captureNanos;
     private long unloadNanosThisFrame;
@@ -181,6 +183,16 @@ final class FarCapture {
         }
     }
 
+    /**
+     * Whether the light engine has the light of a chunk column: not before its light arrives, some time after its blocks,
+     * and not once it was taken away. After a teleport the client can keep a chunk whose light is gone (the server's word
+     * to forget it names a chunk out of its range, which the chunk cache then leaves where it is) and show it again when
+     * the player comes nearer.
+     */
+    private boolean lit(int x, int z) {
+        return level.getLightEngine().lightOnInColumn(SectionPos.getZeroNode(x, z));
+    }
+
     /** A chunk unloads: its dirty sections are copied now, the last copy the client will see (within the frame's allowance). */
     void chunkUnloaded(LevelChunk chunk) {
         Column column = columns.remove(ChunkPos.asLong(chunk.getPos().x, chunk.getPos().z));
@@ -189,9 +201,10 @@ final class FarCapture {
         }
         column.removed = true;
         long start = System.nanoTime();
+        boolean lit = lit(column.x, column.z);
         for (int i = 0; i < sections; i++) {
             if ((column.dirty[i >> 6] & 1L << (i & 63)) != 0) {
-                if (unloadNanosThisFrame + System.nanoTime() - start < UNLOAD_ALLOWANCE) {
+                if (lit && unloadNanosThisFrame + System.nanoTime() - start < UNLOAD_ALLOWANCE) {
                     capture(chunk, i);
                 } else {
                     sectionsLost++;
@@ -277,6 +290,22 @@ final class FarCapture {
                 if (chunk == null) {
                     // Gone without an unload event (the render distance shrank): nothing left to copy
                     drop(ring, column);
+                    continue;
+                }
+                if (!lit(column.x, column.z)) {
+                    if (column.loadedAt == 0) {
+                        // Copied before, its light gone since: the copy with its light stays
+                        drop(ring, column);
+                        continue;
+                    }
+                    // Its light hasn't arrived yet: looked at again later
+                    ring.remove(ring.size() - 1);
+                    readyColumns--;
+                    column.ready = false;
+                    column.waiting = true;
+                    column.due = start + DELAY;
+                    column.queuedDue = column.due;
+                    waiting.add(column);
                     continue;
                 }
                 // A later change waits its delay from now, not from the first mark of this round

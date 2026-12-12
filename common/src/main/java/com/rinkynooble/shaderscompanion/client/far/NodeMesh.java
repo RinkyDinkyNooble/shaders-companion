@@ -13,7 +13,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * <ul>
  * <li>word 0: bits 0-4 x, 5-9 y, 10-14 z (the voxel in the node whose face this is: the quad's corner with the lowest
  * u and v), 15-19 width - 1 (along u), 20-24 height - 1 (along v), 25-27 the direction (also implied by the range),
- * 28-31 zero.</li>
+ * 28 an inside face ({@link #INSIDE}), 29-31 zero.</li>
  * <li>word 1: bits 0-13 the index into {@link #palette}, 14-21 the light of the voxel in front of the face (sky light
  * in the high nibble, block light in the low one, as the store keeps it), 22-29 corner shading (2 bits a corner,
  * corners (u0, v0), (u1, v0), (u1, v1), (u0, v1) from the low bits; 3 is unshaded, 0 the darkest; all 3 while
@@ -30,6 +30,13 @@ package com.rinkynooble.shaderscompanion.client.far;
  * level or not at all, and only where the neighbour's voxel is within {@link FarMesher#SKIRT_REACH} voxels of an open
  * one in its face layer (near the surface, where a coarser or finer level can differ). Faces on that side that are seen at the same level are in the direction's main range.
  * <p>
+ * <b>Caves</b> ({@link #caves}, for nodes around the chunk terrain's edge, {@link MeshJob#caves}): quads after the 12
+ * ranges', for a view that comes along a cave out of the chunk terrain into filled dark air, where the ranges hold
+ * nothing that faces it. First the walls, every direction together (opaque, then translucent): the faces of what the
+ * cave runs through towards the dark air, and stone where the dark air meets unknown terrain. Then per direction the
+ * cave's end on that side of the node, drawn only where the node beyond it doesn't draw its caves: stone on the inside
+ * of the side's dark voxels.
+ * <p>
  * <b>Palette</b>: per entry a store state id in bits 0-19 and a store biome id in bits 20-31 (biome 0 for states
  * without a tint provider, so their faces merge across biomes). Water-like voxels (water, kelp, seagrass) use the
  * water block's id; cave-filled air uses stone's. Colours come from {@link StateColors}.
@@ -37,6 +44,10 @@ package com.rinkynooble.shaderscompanion.client.far;
 public final class NodeMesh {
     /** Quad ranges: 2 per direction, main then border. */
     public static final int RANGES = 12;
+    /** The length of {@link #caves}. */
+    static final int CAVES = 9;
+    /** Quad word 0: the face lies on the voxel's side opposite its direction and looks into the voxel. */
+    static final int INSIDE = 1 << 28;
 
     public final long key;
     public final int level;
@@ -52,6 +63,8 @@ public final class NodeMesh {
     public final int[] rangeCount;
     /** Per range: how many of its quads, from its start, are opaque (the rest are translucent). */
     public final int[] rangeOpaque;
+    /** The caves' first quad, the walls' quads, the opaque ones of them, and the ends' quads by direction; all 0 without. */
+    final int[] caves;
     public final int[] palette;
     /**
      * The geometry's bounding box in voxels from the node's origin, min x, y, z then max x, y, z (exclusive, 0 to 32);
@@ -63,8 +76,8 @@ public final class NodeMesh {
     /** Quads of the cave-filled or dark parts: faces whose voxel in front has sky light 0 (for the statistics). */
     public final int darkQuads;
 
-    NodeMesh(long key, long version, int[] quads, int quadCount, int[] rangeStart, int[] rangeCount, int[] rangeOpaque, int[] palette, int[] box, long nanos,
-             int darkQuads) {
+    NodeMesh(long key, long version, int[] quads, int quadCount, int[] rangeStart, int[] rangeCount, int[] rangeOpaque, int[] caves, int[] palette, int[] box,
+             long nanos, int darkQuads) {
         this.key = key;
         this.level = Node.keyLevel(key);
         this.x = Node.keyX(key);
@@ -76,6 +89,7 @@ public final class NodeMesh {
         this.rangeStart = rangeStart;
         this.rangeCount = rangeCount;
         this.rangeOpaque = rangeOpaque;
+        this.caves = caves;
         this.palette = palette;
         this.box = box;
         this.nanos = nanos;
@@ -91,7 +105,7 @@ public final class NodeMesh {
      * ranges, palette and box stay, {@link #quads} is null.
      */
     NodeMesh stub() {
-        return new NodeMesh(key, version, null, quadCount, rangeStart, rangeCount, rangeOpaque, palette, box, nanos, darkQuads);
+        return new NodeMesh(key, version, null, quadCount, rangeStart, rangeCount, rangeOpaque, caves, palette, box, nanos, darkQuads);
     }
 
     /** The quads went to the GPU and aren't held here any more ({@link #stub}). */
@@ -105,7 +119,7 @@ public final class NodeMesh {
     }
 
     public int translucentQuads() {
-        int n = 0;
+        int n = caves[1] - caves[2];
         for (int r = 0; r < RANGES; r++) {
             n += rangeCount[r] - rangeOpaque[r];
         }

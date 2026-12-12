@@ -647,6 +647,7 @@ public final class DevRun {
         boolean rainCover = SCENE.equals("raincover");
         boolean clouds = SCENE.equals("clouds");
         boolean fog = SCENE.equals("fog");
+        boolean lodCave = SCENE.equals("lodcave");
         boolean far = FAR;
         boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
@@ -698,7 +699,9 @@ public final class DevRun {
         } else if (phase == 0 && mc.player != null && ready) {
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
-            if (fog) {
+            if (lodCave) {
+                LodCaveScene.start(mc);
+            } else if (fog) {
                 FogScene.start(mc);
             } else if (clouds) {
                 // The views are set up as the scene goes (cloudsScene)
@@ -1852,6 +1855,10 @@ public final class DevRun {
             farFill(mc, false);
         } else if (phase == 8) {
             farFill(mc, true);
+        } else if (phase == 1 && lodCave) {
+            if (LodCaveScene.tick(mc)) {
+                finish(mc);
+            }
         } else if (phase == 1 && fog) {
             if (FogScene.tick(mc, cloudRounds())) {
                 finish(mc);

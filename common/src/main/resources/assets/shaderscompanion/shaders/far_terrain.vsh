@@ -39,7 +39,7 @@ out float v_ViewZ;
 flat out vec4 v_Albedo;
 flat out vec4 v_Data;
 
-const int RECORD_INTS = 48;
+const int RECORD_INTS = 53;
 // Per direction (Minecraft's Direction order: down, up, north, south, west, east): the normal's axis and the in-plane
 // axes u and v (NodeMesh)
 const int NORMAL_AXIS[6] = int[6](1, 1, 2, 2, 0, 0);
@@ -89,7 +89,8 @@ void main() {
         corner = (corner == 1 || corner == 3) ? 4 - corner : corner;
     }
     ivec3 p = ivec3(w0 & 31u, (w0 >> 5) & 31u, (w0 >> 10) & 31u);
-    p[NORMAL_AXIS[dir]] += dir & 1;
+    // An inside face (word 0's bit 28) lies on the voxel's other side and looks into the voxel
+    p[NORMAL_AXIS[dir]] += (dir & 1) ^ int((w0 >> 28) & 1u);
     p[U_AXIS[dir]] += corner == 1 || corner == 2 ? int((w0 >> 15) & 31u) + 1 : 0;
     p[V_AXIS[dir]] += corner >= 2 ? int((w0 >> 20) & 31u) + 1 : 0;
     vec3 position = vec3(origin - u_CameraBlock + p * (1 << level)) - u_CameraFrac;

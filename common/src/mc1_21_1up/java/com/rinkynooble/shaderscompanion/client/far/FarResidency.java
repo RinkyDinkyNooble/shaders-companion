@@ -35,6 +35,10 @@ import net.minecraft.util.Mth;
  * moved 8 blocks since (the main thread posts it at most 4 times a second, and at once on a jump), so the GPU's exact
  * rule always finds a resident node within the margin.
  * <p>
+ * The nodes around the chunk terrain's edge are meshed with their <b>caves</b> ({@link NodeMesh#caves}; meshed again when
+ * they come near it), which the selection draws up to {@link #CAVE_REACH} past it: there a cave leads from the chunk
+ * terrain into the far terrain, whose other nodes hold filled rock in its place.
+ * <p>
  * <b>Meshing</b>: nearest first, coarser levels first at the same distance, at most {@link #MAX_IN_FLIGHT} jobs at the
  * mesher at a time (so the worker makes a job only when the mesher is about to need one). A node whose voxels change
  * ({@link FarNodes#changeListener}) is meshed again, and so are its six neighbours at its level (their border faces read
@@ -45,6 +49,13 @@ final class FarResidency {
     static final int MAX_IN_FLIGHT = 4;
     /** Camera moves smaller than this don't change the set. */
     private static final double MOVE_BLOCKS = 8;
+    /**
+     * How far past the chunk terrain's radius the selection draws the nodes' caves, in blocks (far_select.csh's CAVE_REACH):
+     * the chunk terrain ends up to a chunk and a section's diagonal past it.
+     */
+    private static final double CAVE_REACH = 40;
+    /** Nodes get their caves this far before the selection draws them, so they are meshed by then. */
+    private static final double CAVE_MARGIN = 24;
     /** A move this large restarts the fill clock (a teleport, or the first view). */
     private static final double JUMP_BLOCKS = 256;
     /** Most worker time a pump spends on nodes that need no job (not stored, uniform air). */
@@ -97,6 +108,8 @@ final class FarResidency {
         boolean inFlight;
         /** A non-empty mesh of it went to the outbox and wasn't dropped since. */
         boolean sent;
+        /** Meshed with its caves, since it came near the chunk terrain's edge. */
+        boolean caves;
         double distance;
         int pass;
         byte status = WAITING;
@@ -224,6 +237,9 @@ final class FarResidency {
         // two (leaving), as FarRenderer.chunkRadius; none while the far shadow map wants the nodes there as casters
         double enterRadius = v.keepInside ? 0 : FarRenderer.chunkRadius(v.renderDistance);
         double leaveRadius = Math.max(0, enterRadius - 16);
+        // The nodes with caves: from just inside the chunk terrain's radius to past what the selection draws
+        double caveOuter = FarRenderer.chunkRadius(v.renderDistance) + CAVE_REACH + CAVE_MARGIN;
+        double caveInner = Math.max(0, FarRenderer.chunkRadius(v.renderDistance) - CAVE_MARGIN);
         for (int level = 0; level <= top; level++) {
             int size = Node.SIZE << level;
             double enterMargin = Math.max(16.0, size / 2.0);
@@ -279,13 +295,19 @@ final class FarResidency {
                         if (!keep) {
                             continue;
                         }
+                        boolean caves = store.caveFill && horizontal2 < caveOuter * caveOuter && by0 < v.y + caveOuter && by1 > v.y - caveOuter
+                                && !(far2 < caveInner * caveInner && by0 > v.y - caveInner && by1 < v.y + caveInner);
                         if (e == null) {
                             e = new Entry(key);
                             e.version = ++counter;
                             resident.put(key, e);
                             residentCount[level]++;
                             statusCount[level * 4 + WAITING]++;
+                        } else if (caves && !e.caves) {
+                            // Meshed again, now with its caves (queued below)
+                            e.version = ++counter;
                         }
+                        e.caves |= caves;
                         e.pass = pass;
                         e.distance = min;
                     }
@@ -396,6 +418,7 @@ final class FarResidency {
                 continue;
             }
             job.sink = this;
+            job.caves = e.caves;
             e.inFlight = true;
             e.jobVersion = e.version;
             inFlight++;

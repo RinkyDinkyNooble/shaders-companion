@@ -12,7 +12,7 @@ uniform mat4 u_LightProjection; // camera-relative positions to the cascade's cl
 uniform ivec3 u_CameraBlock;
 uniform vec3 u_CameraFrac;
 
-const int RECORD_INTS = 48;
+const int RECORD_INTS = 53;
 // Per direction (down, up, north, south, west, east): the normal's axis and the in-plane axes u and v (NodeMesh)
 const int NORMAL_AXIS[6] = int[6](1, 1, 2, 2, 0, 0);
 const int U_AXIS[6] = int[6](0, 0, 0, 0, 2, 2);

@@ -26,7 +26,9 @@ import java.util.zip.DataFormatException;
  * <li>{@link #SOLID}: everything else that isn't air (opaque blocks, slabs, stairs, snow layers, lava): faces against
  * air, water and see-through solids; hides everything.</li>
  * <li>{@link #FILL}: at every level ({@link #fillFromLevel}), air with sky light 0 (caves, closed rooms) is solid: it hides the cave's walls and
- * draws stone-coloured faces where it meets lit air, so a cave mouth is closed rather than a hole. Only in a dimension
+ * draws stone-coloured faces where it meets lit air, so a cave mouth is closed rather than a hole. Seen from inside a cave
+ * nothing would face the view, so a node around the chunk terrain's edge, where a cave can lead on from the chunk
+ * terrain, also gets the caves' own walls ({@link NodeMesh#caves}, {@link Mesher#caves}). Only in a dimension
  * with sky light and no ceiling ({@link FarNodes#caveFill}): in the Nether and the End all air is dark, so their far
  * terrain keeps its caves and open spaces at every level, the Nether's roof included (seen from below as the ceiling it
  * is, fogged as the chunk terrain's roof is).</li>
@@ -322,6 +324,8 @@ final class FarMesher {
         private int level;
         private boolean exposedReady;
         private boolean skirtAny;
+        /** {@link #unfillNearUnknown} met dark air beside air lit more than the world's light allows. */
+        private boolean brokenLight;
         private int minX;
         private int minY;
         private int minZ;
@@ -345,8 +349,8 @@ final class FarMesher {
         }
 
         static NodeMesh emptyMesh(MeshJob job, long nanos) {
-            return new NodeMesh(job.key, job.version, new int[0], 0, new int[NodeMesh.RANGES], new int[NodeMesh.RANGES], new int[NodeMesh.RANGES], new int[0], new int[6],
-                    nanos, 0);
+            return new NodeMesh(job.key, job.version, new int[0], 0, new int[NodeMesh.RANGES], new int[NodeMesh.RANGES], new int[NodeMesh.RANGES], new int[NodeMesh.CAVES],
+                    new int[0], new int[6], nanos, 0);
         }
 
         NodeMesh mesh(MeshJob job) throws DataFormatException {
@@ -401,6 +405,7 @@ final class FarMesher {
             for (int d = 0; d < 6; d++) {
                 layers[d] = resolve(job.neighbours[d], OPPOSITE[d]);
             }
+            brokenLight = false;
             if (fill && !uniform && !unfillOff) {
                 unfillNearUnknown();
             }
@@ -421,14 +426,18 @@ final class FarMesher {
                 rangeOpaque[2 * d] = opaqueFirst(rangeStart[2 * d], quads);
                 rangeStart[2 * d + 1] = quads;
                 if (skirtAny) {
-                    greedy(skirt, d, (d & 1) == 1 ? 31 : 0);
+                    greedy(skirt, d, (d & 1) == 1 ? 31 : 0, false);
                 }
                 rangeCount[2 * d + 1] = quads - rangeStart[2 * d + 1];
                 rangeOpaque[2 * d + 1] = opaqueFirst(rangeStart[2 * d + 1], quads);
             }
+            int[] caves = new int[NodeMesh.CAVES];
+            if (fill && job.caves) {
+                caves(caves);
+            }
             int[] box = quads == 0 ? new int[6] : new int[]{minX, minY, minZ, maxX, maxY, maxZ};
-            NodeMesh mesh = new NodeMesh(job.key, job.version, Arrays.copyOf(out, quads * 2), quads, rangeStart, rangeCount, rangeOpaque, Arrays.copyOf(palette, paletteSize),
-                    box, System.nanoTime() - start, dark);
+            NodeMesh mesh = new NodeMesh(job.key, job.version, Arrays.copyOf(out, quads * 2), quads, rangeStart, rangeCount, rangeOpaque, caves,
+                    Arrays.copyOf(palette, paletteSize), box, System.nanoTime() - start, dark);
             state = null;
             light = null;
             biome = null;
@@ -525,8 +534,9 @@ final class FarMesher {
                 }
                 int x = i & 31;
                 int z = i >> 5 & 31;
-                if (brokenBeside(i, x > 0 ? i - 1 : -1, 4, lit) || brokenBeside(i, x < 31 ? i + 1 : -1, 5, lit)
-                        || brokenBeside(i, z > 0 ? i - 32 : -1, 2, lit) || brokenBeside(i, z < 31 ? i + 32 : -1, 3, lit)) {
+                // Every side looked at (no short circuit), for brokenLight
+                if (brokenBeside(i, x > 0 ? i - 1 : -1, 4, lit) | brokenBeside(i, x < 31 ? i + 1 : -1, 5, lit)
+                        | brokenBeside(i, z > 0 ? i - 32 : -1, 2, lit) | brokenBeside(i, z < 31 ? i + 32 : -1, 3, lit)) {
                     // Marked as a seed, unfilled once all seeds are found (an unfilled seed isn't unknown to its neighbours anyway)
                     queue[tail++] = i;
                 }
@@ -580,12 +590,16 @@ final class FarMesher {
 
         /**
          * Whether a filled voxel's horizontal neighbour (j inside the node, -1 across side d) is unknown, or air with sky
-         * light lit or more, which dark air can't sit beside where the world's light is right.
+         * light lit or more, which dark air can't sit beside where the world's light is right ({@link #brokenLight} then).
          */
         private boolean brokenBeside(int i, int j, int d, int lit) {
             int value = j >= 0 ? cls[j] << 8 | light[j] & 0xFF : borderValue(d, i);
             int k = value >> 8 & 7;
-            return k == UNKNOWN || (k == AIR && (value & 0xF0) >> 4 >= lit && !brokenLightOff);
+            if (k == AIR && (value & 0xF0) >> 4 >= lit && !brokenLightOff) {
+                brokenLight = true;
+                return true;
+            }
+            return k == UNKNOWN;
         }
 
         /** The neighbour's face layer value (class << 8 | light) across a side face (2 to 5) from a voxel on that side. */
@@ -690,8 +704,122 @@ final class FarMesher {
                     }
                 }
                 if (any) {
-                    greedy(mask, d, slice);
+                    greedy(mask, d, slice, false);
                 }
+            }
+        }
+
+        /**
+         * The node's caves ({@link NodeMesh#caves}, whose numbers go into out): the walls of all directions, the opaque ones
+         * first, then each side's ends.
+         */
+        private void caves(int[] out) {
+            out[0] = quads;
+            boolean any = false;
+            for (int i = 0; i < Node.VOXELS && !any; i++) {
+                any = cls[i] == FILL || dark(i);
+            }
+            for (int d = 0; d < 6 && !any; d++) {
+                for (short value : layers[d]) {
+                    any |= (value >> 8 & 7) == FILL;
+                }
+            }
+            if (!any) {
+                return;
+            }
+            for (int d = 0; d < 6; d++) {
+                caveWalls(d);
+            }
+            out[1] = quads - out[0];
+            out[2] = opaqueFirst(out[0], quads);
+            for (int d = 0; d < 6; d++) {
+                int from = quads;
+                caveEnds(d);
+                out[3 + d] = quads - from;
+            }
+        }
+
+        /**
+         * Whether a voxel is dark air a cave's view passes through: filled, or left open beside unknown terrain
+         * ({@link #unfillNearUnknown}), but not where the light is broken (a bridge's dark underside, not a cave).
+         */
+        private boolean dark(int i) {
+            return cls[i] == FILL || cls[i] == AIR && (light[i] & 0xF0) == 0 && !brokenLight;
+        }
+
+        /**
+         * The caves' walls of one direction: the faces towards filled air that the voxels would show towards open air, and
+         * the inside of dark voxels that have unknown terrain on this side (looking the other way).
+         */
+        private void caveWalls(int d) {
+            int axis = d >> 1;
+            int sa = SA[axis];
+            int su = SU[axis];
+            int sv = SV[axis];
+            int sign = (d & 1) == 1 ? 1 : -1;
+            int border = sign > 0 ? 31 : 0;
+            short[] layer = layers[d];
+            for (int slice = 0; slice < 32; slice++) {
+                boolean atBorder = slice == border;
+                boolean walls = false;
+                boolean ends = false;
+                for (int v = 0; v < 32; v++) {
+                    int row = slice * sa + v * sv;
+                    for (int u = 0; u < 32; u++) {
+                        int i = row + u * su;
+                        int m = v * 32 + u;
+                        mask[m] = -1;
+                        skirt[m] = -1;
+                        int front;
+                        if (atBorder) {
+                            front = layer.length == 1 ? layer[0] : layer[m];
+                        } else {
+                            int j = i + sign * sa;
+                            front = cls[j] << 8 | light[j] & 0xFF;
+                        }
+                        int nc = front >> 8 & 7;
+                        int sc = cls[i];
+                        if (nc == FILL && sc != FILL && FACE[sc << 3 | AIR]) {
+                            mask[m] = key(i, sc, front & 0xFF, FULL_SHADE);
+                            walls = true;
+                        } else if (nc == UNKNOWN && dark(i)) {
+                            skirt[m] = key(i, FILL, light[i] & 0xFF, FULL_SHADE);
+                            ends = true;
+                        }
+                    }
+                }
+                if (walls) {
+                    greedy(mask, d, slice, false);
+                }
+                if (ends) {
+                    greedy(skirt, OPPOSITE[d], slice, true);
+                }
+            }
+        }
+
+        /**
+         * The caves' ends on one side of the node: the inside of its dark voxels there, but for those with lit air beyond
+         * (a cave mouth: the view goes out through it) or unknown terrain (closed with the walls).
+         */
+        private void caveEnds(int d) {
+            int axis = d >> 1;
+            int border = (d & 1) == 1 ? 31 : 0;
+            short[] layer = layers[d];
+            boolean any = false;
+            for (int v = 0; v < 32; v++) {
+                for (int u = 0; u < 32; u++) {
+                    int i = border * SA[axis] + v * SV[axis] + u * SU[axis];
+                    int m = v * 32 + u;
+                    mask[m] = -1;
+                    int nc = (layer.length == 1 ? layer[0] : layer[m]) >> 8 & 7;
+                    if (nc != AIR && nc != UNKNOWN && dark(i)) {
+                        mask[m] = key(i, FILL, light[i] & 0xFF, FULL_SHADE);
+                        any = true;
+                    }
+                }
+            }
+            if (any) {
+                greedy(mask, OPPOSITE[d], border, true);
             }
         }
 
@@ -736,8 +864,11 @@ final class FarMesher {
             return index;
         }
 
-        /** Greedy rectangles over a slice's face keys (cleared as they are used), appended as quads. */
-        private void greedy(int[] keys, int d, int slice) {
+        /**
+         * Greedy rectangles over a slice's face keys (cleared as they are used), appended as quads; inside: faces that look
+         * into their voxel ({@link NodeMesh#INSIDE}).
+         */
+        private void greedy(int[] keys, int d, int slice, boolean inside) {
             for (int v = 0; v < 32; v++) {
                 for (int u = 0; u < 32; u++) {
                     int k = keys[v * 32 + u];
@@ -766,15 +897,15 @@ final class FarMesher {
                         int row = (v + dv) * 32 + u;
                         Arrays.fill(keys, row, row + w, -1);
                     }
-                    emit(d, slice, u, v, w, h, k & ~NO_MERGE);
+                    emit(d, slice, u, v, w, h, k & ~NO_MERGE, inside);
                     u += w - 1;
                 }
             }
         }
 
-        private void emit(int d, int slice, int u, int v, int w, int h, int key) {
+        private void emit(int d, int slice, int u, int v, int w, int h, int key, boolean inside) {
             int axis = d >> 1;
-            int plane = slice + (d & 1);
+            int plane = slice + (inside ? 1 - (d & 1) : d & 1);
             int x;
             int y;
             int z;
@@ -797,7 +928,7 @@ final class FarMesher {
             if (quads * 2 + 2 > out.length) {
                 out = Arrays.copyOf(out, out.length * 2);
             }
-            out[quads * 2] = NodeMesh.word0(x, y, z, w, h, d);
+            out[quads * 2] = NodeMesh.word0(x, y, z, w, h, d) | (inside ? NodeMesh.INSIDE : 0);
             out[quads * 2 + 1] = key;
             quads++;
             if ((NodeMesh.quadLight(key) & 0xF0) == 0) {

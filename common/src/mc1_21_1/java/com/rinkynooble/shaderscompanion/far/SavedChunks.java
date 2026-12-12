@@ -193,10 +193,11 @@ public final class SavedChunks {
     /**
      * The sections of a saved chunk, decoded as vanilla's {@code ChunkSerializer.read} does: the block states and biomes
      * with the same codecs (a section without states is air, without biomes the fallback, plains), the {@code BlockLight}
-     * and {@code SkyLight} arrays, and where a section has no sky array the sky light from above, as the light engine
-     * reads it and as {@link CapturedSection#capture} copies it: the bottom row of the first section above with an array
-     * (the chunk keeps one above the top), or 15. Sections that fail to decode are left out and counted in
-     * {@code errors[0]}.
+     * and {@code SkyLight} arrays. A section without a sky array is dark where the light engine keeps light for it (within
+     * a section of one with blocks): the game saves every array but the ones that are 0 throughout. Elsewhere it has the
+     * sky light from above, as the light engine reads it and as {@link CapturedSection#capture} copies it: the bottom row
+     * of the first section above that has light kept for it (the chunk keeps one above the top), or 15. Sections that fail
+     * to decode are left out and counted in {@code errors[0]}.
      */
     public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
         ListTag list = chunk.getList("sections", Tag.TAG_COMPOUND);
@@ -209,21 +210,33 @@ public final class SavedChunks {
                 byY[at] = tag;
             }
         }
-        List<CapturedSection> out = new ArrayList<>(sectionCount);
+        // Each section's blocks (null: only air), and by byY's index which sections the light engine keeps light for
+        List<PalettedContainer<BlockState>> blocks = new ArrayList<>(sectionCount);
+        boolean[] failed = new boolean[sectionCount];
+        boolean[] lightKept = new boolean[byY.length];
         for (int index = 0; index < sectionCount; index++) {
             CompoundTag tag = byY[index + 1];
             PalettedContainer<BlockState> states = null;
             if (tag != null && tag.contains("block_states", Tag.TAG_COMPOUND)) {
                 Optional<PalettedContainer<BlockState>> parsed = blockCodec.parse(NbtOps.INSTANCE, tag.getCompound("block_states"))
                         .resultOrPartial(message -> errors[0]++);
-                if (parsed.isEmpty()) {
-                    continue;
-                }
-                states = parsed.get();
-                if (!states.maybeHas(state -> !state.isAir())) {
+                failed[index] = parsed.isEmpty();
+                states = parsed.orElse(null);
+                if (states != null && !states.maybeHas(state -> !state.isAir())) {
                     states = null;
                 }
             }
+            blocks.add(states);
+            if (states != null || failed[index]) {
+                Arrays.fill(lightKept, index, index + 3, true);
+            }
+        }
+        List<CapturedSection> out = new ArrayList<>(sectionCount);
+        for (int index = 0; index < sectionCount; index++) {
+            if (failed[index]) {
+                continue;
+            }
+            CompoundTag tag = byY[index + 1];
             PalettedContainerRO<Holder<Biome>> biomeContainer = null;
             if (tag != null && tag.contains("biomes", Tag.TAG_COMPOUND)) {
                 biomeContainer = biomeCodec.parse(NbtOps.INSTANCE, tag.getCompound("biomes")).resultOrPartial(message -> errors[0]++).orElse(null);
@@ -235,7 +248,7 @@ public final class SavedChunks {
             int uniform = 0;
             if (hasSky) {
                 sky = savedLayer(tag, "SkyLight");
-                if (sky == null) {
+                if (sky == null && !lightKept[index + 1]) {
                     uniform = 15;
                     for (int above = index + 2; above < byY.length; above++) {
                         DataLayer layer = savedLayer(byY[above], "SkyLight");
@@ -243,10 +256,14 @@ public final class SavedChunks {
                             column = CapturedSection.bottomRow(layer);
                             break;
                         }
+                        if (lightKept[above]) {
+                            uniform = 0;
+                            break;
+                        }
                     }
                 }
             }
-            out.add(new CapturedSection(generation, chunkX, minSection + index, chunkZ, states, null, null, biomes, block, sky, column, uniform, false));
+            out.add(new CapturedSection(generation, chunkX, minSection + index, chunkZ, blocks.get(index), null, null, biomes, block, sky, column, uniform, false));
         }
         return out;
     }
