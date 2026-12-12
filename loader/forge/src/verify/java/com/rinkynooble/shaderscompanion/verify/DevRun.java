@@ -648,6 +648,7 @@ public final class DevRun {
         boolean clouds = SCENE.equals("clouds");
         boolean fog = SCENE.equals("fog");
         boolean lodCave = SCENE.equals("lodcave");
+        boolean eyes = SCENE.equals("eyes");
         boolean far = FAR;
         boolean sway = SWAY != 0.0F && SCENE.isEmpty();
         if (far && !FAR_FILL && !FAR_SEARCH && phase >= 1 && mc.player != null) {
@@ -701,6 +702,8 @@ public final class DevRun {
             mc.player.onUpdateAbilities();
             if (lodCave) {
                 LodCaveScene.start(mc);
+            } else if (eyes) {
+                EyesScene.start(mc);
             } else if (fog) {
                 FogScene.start(mc);
             } else if (clouds) {
@@ -1857,6 +1860,10 @@ public final class DevRun {
             farFill(mc, true);
         } else if (phase == 1 && lodCave) {
             if (LodCaveScene.tick(mc)) {
+                finish(mc);
+            }
+        } else if (phase == 1 && eyes) {
+            if (EyesScene.tick(mc)) {
                 finish(mc);
             }
         } else if (phase == 1 && fog) {
@@ -4947,7 +4954,7 @@ public final class DevRun {
         }));
     }
 
-    private static void setShaders(Minecraft mc, boolean on) {
+    static void setShaders(Minecraft mc, boolean on) {
         try {
             Iris.toggleShaders(mc, on);
         } catch (Exception e) {

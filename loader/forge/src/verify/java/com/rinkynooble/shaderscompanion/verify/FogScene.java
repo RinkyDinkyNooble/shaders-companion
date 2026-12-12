@@ -5,6 +5,7 @@ import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fog;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.server.IntegratedServer;
@@ -34,6 +35,12 @@ final class FogScene {
             new View("room-open", -30, 1, 8, 180, 0, 23700, true, false),
             new View("lantern", -24, 1, -12, 45, 0, 18000, false, false),
             new View("noon", 0, 1, -30, 0, 0, 6000, false, false),
+            // In a boat that faces 45 degrees off the view, then in a chest boat: with a rule for minecraft:boat alone in the
+            // config's vehicles, only the first is clear inside (a long clear shape shows which way it lies from outside)
+            new View("cabin-in-boat", 0, 1, -30, 0, 0, 6000, false, false),
+            new View("cabin-in-chest_boat", 0, 1, -30, 0, 0, 6000, false, false),
+            new View("cabin-out-boat", 0, 1, -30, 0, 50, 6000, false, false),
+            new View("cabin-out-chest_boat", 0, 1, -30, 0, 50, 6000, false, false),
             new View("land-dawn", -544, 186, -320, 270, 10, 23700, false, true),
             new View("land-night", -544, 186, -320, 270, 10, 18000, false, true),
             new View("land-noon", -544, 186, -320, 270, 10, 6000, false, true));
@@ -55,7 +62,7 @@ final class FogScene {
 
     static void start(Minecraft mc) {
         String wanted = System.getProperty("shaderscompanion.devFogViews", "");
-        views = wanted.isEmpty() ? VIEWS : VIEWS.stream().filter(v -> List.of(wanted.split(",")).contains(v.name)).toList();
+        views = wanted.isEmpty() ? VIEWS.stream().filter(v -> !v.name.startsWith("cabin-")).toList() : VIEWS.stream().filter(v -> List.of(wanted.split(",")).contains(v.name)).toList();
         mc.options.hideGui = true;
         originX = Math.floor(mc.player.getX()) + 0.5;
         originZ = Math.floor(mc.player.getZ()) + 0.5;
@@ -129,6 +136,11 @@ final class FogScene {
             command(mc, "tp @s %.2f %.2f %.2f %.1f %.1f", v.world ? v.x : originX + v.x, v.world ? v.y : ground - 1 + v.y, v.world ? v.z : originZ + v.z, v.yaw, v.pitch);
             return false;
         }
+        if (v.name.startsWith("cabin-") && t == 20) {
+            command(mc, "execute at @s run summon minecraft:%s ~ ~ ~ {Tags:[\"cabin\"],Rotation:[45f,0f]}", v.name.substring(v.name.lastIndexOf('-') + 1));
+            command(mc, "ride @s mount @e[tag=cabin,limit=1]");
+            mc.options.setCameraType(v.name.startsWith("cabin-out") ? CameraType.THIRD_PERSON_BACK : CameraType.FIRST_PERSON);
+        }
         mc.player.setYRot(v.yaw);
         mc.player.yRotO = v.yaw;
         mc.player.setXRot(v.pitch);
@@ -139,6 +151,11 @@ final class FogScene {
             Screenshot.grab(mc.gameDirectory, "shaderscompanion-fog-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + v.name + label + ".png",
                     mc.getMainRenderTarget(), message -> { });
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, fog {}{}: {} | {} | timing {}", v.name, label, Fog.here(), Fog.status, DevRun.frameTiming());
+            if (v.name.startsWith("cabin-")) {
+                command(mc, "ride @s dismount");
+                command(mc, "kill @e[tag=cabin]");
+                mc.options.setCameraType(CameraType.FIRST_PERSON);
+            }
             tick = 0;
             if (++round >= rounds) {
                 round = 0;

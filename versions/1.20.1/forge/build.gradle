@@ -119,6 +119,14 @@ dependencies {
         modRuntimeOnly "local:mekanism:10.4.16.80"
         modRuntimeOnly "local:mekanismgenerators:10.4.16.80"
     }
+    // -PdevEyes: Flerovium, Entity Texture Features and Entity Model Features (libs/flerovium-1.2.19.jar,
+    // libs/entitytexturefeatures-7.2.7.jar, libs/entitymodelfeatures-3.3.12.jar, made from the instance's jars with
+    // research/tools/devmod.py), for glowing parts under Flerovium (the eyes scene).
+    if (project.hasProperty('devEyes')) {
+        modRuntimeOnly "local:flerovium:1.2.19"
+        modRuntimeOnly "local:entitytexturefeatures:7.2.7"
+        modRuntimeOnly "local:entitymodelfeatures:3.3.12"
+    }
     // Superb Warfare is loaded in dev runs only with -PdevSbw (the boat scene): its jar without the nested ones, and
     // the mods it needs (SimpleBedrockModel, GeckoLib, Curios, Cloth Config, Ponder, Flywheel) remapped, its script
     // library as it is. Kotlin for Forge goes in run/mods. HANDOFF "Build and test" says where each jar comes from.
