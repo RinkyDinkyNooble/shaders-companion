@@ -62,6 +62,10 @@ final class FogGround {
     private static final byte FALLS_RAIN = 1;
     private static final byte FALLS_SNOW = 2;
     private static final byte FALLS_UNKNOWN = 3;
+    /** Cells (256 blocks) within which unknown land has the nearest known land's weather, gone at twice that. */
+    private static final float NEAR_KNOWN = 16.0F;
+    /** This many known cells speak for the land beyond them (render distance 5 loads 169 with the edge). */
+    private static final int ENOUGH_KNOWN = 150;
 
     /** The land per cell, by chunk coordinates modulo SIZE (guarded by itself: the main thread writes, the worker copies). */
     private static final class Land {
@@ -504,13 +508,9 @@ final class FogGround {
         }
         // What falls from the sky: every cell has some, so plain means: over about 100 blocks from edge to edge of a border,
         // and over some 500 for the clouds above it
-        fillNearest(falls, atCamera);
         float[] wets = new float[n];
         float[] snows = new float[n];
-        for (int i = 0; i < n; i++) {
-            wets[i] = falls[i] == FALLS_RAIN || falls[i] == FALLS_SNOW ? 1.0F : 0.0F;
-            snows[i] = falls[i] == FALLS_SNOW ? 1.0F : 0.0F;
-        }
+        spreadFalls(falls, atCamera, wets, snows);
         float[] cover = wets.clone();
         blur(wets, 2, 2);
         blur(snows, 2, 2);
@@ -551,9 +551,10 @@ final class FogGround {
                     value[12 + c] = land ? tint[c][i] / middle[i] : 1.0F;
                 }
                 value[15] = 1.0F;
-                value[16] = wets[i];
-                value[17] = snows[i];
-                value[18] = cover[i];
+                // (The blurs' running sums can end a hair under 0)
+                value[16] = clamp(wets[i]);
+                value[17] = Math.min(clamp(snows[i]), value[16]);
+                value[18] = clamp(cover[i]);
                 value[19] = 0.0F;
                 long key = key(minX + x, minZ + z);
                 boolean same = ease && shownKey[cell] == key;
@@ -577,21 +578,56 @@ final class FogGround {
     }
 
     /**
-     * Gives every unknown cell what its nearest known one has (two sweeps that hand the nearest found so far on, near
-     * enough to exact), or {@code none} where nothing is known.
+     * What falls on every cell, as shares (wet: rain or snow; snow: the part of it that is snow). Known land has its own.
+     * Unknown land has the nearest known land's within {@link #NEAR_KNOWN} cells of it and, from twice that on, one value:
+     * the mean of all known land, so a patch at the edge of the loaded chunks doesn't decide for the kilometres behind it.
+     * While few cells are known that mean leans on what falls where the camera is ({@code atCamera}).
      */
-    private static void fillNearest(byte[] falls, byte none) {
+    private static void spreadFalls(byte[] falls, byte atCamera, float[] wet, float[] snow) {
         int n = falls.length;
         int[] nearest = new int[n];
-        boolean any = false;
+        int known = 0;
+        float meanWet = 0.0F;
+        float meanSnow = 0.0F;
         for (int i = 0; i < n; i++) {
             nearest[i] = falls[i] == FALLS_UNKNOWN ? -1 : i;
-            any |= nearest[i] >= 0;
+            if (nearest[i] >= 0) {
+                known++;
+                meanWet += wetOf(falls[i]);
+                meanSnow += snowOf(falls[i]);
+            }
         }
-        if (!any) {
-            Arrays.fill(falls, none);
-            return;
+        float sure = smooth(Math.min(1.0F, known / (float) ENOUGH_KNOWN));
+        meanWet = wetOf(atCamera) * (1.0F - sure) + meanWet / Math.max(1, known) * sure;
+        meanSnow = snowOf(atCamera) * (1.0F - sure) + meanSnow / Math.max(1, known) * sure;
+        if (known > 0) {
+            findNearest(nearest);
         }
+        for (int i = 0; i < n; i++) {
+            float own = 0.0F;
+            if (nearest[i] >= 0) {
+                float away = (float) Math.sqrt(apart(nearest[i], i % SIZE, i / SIZE));
+                own = 1.0F - smooth(clamp(away / NEAR_KNOWN - 1.0F));
+            }
+            wet[i] = own == 0.0F ? meanWet : wetOf(falls[nearest[i]]) * own + meanWet * (1.0F - own);
+            snow[i] = own == 0.0F ? meanSnow : snowOf(falls[nearest[i]]) * own + meanSnow * (1.0F - own);
+        }
+    }
+
+    private static float wetOf(byte falls) {
+        return falls == FALLS_RAIN || falls == FALLS_SNOW ? 1.0F : 0.0F;
+    }
+
+    private static float snowOf(byte falls) {
+        return falls == FALLS_SNOW ? 1.0F : 0.0F;
+    }
+
+    /**
+     * Gives every cell without one (-1) the nearest cell that has one: two sweeps that hand the nearest found so far on,
+     * near enough to exact.
+     */
+    private static void findNearest(int[] nearest) {
+        int n = nearest.length;
         for (int sweep = 0; sweep < 2; sweep++) {
             int way = sweep == 0 ? -1 : 1;
             for (int k = 0; k < n; k++) {
@@ -610,10 +646,6 @@ final class FogGround {
                     }
                 }
             }
-        }
-        byte[] known = falls.clone();
-        for (int i = 0; i < n; i++) {
-            falls[i] = nearest[i] < 0 ? none : known[nearest[i]];
         }
     }
 
