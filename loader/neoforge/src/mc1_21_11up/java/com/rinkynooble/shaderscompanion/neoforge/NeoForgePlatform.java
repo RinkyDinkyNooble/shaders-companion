@@ -18,11 +18,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** {@link Platform} on NeoForge (META-INF/services), with the far terrain channel's transport ({@link Network}). */
 public final class NeoForgePlatform implements Platform, Network {
     @Override
-    public String loaderName() {
-        return "NeoForge";
-    }
-
-    @Override
     public Path gameDir() {
         return FMLPaths.GAMEDIR.get();
     }

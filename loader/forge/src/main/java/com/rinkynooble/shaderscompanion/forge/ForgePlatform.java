@@ -16,11 +16,6 @@ import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
 /** {@link Platform} on Forge (META-INF/services), with the far terrain channel's transport ({@link Network}, {@link FarChannel}). */
 public final class ForgePlatform implements Platform, Network {
     @Override
-    public String loaderName() {
-        return "Forge";
-    }
-
-    @Override
     public Path gameDir() {
         return FMLPaths.GAMEDIR.get();
     }
