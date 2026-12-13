@@ -12,7 +12,6 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.GL44C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -351,7 +350,7 @@ final class CloudDisturbance {
         GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
         if (clearTexture) {
             clearTexture = false;
-            clearTexture(texture);
+            uploadZeros();
         }
         if (upload == null) {
             upload = MemoryUtil.memAllocShort(BRICK * BRICK * BRICK * 2);
@@ -383,12 +382,11 @@ final class CloudDisturbance {
         return count;
     }
 
-    /** The whole texture uncarved (it is bound). */
-    private static void clearTexture(int texture) {
-        if (Gl.hasClearTexImage()) {
-            GL44C.glClearTexImage(texture, 0, GL30C.GL_RG, GL30C.GL_HALF_FLOAT, (ShortBuffer) null);
-            return;
-        }
+    /**
+     * The whole bound texture uncarved. Uploaded: after a glClearTexImage right behind the texture's making NVIDIA's driver
+     * has left something in it now and then, which took whole clouds away.
+     */
+    private static void uploadZeros() {
         ShortBuffer zeros = MemoryUtil.memCallocShort(SX * SY * 2);
         try {
             for (int z = 0; z < SZ; z++) {
