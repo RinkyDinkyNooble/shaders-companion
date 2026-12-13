@@ -259,83 +259,22 @@ public final class Materials {
 
     private static void merge(Object2IntMap<BlockState> ids, boolean tagsThere) {
         long start = System.nanoTime();
-        Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         List<String> problems = new ArrayList<>();
         List<MaterialRules.Rule> user = MaterialRules.user(problems);
         // Liquids take no class, whatever a rule says: the fluid table gives modded ones their ids
         Set<Block> liquids = liquidBlocks();
         Function<Block, String> refusal = block -> liquids.contains(block) ? "liquids take no class; fluids.txt says how they look" : null;
+        Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(VANILLA, MaterialRules.Kind.BLOCK, "the vanilla table", problems), MaterialRules.Kind.BLOCK,
                 BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int fromMods = MaterialRules.apply(MaterialRules.resource(MODS, MaterialRules.Kind.BLOCK, "the mod table", problems), MaterialRules.Kind.BLOCK,
                 BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
-        int states = 0;
-        int blocksFixed = 0;
-        int blocksInferred = 0;
-        int skippedIds = 0;
-        int soundOnly = 0;
-        InferredMaterials.clear(MaterialRules.Kind.BLOCK);
-        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
-            Block block = entry.getValue();
-            String key = LevelCalls.id(entry.getKey());
-            if (liquids.contains(block)) {
-                continue;
-            }
-            boolean isFixed = fixed.containsKey(block);
-            int material = isFixed ? fixed.getInt(block) : key.startsWith("minecraft:") ? 0 : infer(block, key);
-            if (material <= 0) {
-                continue;
-            }
-            int given = 0;
-            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-                int id = ids.getOrDefault(state, -1);
-                if (id < 0) {
-                    // Unlisted blocks without collision are left to the pack's own plant detection
-                    if (!isFixed && hasNoCollision(state)) {
-                        continue;
-                    }
-                    ids.put(state, FLAG_RANGE | material);
-                } else if (takesClass(id)) {
-                    ids.put(state, id | material);
-                } else {
-                    skippedIds++;
-                    continue;
-                }
-                given++;
-            }
-            if (given > 0) {
-                states += given;
-                if (isFixed) {
-                    blocksFixed++;
-                } else {
-                    blocksInferred++;
-                    soundOnly += SOUND_CLASSES.containsValue(material) ? 1 : 0;
-                    InferredMaterials.add(MaterialRules.Kind.BLOCK, key, material);
-                }
-            }
-        }
-        // The other block states the pack doesn't list get 16384 (no class, no flags) when they give no light. Sundial's
-        // modded light detection makes an unlisted block glow where a pixel has full block light, and a face pointing
-        // at a light-15 block (a lamp beside a glass pane: the pane's far face, seen through it) samples the lamp's
-        // cell and has it too. With an id these faces stay unlit by it; real modded lights stay unlisted and glow.
-        // Plants stay unlisted for the pack's plant detection.
-        int unlit = 0;
-        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
-            Block block = entry.getValue();
-            if (plantLike(block, LevelCalls.id(entry.getKey()))) {
-                continue;
-            }
-            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-                if (ids.getOrDefault(state, -1) < 0 && state.getLightEmission() == 0 && !hasNoCollision(state)) {
-                    ids.put(state, FLAG_RANGE);
-                    unlit++;
-                }
-            }
-        }
+        Given given = giveClasses(ids, fixed, liquids);
+        int unlit = markUnlit(ids);
         status = String.format("%d blocks (%d block states) given a class: %d from the tables (%d from the mod table%s), %d inferred (%d by their sound alone); %d states kept the pack's own id; %d other unlisted states marked as giving no light; %.0f ms",
-                blocksFixed + blocksInferred, states, blocksFixed, fromMods, overrides > 0 ? ", " + overrides + " overrides" : "", blocksInferred, soundOnly, skippedIds, unlit,
-                (System.nanoTime() - start) / 1.0e6);
+                given.fixed + given.inferred, given.states, given.fixed, fromMods, overrides > 0 ? ", " + overrides + " overrides" : "", given.inferred, given.soundOnly,
+                given.skipped, unlit, (System.nanoTime() - start) / 1.0e6);
         try {
             ItemMaterials.build(problems, user, tagsThere);
             status += "; " + ItemMaterials.status;
@@ -351,8 +290,98 @@ public final class Materials {
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give entities their material classes", t);
         }
         status += problems.isEmpty() ? "" : "; " + problems.size() + " problems in the tables and rules (see the log)";
-        // Every new pipeline comes through here (a dimension change, a change in the pack's menu): the log has the numbers
-        // once and when something changed, the lists are in a file of their own
+        report(problems);
+    }
+
+    /** What {@link #giveClasses} counts, for the status. */
+    private static final class Given {
+        /** Blocks whose class a table or rule says, and blocks whose class was inferred (of those, by their sound alone). */
+        private int fixed;
+        private int inferred;
+        private int soundOnly;
+        /** Block states with a class, and those that kept an id of the pack's that takes none. */
+        private int states;
+        private int skipped;
+    }
+
+    /** Gives every block its class: the {@code fixed} one, or for a mod's block the one its look and sound say. */
+    private static Given giveClasses(Object2IntMap<BlockState> ids, Reference2IntOpenHashMap<Block> fixed, Set<Block> liquids) {
+        Given given = new Given();
+        InferredMaterials.clear(MaterialRules.Kind.BLOCK);
+        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
+            Block block = entry.getValue();
+            String key = LevelCalls.id(entry.getKey());
+            if (liquids.contains(block)) {
+                continue;
+            }
+            boolean isFixed = fixed.containsKey(block);
+            int material = isFixed ? fixed.getInt(block) : key.startsWith("minecraft:") ? 0 : infer(block, key);
+            int states = material <= 0 ? 0 : giveClass(ids, block, material, isFixed, given);
+            if (states == 0) {
+                continue;
+            }
+            given.states += states;
+            if (isFixed) {
+                given.fixed++;
+            } else {
+                given.inferred++;
+                given.soundOnly += SOUND_CLASSES.containsValue(material) ? 1 : 0;
+                InferredMaterials.add(MaterialRules.Kind.BLOCK, key, material);
+            }
+        }
+        return given;
+    }
+
+    /** Gives a block's states a class; returns how many took it. */
+    private static int giveClass(Object2IntMap<BlockState> ids, Block block, int material, boolean isFixed, Given given) {
+        int states = 0;
+        for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+            int id = ids.getOrDefault(state, -1);
+            if (id < 0) {
+                // Unlisted blocks without collision are left to the pack's own plant detection
+                if (isFixed || !hasNoCollision(state)) {
+                    ids.put(state, FLAG_RANGE | material);
+                    states++;
+                }
+            } else if (takesClass(id)) {
+                ids.put(state, id | material);
+                states++;
+            } else {
+                given.skipped++;
+            }
+        }
+        return states;
+    }
+
+    /**
+     * Gives the other block states the pack doesn't list {@link #FLAG_RANGE} (no class, no flags) when they give no light;
+     * returns how many. Sundial's modded light detection makes an unlisted block glow where a pixel has full block light,
+     * and a face pointing at a light-15 block (a lamp beside a glass pane: the pane's far face, seen through it) samples
+     * the lamp's cell and has it too. With an id these faces stay unlit by it; real modded lights stay unlisted and glow.
+     * Plants stay unlisted for the pack's plant detection.
+     */
+    private static int markUnlit(Object2IntMap<BlockState> ids) {
+        int unlit = 0;
+        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
+            Block block = entry.getValue();
+            if (plantLike(block, LevelCalls.id(entry.getKey()))) {
+                continue;
+            }
+            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
+                if (ids.getOrDefault(state, -1) < 0 && state.getLightEmission() == 0 && !hasNoCollision(state)) {
+                    ids.put(state, FLAG_RANGE);
+                    unlit++;
+                }
+            }
+        }
+        return unlit;
+    }
+
+    /**
+     * Every new pipeline comes through here (a dimension change, a change in the pack's menu): the log has the numbers once
+     * and when something changed, the lists are in a file of their own.
+     */
+    private static void report(List<String> problems) {
         boolean news = !problems.equals(reported);
         if (InferredMaterials.save() || news) {
             ShadersCompanion.LOGGER.info("Shaders Companion materials: {}; what was inferred is listed in config/{}/{}", status, MaterialRules.RULES_FOLDER, InferredMaterials.FILE);

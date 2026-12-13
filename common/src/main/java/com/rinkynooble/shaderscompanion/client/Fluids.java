@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -198,26 +199,11 @@ public final class Fluids {
             none("liquids aren't read on this version of Minecraft yet");
             return;
         }
-        // Water and lava first, then the other liquids by name, so slots stay put between runs with the same mods; those that
-        // can lie in the world before those that are only ever in tanks, in case there are more than slots
-        Liquid water = liquid(WATER_FLUID);
-        Liquid lava = liquid(LAVA_FLUID);
-        Set<Liquid> placeable = new HashSet<>();
-        List<Liquid> others = new ArrayList<>();
-        for (Liquid liquid : liquids()) {
-            if (liquid != water && liquid != lava) {
-                others.add(liquid);
-                if (placeable(liquid)) {
-                    placeable.add(liquid);
-                }
-            }
-        }
-        others.sort(Comparator.comparing((Liquid liquid) -> !placeable.contains(liquid)).thenComparing(liquid -> name(liquid.id())).thenComparing(Liquid::id));
-        add(water);
-        add(lava);
+        add(liquid(WATER_FLUID));
+        add(liquid(LAVA_FLUID));
         int skipped = 0;
         int broken = 0;
-        for (Liquid liquid : others) {
+        for (Liquid liquid : otherLiquids()) {
             if (entries.size() >= SLOTS - 1) {
                 skipped++;
                 continue;
@@ -231,8 +217,47 @@ public final class Fluids {
         }
         List<String> problems = new ArrayList<>();
         readUserFile(problems);
+        String given = giveIds(ids);
+        tableRows = rows();
+        uploadPending = true;
+        status = String.format("%d liquids in the table, %s%s%s", entries.size(), given,
+                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", broken > 0 ? ", " + broken + " left out after an error (see the log)" : "")
+                + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in " + FILE + " (see the log)");
+        // Every new pipeline comes through here: the log has it once, and again when it changed
+        String report = status + problems;
+        if (!report.equals(reported)) {
+            reported = report;
+            ShadersCompanion.LOGGER.info("Shaders Companion fluids: {}", status);
+            for (String problem : problems) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {}", problem);
+            }
+        }
+        status += String.format("; %.0f ms", (System.nanoTime() - start) / 1.0e6);
+    }
 
-        // Ids: every state of a modded liquid's block that the pack doesn't list
+    /**
+     * The liquids but water and lava, by name, so slots stay put between runs with the same mods; those that can lie in the
+     * world before those that are only ever in tanks, in case there are more than slots.
+     */
+    private static List<Liquid> otherLiquids() {
+        Liquid water = liquid(WATER_FLUID);
+        Liquid lava = liquid(LAVA_FLUID);
+        Set<Liquid> placeable = new HashSet<>();
+        List<Liquid> others = new ArrayList<>();
+        for (Liquid liquid : liquids()) {
+            if (liquid != water && liquid != lava) {
+                others.add(liquid);
+                if (placeable(liquid)) {
+                    placeable.add(liquid);
+                }
+            }
+        }
+        others.sort(Comparator.comparing((Liquid liquid) -> !placeable.contains(liquid)).thenComparing(liquid -> name(liquid.id())).thenComparing(Liquid::id));
+        return others;
+    }
+
+    /** Gives every state of a modded liquid's block that the pack doesn't list its slot's id; how many, for the status. */
+    private static String giveIds(Object2IntMap<BlockState> ids) {
         int blocks = 0;
         int states = 0;
         Set<Block> done = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
@@ -259,28 +284,10 @@ public final class Fluids {
                     given++;
                 }
             }
-            if (given > 0) {
-                blocks++;
-                states += given;
-            }
+            blocks += given > 0 ? 1 : 0;
+            states += given;
         }
-
-        float[] rows = rows();
-        tableRows = rows;
-        uploadPending = true;
-        status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s%s", entries.size(), blocks, states,
-                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", broken > 0 ? ", " + broken + " left out after an error (see the log)" : "")
-                + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in " + FILE + " (see the log)");
-        // Every new pipeline comes through here: the log has it once, and again when it changed
-        String report = status + problems;
-        if (!report.equals(reported)) {
-            reported = report;
-            ShadersCompanion.LOGGER.info("Shaders Companion fluids: {}", status);
-            for (String problem : problems) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {}", problem);
-            }
-        }
-        status += String.format("; %.0f ms", (System.nanoTime() - start) / 1.0e6);
+        return blocks + " modded liquid blocks (" + states + " states) given ids";
     }
 
     private static List<Liquid> liquids() {
@@ -617,62 +624,82 @@ public final class Fluids {
         }
         if (uploadPending) {
             uploadPending = false;
-            FloatBuffer rows = MemoryUtil.memAllocFloat(tableRows.length);
-            try {
-                rows.put(tableRows).flip();
-                try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-                    GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, GL11C.GL_RGBA,
-                            GL11C.GL_FLOAT, rows);
-                }
-            } finally {
-                MemoryUtil.memFree(rows);
-            }
+            uploadTable();
         }
         long now = System.nanoTime();
-        float depth = 0.0F;
-        int slot = 0;
-        BlockPos pos = ClientCalls.block(camera);
-        FluidState fluid = mc.level.getFluidState(pos);
-        if (!fluid.isEmpty()) {
-            Liquid liquid = liquid(fluid.getType());
-            Integer found = slots.get(liquid);
-            double eye = ClientCalls.position(camera).y;
-            double surface = pos.getY() + fluid.getHeight(mc.level, pos);
-            if (found != null && eye < surface) {
-                slot = found;
-                // The surface: up through the same liquid, at most 16 blocks
-                BlockPos.MutableBlockPos above = pos.mutable();
-                for (int i = 0; i < 16; i++) {
-                    above.move(0, 1, 0);
-                    FluidState up = mc.level.getFluidState(above);
-                    if (up.isEmpty() || liquid(up.getType()) != liquid) {
-                        break;
-                    }
-                    surface = above.getY() + up.getHeight(mc.level, above);
-                }
-                depth = (float) (surface - eye);
-            }
-        }
         boolean drawsDrops = PackOptions.on(DROPS_OPTION);
-        if (slot != cameraSlot) {
-            if (cameraSlot != 0) {
-                lastSlot = cameraSlot;
-                leftNanos = now;
-                lastSeconds = (now - enteredNanos) / 1.0e9F;
-            }
-            cameraSlot = slot;
-            enteredNanos = now;
-            LensDrops.clear();
-            Entry left = slot == 0 && lastSlot <= entries.size() ? entries.get(lastSlot - 1) : null;
-            if (left != null && drawsDrops && left.drops) {
-                LensDrops.spawn(left.viscosity, left.shownHeat() >= MOLTEN_HEAT, lastSeconds, PackOptions.number(DROPS_OPTION + "_AMOUNT", 1.0F),
-                        PackOptions.number(DROPS_OPTION + "_SIZE", 1.0F));
-            }
-        }
+        float depth = look(mc, camera, drawsDrops, now);
         if (!drawsDrops) {
             LensDrops.clear();
         }
         LensDrops.frame(camera, now);
+        uploadCamera(depth, drawsDrops, now);
+        feature.link();
+        LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
+    }
+
+    private static void uploadTable() {
+        FloatBuffer rows = MemoryUtil.memAllocFloat(tableRows.length);
+        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
+            rows.put(tableRows).flip();
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, GL11C.GL_RGBA, GL11C.GL_FLOAT, rows);
+        } finally {
+            MemoryUtil.memFree(rows);
+        }
+    }
+
+    /** Which liquid the camera is in now, and what follows when that changed; returns how deep below its surface it is. */
+    private static float look(Minecraft mc, Camera camera, boolean drawsDrops, long now) {
+        BlockPos pos = ClientCalls.block(camera);
+        FluidState fluid = mc.level.getFluidState(pos);
+        Liquid liquid = fluid.isEmpty() ? null : liquid(fluid.getType());
+        Integer slot = liquid == null ? null : slots.get(liquid);
+        double eye = ClientCalls.position(camera).y;
+        if (slot == null || eye >= pos.getY() + fluid.getHeight(mc.level, pos)) {
+            moveTo(0, drawsDrops, now);
+            return 0.0F;
+        }
+        moveTo(slot, drawsDrops, now);
+        return (float) (surfaceAbove(mc.level, pos, liquid) - eye);
+    }
+
+    /** The surface of a liquid over a block of it: up through the same liquid, at most 16 blocks. */
+    private static double surfaceAbove(ClientLevel level, BlockPos pos, Liquid liquid) {
+        double surface = pos.getY() + level.getFluidState(pos).getHeight(level, pos);
+        BlockPos.MutableBlockPos above = pos.mutable();
+        for (int i = 0; i < 16; i++) {
+            above.move(0, 1, 0);
+            FluidState up = level.getFluidState(above);
+            if (up.isEmpty() || liquid(up.getType()) != liquid) {
+                break;
+            }
+            surface = above.getY() + up.getHeight(level, above);
+        }
+        return surface;
+    }
+
+    /** The camera is in this slot's liquid (0: in none): out of one that leaves drops, they are on the lens. */
+    private static void moveTo(int slot, boolean drawsDrops, long now) {
+        if (slot == cameraSlot) {
+            return;
+        }
+        if (cameraSlot != 0) {
+            lastSlot = cameraSlot;
+            leftNanos = now;
+            lastSeconds = (now - enteredNanos) / 1.0e9F;
+        }
+        cameraSlot = slot;
+        enteredNanos = now;
+        LensDrops.clear();
+        Entry left = slot == 0 && lastSlot <= entries.size() ? entries.get(lastSlot - 1) : null;
+        if (left != null && drawsDrops && left.drops) {
+            LensDrops.spawn(left.viscosity, left.shownHeat() >= MOLTEN_HEAT, lastSeconds, PackOptions.number(DROPS_OPTION + "_AMOUNT", 1.0F),
+                    PackOptions.number(DROPS_OPTION + "_SIZE", 1.0F));
+        }
+    }
+
+    /** The camera row: the table's size, the liquid the camera is in and the one it left last, and the drops. */
+    private static void uploadCamera(float depth, boolean drawsDrops, long now) {
         if (cameraRow == null) {
             cameraRow = MemoryUtil.memAllocFloat(16);
         }
@@ -684,11 +711,8 @@ public final class Fluids {
         cameraRow.put(LensDrops.drops()).put(LensDrops.trails()).put(drawsDrops ? 1.0F : 0.0F).put(0.0F);
         cameraRow.flip();
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA,
-                    GL11C.GL_FLOAT, cameraRow);
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA, GL11C.GL_FLOAT, cameraRow);
         }
-        feature.link();
-        LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
     }
 
     /** Zeroes the camera row (magic 0: the pack reads no table); the camera is in no liquid and left none, and the lens is clear. */
