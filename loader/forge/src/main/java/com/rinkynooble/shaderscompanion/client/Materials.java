@@ -134,7 +134,6 @@ public final class Materials {
     private static final Set<String> ROUGH_WORDS = Set.of("stone", "cobblestone", "cobble", "rock", "brick", "bricks", "plank", "planks", "wood", "log",
             "wool", "carpet", "dirt", "sand", "gravel", "clay", "terracotta", "mud", "moss");
 
-    private static boolean tableWanted;
     static String status = "no shader pack has asked for it";
 
     private Materials() {
@@ -187,6 +186,12 @@ public final class Materials {
                 return FLAG_RANGE | material;
             }
 
+            /** Oculus asks whether the pack lists a converting zombie villager. */
+            @Override
+            public boolean containsKey(Object key) {
+                return classes.getInt(key) > 0 || packIds.containsKey(key);
+            }
+
             @Override
             public int defaultReturnValue() {
                 return packIds.defaultReturnValue();
@@ -234,36 +239,28 @@ public final class Materials {
         }
     }
 
-    /** Oculus is creating the custom textures of the pipeline it is building; the pack names this one. */
-    public static void noteCustomTexture(String location) {
-        if (TABLE.equals(location)) {
-            tableWanted = true;
-        }
-    }
-
-    /** Oculus built a pipeline's block state to id map: puts the classes in when that pipeline's pack reads the table. */
-    public static void mergeInto(Object2IntMap<BlockState> ids) {
-        boolean wanted = tableWanted;
-        tableWanted = false;
+    /** No classes for the pipeline in use, and why. */
+    static void none(String why) {
         ItemMaterials.clear();
         EntityMaterials.clear();
-        if (!wanted) {
-            status = "the shader pack doesn't read it";
-            return;
-        }
+        status = why;
+    }
+
+    /** Puts the classes into a pipeline's block ids, and works out the items' and entities' ({@link PipelineIds}). */
+    static void mergeInto(Object2IntMap<BlockState> ids, boolean tagsThere) {
+        none("turned off in the config");
         if (!Config.ENABLED.get() || !Config.MATERIALS.get()) {
-            status = "turned off in the config";
             return;
         }
         try {
-            merge(ids);
+            merge(ids, tagsThere);
         } catch (Throwable t) {
             status = "stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give blocks their material classes", t);
         }
     }
 
-    private static void merge(Object2IntMap<BlockState> ids) {
+    private static void merge(Object2IntMap<BlockState> ids, boolean tagsThere) {
         long start = System.nanoTime();
         Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         List<String> problems = new ArrayList<>();

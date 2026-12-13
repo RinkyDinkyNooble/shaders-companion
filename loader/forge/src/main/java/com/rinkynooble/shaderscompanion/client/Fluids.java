@@ -87,7 +87,6 @@ public final class Fluids {
             """;
 
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.FLUIDS);
-    private static boolean tableWanted;
     private static boolean failed;
     /** The slots' values (rows 1 to 4), set when a pipeline is built and uploaded on the next frame. */
     private static float[] tableRows;
@@ -144,37 +143,23 @@ public final class Fluids {
         }
     }
 
-    /** Oculus is creating the custom textures of the pipeline it is building; the pack names this one. */
-    public static void noteCustomTexture(String location) {
-        if (TABLE.equals(location)) {
-            tableWanted = true;
-        }
-    }
-
-    /** Oculus built a pipeline's block state to id map: gives liquids their slots and ids when that pipeline's pack reads the table. */
-    public static void mergeInto(Object2IntMap<BlockState> ids) {
-        boolean wanted = tableWanted;
-        tableWanted = false;
-        if (!wanted) {
-            status = "the shader pack doesn't read it";
-            return;
-        }
+    /** Gives liquids their slots, and their ids in a pipeline's block ids ({@link PipelineIds}). */
+    static void mergeInto(Object2IntMap<BlockState> ids) {
         if (!Config.ENABLED.get() || !Config.FLUIDS.get()) {
-            clearTable();
-            status = "turned off in the config";
+            none("turned off in the config");
             return;
         }
         try {
             build(ids);
         } catch (Throwable t) {
-            clearTable();
-            status = "stopped after an error: " + t;
+            none("stopped after an error: " + t);
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't build the fluid table", t);
         }
     }
 
-    /** No table for this pipeline: no slots, nothing to upload (the next frame unlinks it), no liquid the camera is in or left. */
-    private static void clearTable() {
+    /** No table for the pipeline in use, and why: no slots, nothing to upload (the next frame unlinks it), no liquid the camera is in or left. */
+    static void none(String why) {
+        status = why;
         slots.clear();
         entries.clear();
         tableRows = null;

@@ -6,6 +6,7 @@ import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fluids;
 import com.rinkynooble.shaderscompanion.client.Fog;
+import com.rinkynooble.shaderscompanion.client.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
@@ -14,6 +15,7 @@ import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
@@ -35,6 +37,7 @@ final class ForgeClient {
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onChunkLoad);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onChunkUnload);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onClientTick);
+        MinecraftForge.EVENT_BUS.addListener(ForgeClient::onTagsUpdated);
         MinecraftForge.EVENT_BUS.addListener(FarTerrain::onRenderFog);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ForgeClient::onOverlay);
     }
@@ -87,9 +90,16 @@ final class ForgeClient {
         }
     }
 
+    private static void onTagsUpdated(TagsUpdatedEvent event) {
+        if (event.shouldUpdateStaticData()) {
+            PipelineIds.tagsChanged();
+        }
+    }
+
     private static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
+            PipelineIds.clientTick();
             Clouds.clientTick();
             Fog.clientTick();
         }

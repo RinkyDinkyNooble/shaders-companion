@@ -26,7 +26,7 @@ public final class EntityMaterials {
     private static final String TABLE = "/assets/shaderscompanion/materials/entities.json";
     private static final int PAINT = Materials.classNumber("paint");
 
-    /** Classes by entity id. Main thread: built with the block merge, grown as entities are first drawn. */
+    /** Classes by entity id. Main thread: built with the blocks' classes, grown as entities are first drawn. */
     private static final Object2IntOpenHashMap<NamespacedId> classes = new Object2IntOpenHashMap<>();
     /** Entity types whose class is settled (from a table or rule, or inferred from a drawn entity). */
     private static final Set<EntityType<?>> settled = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -39,7 +39,7 @@ public final class EntityMaterials {
     private EntityMaterials() {
     }
 
-    /** The block merge didn't run for this pipeline: entities get no classes. */
+    /** Entities get no classes. */
     static void clear() {
         active = false;
         classes.clear();
@@ -47,16 +47,15 @@ public final class EntityMaterials {
         status = "";
     }
 
-    /** Oculus is setting a pipeline's entity id map: returns it with the entity classes in when the merge ran. */
+    /**
+     * Oculus is setting a pipeline's entity id map: returns it with the entity classes in (as they are when an entity is
+     * looked up) when the pipeline's pack reads the material table, as it is otherwise.
+     */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
-        if (!active || packIds == null) {
-            return packIds;
-        }
-        // The live map: entity types inferred as they are first drawn reach the pipeline's map too
-        return Materials.withClasses(packIds, classes);
+        return packIds == null || !PipelineIds.readsMaterials() ? packIds : Materials.withClasses(packIds, classes);
     }
 
-    /** The tables' and the user's classes (called from the block merge, before Oculus sets the entity id map). */
+    /** The tables' and the user's classes (after the blocks'). */
     static void build(List<String> problems, List<MaterialRules.Rule> user) {
         Reference2IntOpenHashMap<EntityType<?>> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(TABLE, MaterialRules.Kind.ENTITY, "the entity table", problems), MaterialRules.Kind.ENTITY,

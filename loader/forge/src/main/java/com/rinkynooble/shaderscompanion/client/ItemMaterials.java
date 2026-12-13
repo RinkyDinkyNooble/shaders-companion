@@ -45,36 +45,28 @@ public final class ItemMaterials {
     private static final String[] METAL_TAG_FOLDERS = {"ingots", "nuggets", "plates", "gears", "rods"};
     private static final String[] GEM_TAGS = {"diamond", "emerald", "amethyst"};
 
+    /** Classes by item id, replaced as a whole. */
     private static volatile Object2IntOpenHashMap<NamespacedId> classes = new Object2IntOpenHashMap<>();
-    private static volatile boolean active;
     static String status = "";
 
     private ItemMaterials() {
     }
 
-    /** The block merge didn't run for this pipeline: items get no classes. */
+    /** Items get no classes. */
     static void clear() {
-        active = false;
         classes = new Object2IntOpenHashMap<>();
         status = "";
     }
 
     /**
-     * Oculus is setting a pipeline's item id map: returns it with the item classes in when this pipeline's pack reads the
-     * material table, as it is otherwise.
+     * Oculus is setting a pipeline's item id map: returns it with the item classes in (as they are when an item is looked up)
+     * when the pipeline's pack reads the material table, as it is otherwise.
      */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
-        if (!active || packIds == null) {
-            return packIds;
-        }
-        Object2IntOpenHashMap<NamespacedId> table = classes;
-        if (table.isEmpty()) {
-            return packIds;
-        }
-        return Materials.withClasses(packIds, table);
+        return packIds == null || !PipelineIds.readsMaterials() ? packIds : Materials.withClasses(packIds, key -> classes.getInt(key));
     }
 
-    /** Works out every item's class (called from the block merge, which runs first in the same pipeline). */
+    /** Works out every item's class (after the blocks'). */
     static void build(List<String> problems, List<MaterialRules.Rule> user) {
         long start = System.nanoTime();
         Reference2IntOpenHashMap<Item> tagged = taggedItems();
@@ -110,7 +102,6 @@ public final class ItemMaterials {
             itemsInferred += names.size();
         }
         classes = built;
-        active = true;
         status = String.format("%d items given a class: %d from the item table (%d entries%s), %d inferred; %.0f ms",
                 built.size(), itemsFixed, fromTable, overrides > 0 ? ", " + overrides + " overrides" : "", itemsInferred, (System.nanoTime() - start) / 1.0e6);
         ShadersCompanion.LOGGER.info("Shaders Companion materials: {}", status);
