@@ -8,6 +8,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.rinkynooble.shaderscompanion.client.far.FarLink;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import net.minecraft.ChatFormatting;
@@ -35,6 +36,8 @@ import net.minecraft.network.chat.Style;
 public final class ClientCommands<S> {
     /** {@code lod import} without a radius: 256 chunks (4,096 blocks) each way. */
     private static final int IMPORT_RADIUS = 256;
+    /** {@code lod map} and {@code far meshmap} without a radius, in nodes. */
+    private static final int MAP_RADIUS = 4;
 
     private final BiConsumer<S, Component> feedback;
 
@@ -53,97 +56,78 @@ public final class ClientCommands<S> {
                 .then(literal("off").executes(context -> setEnabled(context.getSource(), false)))
                 .then(literal("debug").executes(context -> say(context.getSource(), "Shaders Companion view " + (DebugOverlay.toggle() ? "shown" : "hidden"))))
                 .then(literal("status").executes(context -> say(context.getSource(), DebugOverlay.statusLines())))
-                .then(literal("dump").executes(context -> {
-                    String message;
-                    try {
-                        String prefix = CubeDump.dump();
-                        message = prefix == null ? "Nothing drawn yet" : "Saved screenshots/" + prefix + "-preview.png, -albedo.png and -distance.png";
-                    } catch (Exception e) {
-                        message = "Saving failed: " + e;
-                    }
-                    return say(context.getSource(), message);
-                }))
-                .then(literal("clouds")
-                        .then(literal("status").executes(context -> say(context.getSource(), Clouds.statusLines().toArray(String[]::new))))
-                        .then(literal("reload").executes(context -> say(context.getSource(), Clouds.reload())))
-                        .then(literal("dump").executes(context -> {
-                            String message;
-                            try {
-                                message = "Saved screenshots/" + Clouds.dump() + "-map.png, -noise.png, -shape.png, -detail.png and -disturb.png (those there are)";
-                            } catch (Exception e) {
-                                message = "Saving failed: " + e;
-                            }
-                            return say(context.getSource(), message);
-                        })))
-                .then(literal("fog")
-                        .then(literal("status").executes(context -> say(context.getSource(), Fog.statusLines().toArray(String[]::new))))
-                        .then(literal("reload").executes(context -> say(context.getSource(), Fog.reload())))
-                        .then(literal("flow").executes(context -> say(context.getSource(), Fog.toggleFlowView())))
-                        .then(literal("dump").executes(context -> {
-                            String message;
-                            try {
-                                message = "Saved screenshots/" + Fog.dump() + " (red: how much fog, green: how thick, blue: the ground's height) and the same with -rain (blue: rain falls there, white: snow, sand: it stays dry)";
-                            } catch (Exception e) {
-                                message = "Saving failed: " + e;
-                            }
-                            return say(context.getSource(), message);
-                        })))
-                .then(literal("lod")
-                        .then(literal("map")
-                                .then(argument("level", IntegerArgumentType.integer(0, 6))
-                                        .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"), 4))
-                                        .then(argument("radius", IntegerArgumentType.integer(0, 32))
-                                                .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"),
-                                                        IntegerArgumentType.getInteger(context, "radius"))))))
-                        .then(literal("stats").executes(context -> {
-                            reply(context.getSource(), FarStore.stats());
-                            return 1;
-                        }))
-                        .then(literal("import")
-                                .executes(context -> say(context.getSource(), FarStore.startImport(IMPORT_RADIUS)))
-                                .then(literal("stop").executes(context -> say(context.getSource(), FarStore.stopImport())))
-                                .then(argument("radius", IntegerArgumentType.integer(1, 2048))
-                                        .executes(context -> say(context.getSource(), FarStore.startImport(IntegerArgumentType.getInteger(context, "radius")))))))
-                .then(literal("far")
-                        .then(literal("server")
-                                .executes(context -> say(context.getSource(), "Server far terrain: " + FarLink.status()))
-                                .then(literal("allow").executes(context -> say(context.getSource(), FarLink.choose(true))))
-                                .then(literal("deny").executes(context -> say(context.getSource(), FarLink.choose(false)))))
-                        .then(literal("reset")
-                                .executes(context -> askFarReset(context.getSource()))
-                                .then(literal("confirm").executes(context -> {
-                                    replyLine(context.getSource(), FarStore.confirmReset());
-                                    return 1;
-                                })))
-                        .then(literal("on").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(true))))
-                        .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(false))))
-                        .then(literal("mode")
-                                .then(literal("auto").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("auto"))))
-                                .then(literal("companion").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("companion"))))
-                                .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("off")))))
-                        .then(literal("show")
-                                .executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, false)))
-                                .then(literal("alone").executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, true)))))
-                        .then(literal("hide").executes(context -> say(context.getSource(), FarTerrain.setDebugView(false, false))))
-                        .then(literal("mesh")
-                                .then(literal("on").executes(context -> say(context.getSource(), FarTerrain.setMeshing(true))))
-                                .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setMeshing(false)))))
-                        .then(literal("stats").executes(context -> {
-                            reply(context.getSource(), FarTerrain.terrainStats());
-                            return 1;
-                        }))
-                        .then(literal("meshmap")
-                                .then(argument("level", IntegerArgumentType.integer(0, 6))
-                                        .executes(context -> {
-                                            reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"), 4));
-                                            return 1;
-                                        })
-                                        .then(argument("radius", IntegerArgumentType.integer(0, 32))
-                                                .executes(context -> {
-                                                    reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"),
-                                                            IntegerArgumentType.getInteger(context, "radius")));
-                                                    return 1;
-                                                }))))));
+                .then(literal("dump").executes(context -> save(context.getSource(), () -> {
+                    String prefix = CubeDump.dump();
+                    return prefix == null ? "Nothing drawn yet" : "Saved screenshots/" + prefix + "-preview.png, -albedo.png and -distance.png";
+                })))
+                .then(clouds())
+                .then(fog())
+                .then(lod())
+                .then(far()));
+    }
+
+    private LiteralArgumentBuilder<S> clouds() {
+        return literal("clouds")
+                .then(literal("status").executes(context -> say(context.getSource(), Clouds.statusLines().toArray(String[]::new))))
+                .then(literal("reload").executes(context -> say(context.getSource(), Clouds.reload())))
+                .then(literal("dump").executes(context -> save(context.getSource(),
+                        () -> "Saved screenshots/" + Clouds.dump() + "-map.png, -noise.png, -shape.png, -detail.png and -disturb.png (those there are)")));
+    }
+
+    private LiteralArgumentBuilder<S> fog() {
+        return literal("fog")
+                .then(literal("status").executes(context -> say(context.getSource(), Fog.statusLines().toArray(String[]::new))))
+                .then(literal("reload").executes(context -> say(context.getSource(), Fog.reload())))
+                .then(literal("flow").executes(context -> say(context.getSource(), Fog.toggleFlowView())))
+                .then(literal("dump").executes(context -> save(context.getSource(), () -> "Saved screenshots/" + Fog.dump()
+                        + " (red: how much fog, green: how thick, blue: the ground's height) and the same with -rain (blue: rain falls there, white: snow, sand: it stays dry)")));
+    }
+
+    private LiteralArgumentBuilder<S> lod() {
+        return literal("lod")
+                .then(literal("map")
+                        .then(argument("level", IntegerArgumentType.integer(0, 6))
+                                .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"), MAP_RADIUS))
+                                .then(argument("radius", IntegerArgumentType.integer(0, 32))
+                                        .executes(context -> lodMap(context.getSource(), IntegerArgumentType.getInteger(context, "level"),
+                                                IntegerArgumentType.getInteger(context, "radius"))))))
+                .then(literal("stats").executes(context -> reply(context.getSource(), FarStore.stats())))
+                .then(literal("import")
+                        .executes(context -> say(context.getSource(), FarStore.startImport(IMPORT_RADIUS)))
+                        .then(literal("stop").executes(context -> say(context.getSource(), FarStore.stopImport())))
+                        .then(argument("radius", IntegerArgumentType.integer(1, 2048))
+                                .executes(context -> say(context.getSource(), FarStore.startImport(IntegerArgumentType.getInteger(context, "radius"))))));
+    }
+
+    private LiteralArgumentBuilder<S> far() {
+        return literal("far")
+                .then(literal("server")
+                        .executes(context -> say(context.getSource(), "Server far terrain: " + FarLink.status()))
+                        .then(literal("allow").executes(context -> say(context.getSource(), FarLink.choose(true))))
+                        .then(literal("deny").executes(context -> say(context.getSource(), FarLink.choose(false)))))
+                .then(literal("reset")
+                        .executes(context -> askFarReset(context.getSource()))
+                        .then(literal("confirm").executes(context -> replyLine(context.getSource(), FarStore.confirmReset()))))
+                .then(literal("on").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(true))))
+                .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrain(false))))
+                .then(literal("mode")
+                        .then(literal("auto").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("auto"))))
+                        .then(literal("companion").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("companion"))))
+                        .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setFarTerrainMode("off")))))
+                .then(literal("show")
+                        .executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, false)))
+                        .then(literal("alone").executes(context -> say(context.getSource(), FarTerrain.setDebugView(true, true)))))
+                .then(literal("hide").executes(context -> say(context.getSource(), FarTerrain.setDebugView(false, false))))
+                .then(literal("mesh")
+                        .then(literal("on").executes(context -> say(context.getSource(), FarTerrain.setMeshing(true))))
+                        .then(literal("off").executes(context -> say(context.getSource(), FarTerrain.setMeshing(false)))))
+                .then(literal("stats").executes(context -> reply(context.getSource(), FarTerrain.terrainStats())))
+                .then(literal("meshmap")
+                        .then(argument("level", IntegerArgumentType.integer(0, 6))
+                                .executes(context -> reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"), MAP_RADIUS)))
+                                .then(argument("radius", IntegerArgumentType.integer(0, 32))
+                                        .executes(context -> reply(context.getSource(), FarTerrain.meshMapAroundCamera(IntegerArgumentType.getInteger(context, "level"),
+                                                IntegerArgumentType.getInteger(context, "radius")))))));
     }
 
     private LiteralArgumentBuilder<S> literal(String name) {
@@ -161,10 +145,20 @@ public final class ClientCommands<S> {
         return 1;
     }
 
+    /** Saves pictures and says where, or why that failed. */
+    private int save(S source, Callable<String> dump) {
+        String message;
+        try {
+            message = dump.call();
+        } catch (Exception e) {
+            message = "Saving failed: " + e;
+        }
+        return say(source, message);
+    }
+
     /** The far store's map of a level, radius nodes around you, written by its worker; the chat says when it is saved. */
     private int lodMap(S source, int level, int radius) {
-        reply(source, FarStore.mapAroundCamera(level, radius).thenApply(line -> new String[]{line}));
-        return 1;
+        return replyLine(source, FarStore.mapAroundCamera(level, radius));
     }
 
     /**
@@ -190,13 +184,14 @@ public final class ClientCommands<S> {
     }
 
     /** Sends a line to the chat once it is ready (on the main thread). */
-    private void replyLine(S source, CompletableFuture<String> line) {
-        reply(source, line.thenApply(text -> new String[]{text}));
+    private int replyLine(S source, CompletableFuture<String> line) {
+        return reply(source, line.thenApply(text -> new String[]{text}));
     }
 
     /** Sends lines to the chat once the far store's worker has them (on the main thread). */
-    private void reply(S source, CompletableFuture<String[]> lines) {
+    private int reply(S source, CompletableFuture<String[]> lines) {
         lines.whenComplete((result, error) -> Minecraft.getInstance().execute(() -> say(source, error != null ? new String[]{"Failed: " + error} : result)));
+        return 1;
     }
 
     /** Turns all of the mod's drawing on or off, now and in the config file; on also starts what stopped after errors again. */
