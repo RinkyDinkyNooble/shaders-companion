@@ -1,20 +1,18 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.BlockModels;
+import com.rinkynooble.shaderscompanion.client.BlockModels.Quad;
 import com.rinkynooble.shaderscompanion.client.Fluids;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.client.model.data.ModelData;
 
 /**
  * One colour per face of a block state, for what is too far or too coarse for its textures: the far terrain
@@ -54,7 +52,7 @@ public final class FaceColours {
         double area;
         int tintIndex = -1;
 
-        void add(BakedQuad quad) {
+        void add(Quad quad) {
             double size = area(quad);
             if (size <= 0) {
                 return;
@@ -66,7 +64,7 @@ public final class FaceColours {
             alpha += mean[3] * size;
             area += size;
             if (tintIndex < 0) {
-                tintIndex = quad.getTintIndex();
+                tintIndex = quad.tintIndex();
             }
         }
     }
@@ -89,19 +87,21 @@ public final class FaceColours {
             regions.clear();
         }
         bakedTint = false;
-        float[] liquid = state.getBlock() instanceof LiquidBlock ? Fluids.liquidColour(state.getFluidState().getFluidType()) : null;
+        float[] liquid = state.getBlock() instanceof LiquidBlock ? Fluids.liquidColour(state.getFluidState()) : null;
         if (liquid != null) {
             // Its texture is often grey, tinted only when drawn; the table has it in linear light
             Arrays.fill(colours, base, base + 6, LinearLight.rgba(liquid[0] * 255.0, liquid[1] * 255.0, liquid[2] * 255.0, 1.0, liquid[3]));
             return 0;
         }
-        BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
-        List<BakedQuad> all = new ArrayList<>();
-        List<List<BakedQuad>> byFace = quads(model, state, random, all);
+        List<Quad> all = BlockModels.quads(state, random);
+        List<List<Quad>> byFace = new ArrayList<>(6);
+        for (Direction face : DIRECTIONS) {
+            byFace.add(all.stream().filter(quad -> quad.face() == face).toList());
+        }
         BlockTints tints = BlockTints.now();
         int kinds = 0;
         if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
-            TextureAtlasSprite sprite = model.getParticleIcon(ModelData.EMPTY);
+            TextureAtlasSprite sprite = BlockModels.particle(state);
             float[] mean = region(sprite, 0, 0, sprite.contents().width(), sprite.contents().height());
             int kind = tints.kind(state, 0);
             int rgba = tinted(tints, state, 0, kind, LinearLight.rgba(mean[0], mean[1], mean[2], mean[3], mean[3]));
@@ -115,8 +115,8 @@ public final class FaceColours {
             boolean own = !byFace.get(f).isEmpty();
             Sum plain = new Sum();
             Sum tinted = new Sum();
-            for (BakedQuad quad : own ? byFace.get(f) : all) {
-                (quad.isTinted() ? tinted : plain).add(quad);
+            for (Quad quad : own ? byFace.get(f) : all) {
+                (quad.tintIndex() != -1 ? tinted : plain).add(quad);
             }
             Sum use = tinted.alpha > plain.alpha ? tinted : plain;
             int rgba = 0;
@@ -150,38 +150,21 @@ public final class FaceColours {
 
     /** Whether any face of a state can take a biome's colour (any thread). */
     static boolean biomeTinted(BlockState state) {
-        List<BakedQuad> all = new ArrayList<>();
-        quads(Minecraft.getInstance().getBlockRenderer().getBlockModel(state), state, RandomSource.create(), all);
+        List<Quad> all = BlockModels.quads(state, RandomSource.create());
         BlockTints tints = BlockTints.now();
         if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
             return tints.kind(state, 0) > BlockTints.NONE;
         }
         int asked = -1;
-        for (BakedQuad quad : all) {
-            if (quad.isTinted() && quad.getTintIndex() != asked) {
-                asked = quad.getTintIndex();
+        for (Quad quad : all) {
+            if (quad.tintIndex() != -1 && quad.tintIndex() != asked) {
+                asked = quad.tintIndex();
                 if (tints.kind(state, asked) > BlockTints.NONE) {
                     return true;
                 }
             }
         }
         return false;
-    }
-
-    /** A model's quads by the direction they face, and all of them into {@code all}. */
-    private static List<List<BakedQuad>> quads(BakedModel model, BlockState state, RandomSource random, List<BakedQuad> all) {
-        List<List<BakedQuad>> byFace = new ArrayList<>(6);
-        for (Direction d : DIRECTIONS) {
-            random.setSeed(42L);
-            byFace.add(new ArrayList<>(model.getQuads(state, d, random, ModelData.EMPTY, null)));
-            all.addAll(byFace.get(d.ordinal()));
-        }
-        random.setSeed(42L);
-        for (BakedQuad quad : model.getQuads(state, null, random, ModelData.EMPTY, null)) {
-            byFace.get(quad.getDirection().ordinal()).add(quad);
-            all.add(quad);
-        }
-        return byFace;
     }
 
     /**
@@ -223,19 +206,15 @@ public final class FaceColours {
         return ((rgba & 0xFF) * 31 + 127) / 255 | ((rgba >> 8 & 0xFF) * 31 + 127) / 255 << 5 | ((rgba >> 16 & 0xFF) * 31 + 127) / 255 << 10;
     }
 
-    /** A quad's area in blocks squared (its first three corners as a parallelogram). */
-    private static double area(BakedQuad quad) {
-        int[] v = quad.getVertices();
-        int stride = v.length / 4;
-        float x0 = Float.intBitsToFloat(v[0]);
-        float y0 = Float.intBitsToFloat(v[1]);
-        float z0 = Float.intBitsToFloat(v[2]);
-        float ax = Float.intBitsToFloat(v[stride]) - x0;
-        float ay = Float.intBitsToFloat(v[stride + 1]) - y0;
-        float az = Float.intBitsToFloat(v[stride + 2]) - z0;
-        float bx = Float.intBitsToFloat(v[3 * stride]) - x0;
-        float by = Float.intBitsToFloat(v[3 * stride + 1]) - y0;
-        float bz = Float.intBitsToFloat(v[3 * stride + 2]) - z0;
+    /** A quad's area in blocks squared (a parallelogram from its first corner). */
+    private static double area(Quad quad) {
+        float[] c = quad.corners();
+        float ax = c[3] - c[0];
+        float ay = c[4] - c[1];
+        float az = c[5] - c[2];
+        float bx = c[9] - c[0];
+        float by = c[10] - c[1];
+        float bz = c[11] - c[2];
         double cx = ay * bz - az * by;
         double cy = az * bx - ax * bz;
         double cz = ax * by - ay * bx;
@@ -243,17 +222,15 @@ public final class FaceColours {
     }
 
     /** The mean of the sprite pixels a quad's UVs cover. */
-    private static float[] region(BakedQuad quad) {
-        TextureAtlasSprite sprite = quad.getSprite();
-        int[] v = quad.getVertices();
-        int stride = v.length / 4;
+    private static float[] region(Quad quad) {
+        TextureAtlasSprite sprite = quad.sprite();
         float uMin = Float.MAX_VALUE;
         float uMax = -Float.MAX_VALUE;
         float vMin = Float.MAX_VALUE;
         float vMax = -Float.MAX_VALUE;
         for (int i = 0; i < 4; i++) {
-            float u = Float.intBitsToFloat(v[i * stride + 4]);
-            float w = Float.intBitsToFloat(v[i * stride + 5]);
+            float u = quad.uvs()[i * 2];
+            float w = quad.uvs()[i * 2 + 1];
             uMin = Math.min(uMin, u);
             uMax = Math.max(uMax, u);
             vMin = Math.min(vMin, w);
@@ -281,6 +258,6 @@ public final class FaceColours {
     }
 
     private static float[] region(TextureAtlasSprite sprite, int x0, int y0, int x1, int y1) {
-        return regions.computeIfAbsent(new Region(sprite, x0, y0, x1, y1), key -> LinearLight.mean((x, y) -> sprite.getPixelRGBA(0, x, y), x0, y0, x1, y1));
+        return regions.computeIfAbsent(new Region(sprite, x0, y0, x1, y1), key -> LinearLight.mean((x, y) -> BlockModels.pixel(sprite, x, y), x0, y0, x1, y1));
     }
 }

@@ -128,4 +128,9 @@ public final class ClientCalls {
     public static void rebuildTerrain() {
         Mc.allChanged();
     }
+
+    /** Whether a boss makes the world foggy. */
+    public static boolean bossFog() {
+        return Mc.bossFog();
+    }
 }

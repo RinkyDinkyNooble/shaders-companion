@@ -129,4 +129,9 @@ public final class ClientCalls {
     public static void rebuildTerrain() {
         Minecraft.getInstance().levelRenderer.allChanged();
     }
+
+    /** Whether a boss makes the world foggy. */
+    public static boolean bossFog() {
+        return Minecraft.getInstance().gui.getBossOverlay().shouldCreateWorldFog();
+    }
 }

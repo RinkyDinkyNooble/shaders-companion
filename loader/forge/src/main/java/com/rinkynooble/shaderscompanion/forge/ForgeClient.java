@@ -1,6 +1,8 @@
 package com.rinkynooble.shaderscompanion.forge;
 
+import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.Clouds;
@@ -11,12 +13,15 @@ import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import com.rinkynooble.shaderscompanion.client.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TagsUpdatedEvent;
@@ -43,7 +48,7 @@ final class ForgeClient {
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onChunkUnload);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onClientTick);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onTagsUpdated);
-        MinecraftForge.EVENT_BUS.addListener(FarTerrain::onRenderFog);
+        MinecraftForge.EVENT_BUS.addListener(ForgeClient::onRenderFog);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ForgeClient::onOverlay);
     }
 
@@ -63,6 +68,23 @@ final class ForgeClient {
     private static void onOverlay(RenderGuiOverlayEvent.Pre event) {
         if (event.getOverlay() == VanillaGuiOverlay.VIGNETTE.type()) {
             RenderSystem.depthMask(true);
+        }
+    }
+
+    /** The terrain's fog of the far terrain's debug view. */
+    private static void onRenderFog(ViewportEvent.RenderFog event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || mc.level == null) {
+            return;
+        }
+        BlockPos at = event.getCamera().getBlockPosition();
+        boolean thickFog = mc.level.effects().isFoggyAt(at.getX(), at.getZ()) || ClientCalls.bossFog();
+        float end = FarTerrain.fogEnd(event.getCamera(), event.getFarPlaneDistance(), thickFog);
+        if (end > 0) {
+            event.setNearPlaneDistance(end * FarTerrain.FOG_START);
+            event.setFarPlaneDistance(end);
+            event.setFogShape(FogShape.SPHERE);
+            event.setCanceled(true);
         }
     }
 

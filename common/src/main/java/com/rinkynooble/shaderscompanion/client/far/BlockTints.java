@@ -1,23 +1,14 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.util.function.ToIntFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.core.Holder;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.Biomes;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.lighting.LevelLightEngine;
-import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 
 /**
  * What a block's tint provider does to its colour, found by asking it: a colour of the biome as it is ({@link #GRASS},
@@ -30,10 +21,20 @@ import net.minecraft.world.level.material.Fluids;
  * world of real plains, where every resolver gives its true colour there. The biomes' colours are asked of the
  * resolvers too, which mods replace (the seasons of Serene Seasons). Any thread.
  *
- * @param colours the blocks' tint providers
- * @param plains  the plains as the world has them, or null when there is none to ask
+ * @param providers the blocks' tint providers
+ * @param plains    the plains as the world has them, or null when there is none to ask
  */
-record BlockTints(BlockColors colours, Biome plains) {
+record BlockTints(Providers providers, Biome plains) {
+    /** The blocks' tint providers ({@link TintProviders} in the game). */
+    interface Providers {
+        /**
+         * What a block's provider answers for a tint index, -1 for no tint; throws what a mod's provider throws.
+         *
+         * @param world what each biome colour resolver answers where the block is; null asks without a world
+         */
+        int colour(BlockState state, ToIntFunction<ColorResolver> world, int tintIndex);
+    }
+
     static final int NONE = 0;
     static final int GRASS = 1;
     static final int FOLIAGE = 2;
@@ -45,7 +46,7 @@ record BlockTints(BlockColors colours, Biome plains) {
     private static final int FOLIAGE_MARK = 0x02FE02;
     private static final int WATER_MARK = 0x03FE03;
     private static final int WHITE = 0xFFFFFF;
-    /** What {@code BlockColors} answers for a block without a provider, and a provider for a face it leaves alone. */
+    /** The answer for a block without a provider, and a provider's for a face it leaves alone. */
     private static final int NO_TINT = -1;
 
     /** Minecraft's plains colours, for a biome or a world that can't be asked. */
@@ -55,15 +56,14 @@ record BlockTints(BlockColors colours, Biome plains) {
 
     /** Those of the game as it runs. */
     static BlockTints now() {
-        Minecraft mc = Minecraft.getInstance();
-        ClientLevel level = mc.level;
-        return new BlockTints(mc.getBlockColors(),
-                level == null ? null : level.registryAccess().registry(Registries.BIOME).map(biomes -> biomes.get(Biomes.PLAINS)).orElse(null));
+        ClientLevel level = Minecraft.getInstance().level;
+        Holder<Biome> plains = level == null ? null : LevelCalls.biome(level, "minecraft:plains");
+        return new BlockTints(TintProviders.OF_THE_GAME, plains == null ? null : plains.value());
     }
 
     /** Whose colour a face with this tint index takes: {@link #NONE}, a biome's or {@link #BAKED}. */
     int kind(BlockState state, int tintIndex) {
-        int answer = ask(state, new StandIn(BlockTints::marker), tintIndex);
+        int answer = ask(state, BlockTints::marker, tintIndex);
         if (answer == NO_TINT) {
             return NONE;
         }
@@ -77,16 +77,16 @@ record BlockTints(BlockColors colours, Biome plains) {
 
     /** The colour (0xRRGGBB) to bake into a face whose {@link #kind} is {@link #BAKED}. */
     int baked(BlockState state, int tintIndex) {
-        return ask(state, new StandIn(resolver -> colour(resolver, plains)), tintIndex) & WHITE;
+        return ask(state, resolver -> colour(resolver, plains), tintIndex) & WHITE;
     }
 
-    private int ask(BlockState state, BlockAndTintGetter world, int tintIndex) {
+    private int ask(BlockState state, ToIntFunction<ColorResolver> world, int tintIndex) {
         try {
-            return colours.getColor(state, world, BlockPos.ZERO, tintIndex);
+            return providers.colour(state, world, tintIndex);
         } catch (Throwable t) {
             // A provider that wants more of a world: most answer without one, with their default colour
             try {
-                return colours.getColor(state, null, null, tintIndex);
+                return providers.colour(state, null, tintIndex);
             } catch (Throwable t2) {
                 return NO_TINT;
             }
@@ -114,48 +114,5 @@ record BlockTints(BlockColors colours, Biome plains) {
     private static int marker(ColorResolver resolver) {
         return resolver == BiomeColors.GRASS_COLOR_RESOLVER ? GRASS_MARK : resolver == BiomeColors.FOLIAGE_COLOR_RESOLVER ? FOLIAGE_MARK
                 : resolver == BiomeColors.WATER_COLOR_RESOLVER ? WATER_MARK : WHITE;
-    }
-
-    /** An empty world of air that answers a biome's colour resolvers. */
-    private record StandIn(ToIntFunction<ColorResolver> tint) implements BlockAndTintGetter {
-        @Override
-        public int getBlockTint(BlockPos pos, ColorResolver resolver) {
-            return tint.applyAsInt(resolver);
-        }
-
-        @Override
-        public float getShade(Direction direction, boolean shade) {
-            return 1.0F;
-        }
-
-        @Override
-        public LevelLightEngine getLightEngine() {
-            return null;
-        }
-
-        @Override
-        public BlockEntity getBlockEntity(BlockPos pos) {
-            return null;
-        }
-
-        @Override
-        public BlockState getBlockState(BlockPos pos) {
-            return Blocks.AIR.defaultBlockState();
-        }
-
-        @Override
-        public FluidState getFluidState(BlockPos pos) {
-            return Fluids.EMPTY.defaultFluidState();
-        }
-
-        @Override
-        public int getHeight() {
-            return 384;
-        }
-
-        @Override
-        public int getMinBuildHeight() {
-            return -64;
-        }
     }
 }

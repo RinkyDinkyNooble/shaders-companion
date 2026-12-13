@@ -1,23 +1,21 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.shaders.FogShape;
+import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.FogRenderer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.material.FogType;
-import net.minecraftforge.client.event.ViewportEvent;
-import net.minecraftforge.fml.ModList;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The far terrain's drawing state, worked out each frame by the render thread while the far store runs
@@ -106,41 +104,26 @@ public final class FarTerrain {
         return Config.FAR_TERRAIN_DEBUG.get() ? MODE_OVERLAY : MODE_NONE;
     }
 
-    /** The debug view's fog starts at this share of the far range and ends at the far range ({@link #onRenderFog}, far_overlay.fsh). */
-    static final float FOG_START = 0.25f;
+    /** The debug view's fog starts at this share of the far range and ends at the far range ({@link #fogEnd}, far_overlay.fsh). */
+    public static final float FOG_START = 0.25f;
 
     /**
-     * Shaders off, with the debug view drawn: vanilla's terrain fog moves out to the far terrain's, a sphere from a
-     * quarter of the far range to the far range, the curve far_overlay.fsh fogs the far terrain with. Vanilla's own fog
-     * ends at the render distance (a cylinder, as Embeddium draws the chunk terrain), so the chunk terrain's last blocks
-     * faded into the fog colour, which the debug view, drawn only where the screen shows sky, couldn't fill: a band of
-     * sky between the two. Left alone under water, in lava or powder snow, with blindness or darkness,
-     * in thick fog (the Nether, a boss) and while a shader pack is in use.
+     * Where the terrain's fog ends in the debug view with shaders off, in blocks, or 0 to leave it as it is: it moves out
+     * to the far terrain's, a sphere from {@link #FOG_START} of the far range to the far range, the curve
+     * far_overlay.fsh fogs the far terrain with. Minecraft's own fog ends at the render distance (a cylinder, as the
+     * chunk terrain is drawn), so the chunk terrain's last blocks faded into the fog colour, which the debug view, drawn
+     * only where the screen shows sky, couldn't fill: a band of sky between the two. Left alone under water, in lava or
+     * powder snow, with blindness or darkness, in thick fog (the Nether, a boss) and while a shader pack is in use.
+     *
+     * @param fogEnd   where Minecraft's fog ends
+     * @param thickFog it is the Nether's or a boss's
      */
-    public static void onRenderFog(ViewportEvent.RenderFog event) {
-        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE || drawMode != MODE_OVERLAY || FarOverlay.alone) {
-            return;
+    public static float fogEnd(Camera camera, float fogEnd, boolean thickFog) {
+        if (thickFog || camera.getFluidInCamera() != FogType.NONE || drawMode != MODE_OVERLAY || FarOverlay.alone || IrisApi.getInstance().isShaderPackInUse()
+                || ClientCalls.entity(camera) instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
+            return 0;
         }
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || IrisApi.getInstance().isShaderPackInUse()) {
-            return;
-        }
-        Camera camera = event.getCamera();
-        if (camera.getEntity() instanceof LivingEntity living && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) {
-            return;
-        }
-        BlockPos at = camera.getBlockPosition();
-        if (mc.level.effects().isFoggyAt(at.getX(), at.getZ()) || mc.gui.getBossOverlay().shouldCreateWorldFog()) {
-            return;
-        }
-        float range = farRange();
-        if (range <= event.getFarPlaneDistance()) {
-            return;
-        }
-        event.setNearPlaneDistance(range * FOG_START);
-        event.setFarPlaneDistance(range);
-        event.setFogShape(FogShape.SPHERE);
-        event.setCanceled(true);
+        return farRange() > fogEnd ? farRange() : 0;
     }
 
     /** Why far terrain isn't drawn here, or null. */
@@ -158,12 +141,12 @@ public final class FarTerrain {
         return FarGl.unsupported();
     }
 
-    /** The id of a loaded Voxy mod, or null (by mod id only, through Forge's ModList). */
+    /** The id of a loaded Voxy mod, or null (by mod id only). */
     private static String voxyLoaded() {
         if (!voxyChecked) {
             voxyChecked = true;
             for (String id : VOXY_IDS) {
-                if (ModList.get().isLoaded(id)) {
+                if (Platform.INSTANCE.isModLoaded(id)) {
                     voxy = id;
                     break;
                 }
@@ -246,7 +229,7 @@ public final class FarTerrain {
         }
         // While the pack binds the far shadow map, the nodes inside the chunk terrain stay resident as its shadow casters
         boolean keepInside = FarTextures.shadowWanted() && (drawMode == MODE_PACK || drawMode == MODE_PACK_STILL);
-        var at = camera.getPosition();
+        var at = ClientCalls.position(camera);
         FarCamera view = new FarCamera(at.x, at.y, at.z, FarCamera.k(mc.getWindow().getHeight(), mc.options.fov().get(), Config.FAR_PIXELS_PER_VOXEL.get()), farRange(),
                 mc.options.getEffectiveRenderDistance(), keepInside, 0, FarRenderer.room());
         frameView = view;
@@ -486,10 +469,10 @@ public final class FarTerrain {
 
     /** The mesh map around the camera, radius nodes of that level each way (the command). */
     public static CompletableFuture<String[]> meshMapAroundCamera(int level, int radius) {
-        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        Vec3 eye = ClientCalls.position(ClientCalls.camera());
         int nodeBlocks = Node.SIZE << level;
-        int nx = Math.floorDiv(Mth.floor(camera.getPosition().x), nodeBlocks);
-        int nz = Math.floorDiv(Mth.floor(camera.getPosition().z), nodeBlocks);
+        int nx = Math.floorDiv(Mth.floor(eye.x), nodeBlocks);
+        int nz = Math.floorDiv(Mth.floor(eye.z), nodeBlocks);
         return meshMap(level, (nx - radius) * nodeBlocks, (nz - radius) * nodeBlocks, (2 * radius + 1) * nodeBlocks, "shaderscompanion");
     }
 

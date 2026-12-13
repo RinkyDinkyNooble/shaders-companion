@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -222,38 +222,37 @@ final class FarMeshMap {
         }
         // The picture
         int fromTable = 0;
-        try (NativeImage image = new NativeImage(w, h, false)) {
-            for (int pz = 0; pz < h; pz++) {
-                for (int px = 0; px < w; px++) {
-                    int p = px + w * pz;
-                    int rgb;
-                    if (meshTop[p] == NONE) {
-                        rgb = expectTop[p] == NONE && lodId[p] < 0 ? UNKNOWN_COLOUR : 0;
+        int[] pixels = new int[w * h];
+        for (int pz = 0; pz < h; pz++) {
+            for (int px = 0; px < w; px++) {
+                int p = px + w * pz;
+                int rgb;
+                if (meshTop[p] == NONE) {
+                    rgb = expectTop[p] == NONE && lodId[p] < 0 ? UNKNOWN_COLOUR : 0;
+                } else {
+                    int entry = meshEntry[p];
+                    int s = NodeMesh.paletteState(entry);
+                    int colour = StateColors.upColour(s, NodeMesh.paletteBiome(entry));
+                    if (colour >= 0) {
+                        fromTable++;
                     } else {
-                        int entry = meshEntry[p];
-                        int s = NodeMesh.paletteState(entry);
-                        int colour = StateColors.upColour(s, NodeMesh.paletteBiome(entry));
-                        if (colour >= 0) {
-                            fromTable++;
-                        } else {
-                            colour = mapColour(store, s, mapColours);
-                            colour = colour < 0 ? 0xFF00FF : colour;
-                        }
-                        if (s == waterId) {
-                            int blocks = meshFloor[p] == NONE ? 64 : (meshTop[p] - meshFloor[p]) * voxel;
-                            rgb = LodMapShade.shade(colour, blocks < 5 ? 255 : blocks < 10 ? 220 : blocks < 20 ? 180 : 135);
-                        } else {
-                            int north = pz > 0 ? meshTop[p - w] : NONE;
-                            int brightness = north == NONE || north == meshTop[p] ? 220 : meshTop[p] > north ? 255 : 180;
-                            rgb = LodMapShade.shade(colour, brightness);
-                        }
+                        colour = mapColour(store, s, mapColours);
+                        colour = colour < 0 ? 0xFF00FF : colour;
                     }
-                    image.setPixelRGBA(px, pz, 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF));
+                    if (s == waterId) {
+                        int blocks = meshFloor[p] == NONE ? 64 : (meshTop[p] - meshFloor[p]) * voxel;
+                        rgb = LodMapShade.shade(colour, blocks < 5 ? 255 : blocks < 10 ? 220 : blocks < 20 ? 180 : 135);
+                    } else {
+                        int north = pz > 0 ? meshTop[p - w] : NONE;
+                        int brightness = north == NONE || north == meshTop[p] ? 220 : meshTop[p] > north ? 255 : 180;
+                        rgb = LodMapShade.shade(colour, brightness);
+                    }
                 }
+                pixels[px + w * pz] = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
             }
-            Files.createDirectories(file.getParent());
-            image.writeToFile(file);
         }
+        Files.createDirectories(file.getParent());
+        ClientCalls.savePicture(pixels, w, file.toFile());
         return String.format("mesh map level %d: %d x %d voxels of %d blocks from %d, %d: %d nodes meshed (%d empty or uniform, %d not stored), %d quads (%d up), "
                         + "%.0f us a node; against the store's voxels: %d of %d pixels agree, %d missing, %d extra, %d at another height, %d another state (%d under unknown); "
                         + "against LodMap's top: %d the same, %d decorations the mesh leaves out, %d see-through blocks LodMap looks through, %d other; %d%% coloured from "

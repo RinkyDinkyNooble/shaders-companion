@@ -1,14 +1,13 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.client.Frame;
 import com.rinkynooble.shaderscompanion.client.Gl;
 import com.rinkynooble.shaderscompanion.client.GlState;
 import com.rinkynooble.shaderscompanion.client.Program;
 import com.rinkynooble.shaderscompanion.client.Shaders;
-import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
@@ -64,7 +63,11 @@ final class FarOverlay {
         }
         try {
             ensureObjects();
-            int sceneDepth = alone ? 0 : main.getDepthTextureId();
+            int target = framebuffer(main);
+            if (target < 0) {
+                return;
+            }
+            int sceneDepth = alone ? 0 : Gl.depthTextureId(main);
             int[] bind = {FarTextures.albedo(), FarTextures.data(), FarTextures.translucentAlbedo(), FarTextures.translucentData(), FarTextures.depth(), sceneDepth};
             for (int unit = 0; unit < UNITS; unit++) {
                 Gl.activeTexture(GL13C.GL_TEXTURE0 + unit);
@@ -72,7 +75,7 @@ final class FarOverlay {
                 GL33C.glBindSampler(unit, sampler);
             }
             Gl.activeTexture(GL13C.GL_TEXTURE0);
-            Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, sceneDepth != 0 ? framebuffer(main) : main.frameBufferId);
+            Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, target);
             Gl.viewport(0, 0, main.width, main.height);
             Gl.disableScissorTest();
             Gl.disableDepthTest();
@@ -109,7 +112,6 @@ final class FarOverlay {
     }
 
     private static void setUniforms(RenderTarget main, Matrix4f projection, FarCamera from, boolean useScene) {
-        Minecraft mc = Minecraft.getInstance();
         program.use();
         // The protocol's inverse projection (API.md): the frame's, with [2].w and [3].w from the far depth's N and F
         float near = FarRenderer.depthNear(from);
@@ -121,42 +123,41 @@ final class FarOverlay {
         program.set("u_Alone", alone ? 1 : 0);
         program.set("u_UseScene", useScene ? 1 : 0);
         // The sun moves in the x-y plane: up at noon, east (+x) at sunrise
-        float partial = mc.getFrameTime();
-        float sunAngle = mc.level == null ? 0.0f : mc.level.getSunAngle(partial);
+        float sunAngle = Frame.sunAngle();
         program.set("u_SunDir", -Mth.sin(sunAngle), Mth.cos(sunAngle), 0.0f);
-        program.set("u_Daylight", mc.level == null ? 1.0f : Mth.clamp((mc.level.getSkyDarken(partial) - 0.2f) / 0.8f, 0.0f, 1.0f));
+        program.set("u_Daylight", Frame.daylight());
         program.set("u_FarRange", (float) from.farRange());
         // The vanilla fog colour of this frame (FogRenderer: time of day, weather, biome, sunsets)
-        float[] fogColor = RenderSystem.getShaderFogColor();
+        float[] fogColor = Frame.fogColor();
         program.set("u_FogColor", Mth.clamp(fogColor[0], 0.0f, 1.0f), Mth.clamp(fogColor[1], 0.0f, 1.0f), Mth.clamp(fogColor[2], 0.0f, 1.0f));
         program.set("u_FogStart", from.farRange() * FarTerrain.FOG_START);
     }
 
     /**
-     * The overlay's framebuffer with the screen's colour texture attached and no depth, or the screen's own framebuffer
-     * if that can't be made complete (logged once). Attached every frame: a texture the screen made again (a resize) can
-     * reuse the old one's name, and the old attachment would still be the deleted texture.
+     * The overlay's framebuffer with the screen's colour texture attached and no depth; -1 if that can't be made complete
+     * (logged once). Attached every frame: a texture the screen made again (a resize) can reuse the old one's name, and
+     * the old attachment would still be the deleted texture.
      */
     private static int framebuffer(RenderTarget main) {
         if (framebuffer < 0) {
-            return main.frameBufferId;
+            return -1;
         }
         if (framebuffer == 0) {
             framebuffer = GL30C.glGenFramebuffers();
             attached = 0;
         }
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
-        int color = main.getColorTextureId();
+        int color = Gl.colorTextureId(main);
         GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, color, 0);
         if (color != attached) {
             GL20C.glDrawBuffers(GL30C.GL_COLOR_ATTACHMENT0);
             int status = GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER);
             if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the debug view's framebuffer is incomplete (0x{}); drawing it into the screen's own",
+                ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the debug view's framebuffer is incomplete (0x{}), so there is no debug view",
                         Integer.toHexString(status));
                 GL30C.glDeleteFramebuffers(framebuffer);
                 framebuffer = -1;
-                return main.frameBufferId;
+                return -1;
             }
             attached = color;
         }

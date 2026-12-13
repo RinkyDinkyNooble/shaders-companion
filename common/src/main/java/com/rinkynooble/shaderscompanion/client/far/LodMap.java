@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -104,32 +105,31 @@ final class LodMap {
         }
         int unknown = 0;
         int water = 0;
-        try (NativeImage image = new NativeImage(w, h, false)) {
-            for (int pz = 0; pz < h; pz++) {
-                for (int px = 0; px < w; px++) {
-                    int i = px + w * pz;
-                    int rgb;
-                    if (top[i] == Integer.MIN_VALUE) {
-                        rgb = known[i] ? EMPTY_COLOUR : UNKNOWN_COLOUR;
-                        if (!known[i]) {
-                            unknown++;
-                        }
-                    } else if ((nodes.flags(topId[i]) & FarNodes.WATER) != 0) {
-                        water++;
-                        int blocks = depth[i] * voxel;
-                        rgb = shade(colour(nodes, topId[i], colours), blocks < 5 ? 255 : blocks < 10 ? 220 : blocks < 20 ? 180 : 135);
-                    } else {
-                        int north = pz > 0 ? top[i - w] : Integer.MIN_VALUE;
-                        int brightness = north == Integer.MIN_VALUE || north == top[i] ? 220 : top[i] > north ? 255 : 180;
-                        rgb = shade(colour(nodes, topId[i], colours), brightness);
+        int[] pixels = new int[w * h];
+        for (int pz = 0; pz < h; pz++) {
+            for (int px = 0; px < w; px++) {
+                int i = px + w * pz;
+                int rgb;
+                if (top[i] == Integer.MIN_VALUE) {
+                    rgb = known[i] ? EMPTY_COLOUR : UNKNOWN_COLOUR;
+                    if (!known[i]) {
+                        unknown++;
                     }
-                    // NativeImage takes ABGR
-                    image.setPixelABGR(px, pz, 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF));
+                } else if ((nodes.flags(topId[i]) & FarNodes.WATER) != 0) {
+                    water++;
+                    int blocks = depth[i] * voxel;
+                    rgb = shade(colour(nodes, topId[i], colours), blocks < 5 ? 255 : blocks < 10 ? 220 : blocks < 20 ? 180 : 135);
+                } else {
+                    int north = pz > 0 ? top[i - w] : Integer.MIN_VALUE;
+                    int brightness = north == Integer.MIN_VALUE || north == top[i] ? 220 : top[i] > north ? 255 : 180;
+                    rgb = shade(colour(nodes, topId[i], colours), brightness);
                 }
+                // The picture takes ABGR
+                pixels[px + w * pz] = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
             }
-            Files.createDirectories(file.getParent());
-            image.writeToFile(file);
         }
+        Files.createDirectories(file.getParent());
+        ClientCalls.savePicture(pixels, w, file.toFile());
         return String.format("level %d: %d x %d voxels of %d blocks from %d, %d (%d node columns stored): %d%% unknown, %d%% water",
                 level, w, h, voxel, minX, minZ, columnsWithNodes, Math.round(100.0 * unknown / (w * h)), Math.round(100.0 * water / (w * h)));
     }

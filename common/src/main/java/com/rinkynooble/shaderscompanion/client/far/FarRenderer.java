@@ -1,14 +1,15 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.client.Frame;
 import com.rinkynooble.shaderscompanion.client.GlState;
 import com.rinkynooble.shaderscompanion.client.GpuReadback;
 import com.rinkynooble.shaderscompanion.client.Program;
-import net.irisshaders.iris.uniforms.SystemTimeUniforms;
+import com.rinkynooble.shaderscompanion.client.ShaderLoader;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
@@ -63,7 +64,7 @@ public final class FarRenderer {
     private static boolean drawnForPack;
     private static final Matrix4f projection = new Matrix4f();
     private static FarCamera drawnFrom;
-    /** Oculus's frame counter this frame, as worked out before the world (its frameCounter uniform's value to come). */
+    /** The shader loader's frame counter this frame, as worked out before the world (its frameCounter uniform's value to come). */
     private static int frameCounter;
 
     // Statistics
@@ -147,7 +148,7 @@ public final class FarRenderer {
     public static void render(Camera camera, Matrix4f view) {
         drewThisFrame = false;
         int mode = FarTerrain.drawMode();
-        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        RenderTarget main = ClientCalls.screen();
         if (mode == FarTerrain.MODE_NONE || main.width <= 0 || main.height <= 0) {
             notDrawn();
             if (buffers != null && ++idleFrames == IDLE_FRAMES) {
@@ -166,8 +167,7 @@ public final class FarRenderer {
             commands.poll(FarRenderer::read);
             layers.ensure(main.width, main.height);
             commands.ensure(1, buffers.recordCapacity);
-            // Oculus counts the frame at the head of LevelRenderer.renderLevel, after this hook (720720 is a multiple of 16)
-            frameCounter = (SystemTimeUniforms.COUNTER.getAsInt() + 1) % 720720;
+            frameCounter = ShaderLoader.frameToCome();
             int index = frameCounter % 16;
             float jitterX = 0.0F;
             float jitterY = 0.0F;
@@ -178,13 +178,13 @@ public final class FarRenderer {
                 jitterY = (fract(0.5F + index * 0.5698402524F) * 2.0F - 1.0F) / main.height;
                 fadeStart = Config.FAR_EDGE_FADE.get() ? from.farRange() * FADE_FROM : 0.0F;
             }
-            projection.set(RenderSystem.getProjectionMatrix());
+            projection.set(Frame.projection());
             drawnFrom = from;
             drawLayers(view, from, jitterX, jitterY, fadeStart, index);
             drawnForPack = mode != FarTerrain.MODE_OVERLAY;
             if (drawnForPack) {
                 // The far shadow map while the pack binds it (a cascade redrawn when due), then the info with its texels
-                float[] shadow = FarShadow.frame(camera.getPosition(), from, buffers);
+                float[] shadow = FarShadow.frame(ClientCalls.position(camera), from, buffers);
                 FarTextures.writeDrawn(frameCounter, depthNear(from), depthFar(from), from.farRange(), from.chunkRadius(), projection.m00(), projection.m11(),
                         jitterX, jitterY, layers.width(), layers.height(), shadow);
             } else {
@@ -310,14 +310,14 @@ public final class FarRenderer {
         }
         drewThisFrame = false;
         if (drawnForPack) {
-            // No overlay. Oculus counted this frame at the head of the world's rendering: the info texture's frame counter
-            // (and the jitter) should be the one it used
+            // No overlay. The shader loader has counted this frame by now: the info texture's frame counter (and the jitter)
+            // should be the one it used
             jitterFrames++;
-            if (SystemTimeUniforms.COUNTER.getAsInt() != frameCounter) {
+            if (ShaderLoader.frame() != frameCounter) {
                 jitterMismatches++;
             }
         } else {
-            RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+            RenderTarget main = ClientCalls.screen();
             if (main.width == layers.width() && main.height == layers.height()) {
                 FarTerrain.feature.run(() -> {
                     commands.readback.stamp(OVERLAY);
@@ -332,8 +332,8 @@ public final class FarRenderer {
     /** The status line's GPU part. */
     static String status() {
         FarGpuBuffers b = buffers;
-        String jitter = jitterFrames == 0 ? "" : String.format("; the frame counter was Oculus's in %d of %d frames drawn for the pack", jitterFrames - jitterMismatches,
-                jitterFrames);
+        String jitter = jitterFrames == 0 ? "" : String.format("; the frame counter was %s's in %d of %d frames drawn for the pack", ShaderLoader.NAME,
+                jitterFrames - jitterMismatches, jitterFrames);
         return String.format("%d meshes on the GPU (%.1f MB of %.0f MB%s), %d nodes drawn (%d quads), GPU: selection %s, draw %s%s; uploads %.1f MB a second%s, "
                         + "render thread %.0f us a frame for the draw; %.0f MB of video memory in all%s%s%s", b.meshesOnGpu(), b.geometryBytesUsed() / 1048576.0,
                 b.geometryBytes / 1048576.0, b.dirtyCount() > 0 ? ", " + b.dirtyCount() + " waiting to upload" : "", nodesDrawn, quadsDrawn, ms(selectNanos), ms(drawNanos),

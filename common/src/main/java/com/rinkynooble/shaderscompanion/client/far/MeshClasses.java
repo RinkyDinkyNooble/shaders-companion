@@ -1,6 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.BlockModels;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -82,16 +84,14 @@ final class MeshClasses {
                 // Drawn in the translucent pass (stained glass, ice, slime, see-through modded liquids): the far terrain's
                 // second pass too
                 translucent = c == VoxelClass.SHEER && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
-                        || net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state)
-                        .getRenderTypes(state, net.minecraft.util.RandomSource.create(42L), net.minecraftforge.client.model.data.ModelData.EMPTY)
-                        .contains(net.minecraft.client.renderer.RenderType.translucent());
+                        || BlockModels.translucent(state, net.minecraft.util.RandomSource.create());
             } catch (Throwable t) {
                 failed(state, t);
                 translucent = false;
             }
         }
         // Plants without collision (grass, ferns, flowers, crops: bushes) over a face darken it at level 0 (NodeMesh.PLANTED)
-        boolean plant = (f & FarNodes.THIN) != 0 && state.getBlock() instanceof net.minecraft.world.level.block.BushBlock;
+        boolean plant = (f & FarNodes.THIN) != 0 && LevelCalls.isBush(state);
         return (byte) (c | (tinted ? VoxelClass.TINTED : 0) | (translucent ? VoxelClass.TRANSLUCENT : 0) | (plant ? VoxelClass.PLANT : 0));
     }
 

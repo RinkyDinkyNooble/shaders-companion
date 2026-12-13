@@ -17,6 +17,7 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -133,5 +134,10 @@ public final class LevelCalls {
     /** Whether a block state is a full opaque block, asked without a world (a modded block that wants one throws). */
     public static boolean isSolid(BlockState state) {
         return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+    }
+
+    /** Whether a block is grass, a fern, a flower, a sapling or a crop. */
+    public static boolean isBush(BlockState state) {
+        return state.getBlock() instanceof BushBlock;
     }
 }

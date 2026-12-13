@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -8,8 +9,7 @@ import java.util.Arrays;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.Holder;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * with red in the low byte.</li>
  * <li>{@link #info()}: per state id, bits 0 to 11 whose biome colour each face is multiplied by (2 bits a face,
  * {@link BlockTints#GRASS} and so on), bits 12 to 15 the state's own light emission, bits 16 to 31 the shader pack's
- * {@code block.properties} id plus one (0: none; Oculus's table, read again when the pack reloads).</li>
+ * {@code block.properties} id plus one (0: none; the shader loader's table, read again when the pack reloads).</li>
  * <li>{@link #biomeColours()}: at {@code id * 4} the biome's grass, foliage and water colours, RGBA8.</li>
  * </ul>
  * The biomes come first: without them every tinted texture is grey. They are few, and asked again every few seconds,
@@ -178,7 +178,7 @@ public final class StateColors {
         }
     }
 
-    /** Oculus's {@code block.properties} ids: a pack loaded again has a new table, and with it the fluid table was made again. */
+    /** The shader loader's {@code block.properties} ids: a pack loaded again has a new table, and with it the fluid table was made again. */
     private static void readPropertyIds() {
         Object2IntMap<BlockState> properties = WorldRenderingSettings.INSTANCE.getBlockStateIds();
         if (properties == propertyIds) {
@@ -213,12 +213,10 @@ public final class StateColors {
             return;
         }
         biomesAskedAt = now;
-        var registry = level.registryAccess().registryOrThrow(Registries.BIOME);
         int[] table = new int[names.length * 4];
         for (int id = 0; id < names.length; id++) {
-            ResourceLocation name = names[id].isEmpty() ? null : ResourceLocation.tryParse(names[id]);
-            Biome biome = name == null ? null : registry.get(name);
-            int[] tints = BlockTints.of(biome);
+            Holder<Biome> biome = names[id].isEmpty() ? null : LevelCalls.biome(level, names[id]);
+            int[] tints = BlockTints.of(biome == null ? null : biome.value());
             for (int i = 0; i < 3; i++) {
                 table[id * 4 + i] = swapped(tints[i]);
             }
