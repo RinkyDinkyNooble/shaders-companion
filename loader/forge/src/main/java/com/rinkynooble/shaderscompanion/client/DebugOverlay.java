@@ -242,7 +242,7 @@ public final class DebugOverlay {
                 "World clock: " + WorldClock.status(),
                 "Clouds: " + Clouds.status,
                 "Fog: " + Fog.status(),
-                "Lattice: " + Lattice.status,
+                "Lattice: " + Lattice.status(),
                 "Materials: " + Materials.status,
                 "Fluids: " + Fluids.statusLine(),
                 "Light leak fix: " + LightLeaks.status(),

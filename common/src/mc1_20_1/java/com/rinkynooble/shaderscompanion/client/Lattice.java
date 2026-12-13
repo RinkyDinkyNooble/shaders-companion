@@ -178,7 +178,8 @@ public final class Lattice {
     private static final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
     // For the status line
-    static String status = "not started";
+    /** Why there is no lattice now; null while it is kept. */
+    private static String off = "not started";
     private static int builtLastFrame;
     private static int uploadedLastFrame;
     private static long nanosLastFrame;
@@ -372,7 +373,7 @@ public final class Lattice {
             updateUnguarded(Minecraft.getInstance(), camera);
         } catch (Throwable t) {
             failed = true;
-            status = "stopped after an error: " + t;
+            off = "stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion stopped building the lattice after an error", t);
         }
     }
@@ -384,12 +385,12 @@ public final class Lattice {
         if (mc.level == null || !Config.ENABLED.get() || !Config.LATTICE.get() || !IrisApi.getInstance().isShaderPackInUse()) {
             demand.reset();
             unlink();
-            status = mc.level == null ? "no world loaded" : !Config.ENABLED.get() || !Config.LATTICE.get() ? "turned off" : "no shader pack in use";
+            off = mc.level == null ? "no world loaded" : !Config.ENABLED.get() || !Config.LATTICE.get() ? "turned off" : "no shader pack in use";
             return;
         }
         if (!demand.update()) {
             idle = true;
-            status = "the shader pack doesn't read it";
+            off = "the shader pack doesn't read it";
             return;
         }
         long start = System.nanoTime();
@@ -488,8 +489,15 @@ public final class Lattice {
                 fillStart = 0;
             }
         }
-        status = String.format("%d x %d x %d blocks, %d of %d sections%s; built %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block states; %d MB",
-                size, HEIGHT, size, filled, sections, waiting > 0 ? " (" + waiting + " waiting)" : "", builtLastFrame, nanosLastFrame / 1.0e6,
+        off = null;
+    }
+
+    static String status() {
+        if (off != null || level == null) {
+            return off != null ? off : "no world loaded";
+        }
+        return String.format("%d x %d x %d blocks, %d of %d sections%s; built %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block states; %d MB",
+                size, HEIGHT, size, filled, offsets.length / 3, waiting > 0 ? " (" + waiting + " waiting)" : "", builtLastFrame, nanosLastFrame / 1.0e6,
                 nanosPerSection / 1.0e3, uploadedLastFrame, statesKnown, (long) size * HEIGHT * size * 20 / (1024 * 1024))
                 + "; " + LatticeDetail.status() + (infoField ? "; " + LatticeField.status() : "");
     }
