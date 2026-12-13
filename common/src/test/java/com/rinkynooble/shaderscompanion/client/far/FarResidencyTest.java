@@ -69,7 +69,10 @@ class FarResidencyTest {
         long room = units() / 2;
         residency.camera(camera(0, room));
         settle(residency);
-        assertTrue(units() <= room && held.size() > HALF * HALF, held.size() + " nodes, " + units() + " of " + room + " units");
+        // As many as fit in the seven eighths that are used, but for less than one more mesh. (How many that are says little:
+        // the nodes around the chunk terrain's edge hold their caves too, and are several times as large as the others)
+        long largest = held.values().stream().mapToLong(NodeMesh::units).max().orElse(0);
+        assertTrue(units() <= room && units() + largest > room * 7 / 8, held.size() + " nodes, " + units() + " of " + room + " units");
         assertTrue(held.containsKey(key(0, 0)) && held.containsKey(key(-1, -1)) && held.containsKey(key(1, 0)));
         assertFalse(held.containsKey(key(-HALF, -HALF)));
 

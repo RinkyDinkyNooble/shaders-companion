@@ -10,6 +10,7 @@ import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIf;
 
 /** What tint providers of every sort are taken for: a biome's colour only when it comes through untouched. */
 class BlockTintsTest {
@@ -25,8 +26,14 @@ class BlockTintsTest {
         return world.applyAsInt(BiomeColors.GRASS_COLOR_RESOLVER);
     }
 
+    /** Forge has mods add their providers as Minecraft makes its own, for which a game has to run. */
+    static boolean onForge() {
+        return BlockTintsTest.class.getClassLoader().getResource("net/minecraftforge/fml/ModLoader.class") != null;
+    }
+
     /** Minecraft's own providers, asked as the game asks them. */
     @Test
+    @DisabledIf("onForge")
     void minecraftsBlocksTakeTheirBiomesColours() {
         BlockColors colours = BlockColors.createDefault();
         BlockTints tints = new BlockTints(new TintProviders(() -> colours), null);

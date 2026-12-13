@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
@@ -302,7 +303,7 @@ public final class StateColors {
     /** A state's own light emission, 0 to 15 (Forge's, which modded blocks may override; 0 if it needs more than is at hand). */
     private static int emission(BlockState state) {
         try {
-            return Math.max(0, Math.min(15, state.getLightEmission(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)));
+            return Math.max(0, Math.min(15, ClientPlatform.INSTANCE.lightEmission(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO)));
         } catch (Throwable t) {
             return 0;
         }
