@@ -53,8 +53,8 @@ public final class FarRenderer {
     private static final Program[] programs = new Program[2];
     private static FarGpuBuffers buffers;
     /** Regions: opaque, opaque with fragments to leave out, translucent, translucent with some to leave out. */
-    private static final FarCommands commands = new FarCommands("the far terrain", 1, 4, 6, 5);
-    private static final FarLayers layers = new FarLayers();
+    static final FarCommands commands = new FarCommands("the far terrain", 1, 4, 6, 5);
+    static final FarLayers layers = new FarLayers();
 
     // This frame
     private static boolean drewThisFrame;
@@ -62,7 +62,7 @@ public final class FarRenderer {
     private static int idleFrames;
     /** The layers were drawn for the pack, not for the debug view. */
     private static boolean drawnForPack;
-    private static final Matrix4f projection = new Matrix4f();
+    static final Matrix4f projection = new Matrix4f();
     private static FarCamera drawnFrom;
     /** The shader loader's frame counter this frame, as worked out before the world (its frameCounter uniform's value to come). */
     private static int frameCounter;
@@ -87,7 +87,7 @@ public final class FarRenderer {
         if (buffers == null) {
             int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
             int savedRead = GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
-            buffers = new FarGpuBuffers();
+            buffers = new FarGpuBuffers(StateColors.table());
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, savedWrite);
             GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, savedRead);
         }
@@ -236,7 +236,8 @@ public final class FarRenderer {
         ShadersCompanion.LOGGER.info("Shaders Companion far terrain: drawing with {}; programs compiled in {} ms", FarGl.describe(), (System.nanoTime() - start) / 1_000_000);
     }
 
-    private static void drawLayers(Matrix4f view, FarCamera from, float jitterX, float jitterY, float fadeStart, int frameIndex) {
+    /** Draws the layers with their buffers made and the GL state saved, as {@link #draw} sees to. */
+    static void drawLayers(Matrix4f view, FarCamera from, float jitterX, float jitterY, float fadeStart, int frameIndex) {
         ensurePrograms();
         GpuReadback times = commands.readback;
         times.begin(1);

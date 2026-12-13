@@ -118,6 +118,8 @@ One Gradle build (9.5.1, through the wrapper) makes every jar: Minecraft 1.20.1 
 
 `gradlew :mc1_20_1:forge:runClient -PdevWorld=<a folder in saves> -PdevViews=<file>` starts a dev client, loads that world and films the places and movements the file lists (flights, turns, what is left on the ticks after them, pack options per view), then quits: its shots are in the run folder's `screenshots/`, GL errors are counted in the log. The file's format is at the top of `common/src/verify/java/com/rinkynooble/shaderscompanion/verify/DevRun.java`. `-PdevSize=1920x1009` sets the window's size, `-PdevFov` the field of view, `-PdevProfile` (1.20.1) logs the passes' times. It needs a shader pack in the run folder's `shaderpacks/`, chosen in `config/oculus.properties` (`iris.properties`). The run folder is `run/` on 1.20.1 and `versions/<line>/<loader>/run/` elsewhere, where NeoForge's task is `runClient` too (`:mc26_3:neoforge:runClient`) and Fabric's `runProdClient`. Nothing in the `verify` folders ships.
 
+`gradlew :mc1_20_1:forge:farScene` checks what the far terrain does on the graphics card without the game, in half a minute: a small land drawn in a hidden window, compared with a reference and drawn again in ways that mustn't change it (another mod's GL state, another world, a full geometry buffer, no draw count from the GPU). The pictures are in `versions/1.20.1/forge/build/far-scene`. After a change that is meant to change them, look at them and make the reference anew with `-Pscene=save`; for one that isn't, `-Pscene=<a folder>` before and after compares byte for byte.
+
 ## Not yet
 
 Particles in reflections; textured far terrain; a mirror in a mirror.

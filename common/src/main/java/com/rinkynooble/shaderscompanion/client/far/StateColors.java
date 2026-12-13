@@ -51,11 +51,6 @@ public final class StateColors {
         return TABLE;
     }
 
-    /** The id of still water, the far mesher's state for every water voxel; -1 while unknown (render thread). */
-    static int waterState() {
-        return TABLE.waterState();
-    }
-
     /** Models were baked again (a resource reload): every colour is worked out again, and the far store's mesh classes. */
     public static void modelsChanged() {
         modelsChanged = true;

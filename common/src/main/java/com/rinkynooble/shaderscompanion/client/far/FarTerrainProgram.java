@@ -25,7 +25,7 @@ final class FarTerrainProgram {
         program.set("u_ChunkRadius", camera.chunkRadius());
         program.set("u_StateCount", buffers.stateCount);
         program.set("u_BiomeCount", buffers.biomeCount);
-        program.set("u_WaterState", StateColors.waterState());
+        program.set("u_WaterState", buffers.waterState());
         program.set("u_SeaLevel", seaLevel);
         // Level 0 is drawn out to about 2K (its parent splits nearer than that): faded out from 1.25K to 2K less a node
         double k = camera.k();

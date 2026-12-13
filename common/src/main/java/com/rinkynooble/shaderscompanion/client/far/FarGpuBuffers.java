@@ -67,6 +67,8 @@ final class FarGpuBuffers {
     /** Grows each time every mesh goes ({@link #clearAll}): what was drawn from the old ones is stale. */
     int generation;
     private StagingRing staging;
+    /** What the colour buffers are copies of. */
+    private final ColourTable table;
     private long coloursVersion = -1;
     private int[] coloursUploaded;
     private int[] biomesUploaded;
@@ -95,7 +97,8 @@ final class FarGpuBuffers {
     private long secondBytes;
     long lastSecondBytes;
 
-    FarGpuBuffers() {
+    FarGpuBuffers(ColourTable table) {
+        this.table = table;
         try {
             geometryBytes = Math.min(FIRST_GEOMETRY_BYTES, mostGeometryBytes());
             geometry = newBuffer(geometryBytes);
@@ -203,6 +206,16 @@ final class FarGpuBuffers {
         return places.unitsUsed() * GeometryRuns.UNIT_BYTES;
     }
 
+    /** Where each mesh lies. */
+    MeshPlaces places() {
+        return places;
+    }
+
+    /** The id of still water, -1 while unknown. */
+    int waterState() {
+        return table.waterState();
+    }
+
     /** Meshes that wait for room (not drawn). */
     int waiting() {
         return places.waiting();
@@ -261,7 +274,7 @@ final class FarGpuBuffers {
         for (long key : places.retry(key -> FarRings.distance(camera, Node.keyLevel(key), Node.keyX(key), Node.keyY(key), Node.keyZ(key)))) {
             dirty.add(key);
         }
-        if (dirty.isEmpty() && StateColors.table().version() == coloursVersion && staging.idle()) {
+        if (dirty.isEmpty() && table.version() == coloursVersion && staging.idle()) {
             return;
         }
         int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
@@ -451,9 +464,8 @@ final class FarGpuBuffers {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
     }
 
-    /** Uploads what changed in StateColors' tables: the whole of one that was replaced, else the states worked out since. */
+    /** Uploads what changed in the colour table: the whole of one that was replaced, else the states worked out since. */
     private void uploadColours() {
-        ColourTable table = StateColors.table();
         if (table.version() == coloursVersion) {
             return;
         }

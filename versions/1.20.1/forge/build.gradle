@@ -257,3 +257,21 @@ tasks.register('checkJar') {
         logger.lifecycle("checkJar: ${file.name} has its mixin refmap, its metadata and the bundled pack, and none of the ${devOnly.size()} dev-only files.")
     }
 }
+
+// What the far terrain does on the GPU, checked without the game: a land drawn in a hidden window and compared with a
+// reference (FarScene in common/src/test_mc1_20_1; its pictures go to build/far-scene). -Pscene=save makes the reference
+// anew; -Pscene=<folder> keeps the pictures there the first time and then compares with them byte for byte.
+tasks.register('farScene', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.rinkynooble.shaderscompanion.client.far.FarScene'
+    maxHeapSize = '2g'
+    workingDir = layout.buildDirectory.dir('test-run').get().asFile
+    args layout.buildDirectory.dir('far-scene').get().asFile
+    if (project.hasProperty('scene')) {
+        var scene = project.property('scene').toString()
+        args scene == 'save' ? ['save'] : ['same', rootProject.file(scene)]
+    }
+    doFirst {
+        workingDir.mkdirs()
+    }
+}
