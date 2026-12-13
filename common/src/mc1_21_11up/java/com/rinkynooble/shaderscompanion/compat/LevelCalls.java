@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.compat;
 
 import com.mojang.serialization.JsonOps;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
@@ -139,4 +140,23 @@ public final class LevelCalls {
     public static boolean isBush(BlockState state) {
         return state.getBlock() instanceof VegetationBlock;
     }
+
+    // Names and the tags mods share
+
+    /** What an id names in a registry; null for nothing there. One that isn't an id throws. */
+    public static <T> T named(Registry<T> registry, String id) {
+        Identifier location = Identifier.tryParse(id);
+        if (location == null) {
+            throw new IllegalArgumentException("letters an id can't have");
+        }
+        return registry.getOptional(location).orElse(null);
+    }
+
+    /**
+     * The namespaces of the tags mods share with each other (ingots/iron, storage_blocks/iron ...). Both loaders agreed on
+     * c in 1.21; some mods still add to Forge's older ones too.
+     */
+    public static final List<String> TAG_NAMESPACES = List.of("c", "forge");
+    /** The tag every glass block is in, for examples players read. */
+    public static final String GLASS_TAG = "c:glass_blocks";
 }
