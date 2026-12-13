@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import com.rinkynooble.shaderscompanion.mixin.BiomeManagerAccessor;
 import java.nio.file.Path;
@@ -206,7 +207,21 @@ public final class FarStore {
                 FarCleanup.run(lodRoot, runningKey, savesDir, diskCap);
             }
         });
-        capture = new FarCapture(level, gen, sink::post);
+        capture = new FarCapture(level, gen, new FarCapture.Sink() {
+            @Override
+            public void section(CapturedSection section) {
+                sink.post(section);
+            }
+
+            @Override
+            public void left(long column, int seconds, boolean whole) {
+                sink.post(w -> {
+                    if (w.store() != null && w.store().generation == gen) {
+                        w.store().columnLeft(column, seconds, whole);
+                    }
+                });
+            }
+        });
         active = true;
         // The chunks already loaded (the store was off, or the world arrived before the first frame)
         int cx = Mth.floor(camera.getPosition().x) >> 4;
@@ -260,7 +275,8 @@ public final class FarStore {
         }
         long pos = chunk.getPos().toLong();
         int gen = autoGeneration;
-        w.post(x -> x.autoSaved(pos, gen));
+        int savedAt = (int) (System.currentTimeMillis() / 1000L);
+        w.post(x -> x.autoSaved(pos, savedAt, gen));
     }
 
     /**

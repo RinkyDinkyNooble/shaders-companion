@@ -3,10 +3,11 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.PriorityQueue;
-import java.util.function.Consumer;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
@@ -62,7 +63,7 @@ final class FarCapture {
 
     private final ClientLevel level;
     private final int generation;
-    private final Consumer<CapturedSection> sink;
+    private final Sink sink;
     private final int minSection;
     private final int sections;
     private final Long2ObjectOpenHashMap<Column> columns = new Long2ObjectOpenHashMap<>();
@@ -112,7 +113,25 @@ final class FarCapture {
     private long joinNanos;
     private long joinMax;
 
-    FarCapture(ClientLevel level, int generation, Consumer<CapturedSection> sink) {
+    /** Where the copies go: the store's worker. */
+    interface Sink {
+        void section(CapturedSection section);
+
+        /**
+         * A column copied from before isn't loaded any more; it was last seen so at this time (seconds since 1970).
+         * {@code whole}: every change until then was copied.
+         */
+        void left(long column, int seconds, boolean whole);
+    }
+
+    /** How often the columns copied from are looked at for ones no longer loaded (nanoseconds). */
+    private static final long SWEEP_INTERVAL = 2_000_000_000L;
+    /** The columns copied from that were loaded when last looked at, and when that was. */
+    private final LongOpenHashSet shown = new LongOpenHashSet();
+    private long sweptAt;
+    private int sweptSeconds = now();
+
+    FarCapture(ClientLevel level, int generation, Sink sink) {
         this.level = level;
         this.generation = generation;
         this.sink = sink;
@@ -202,20 +221,56 @@ final class FarCapture {
         column.removed = true;
         long start = System.nanoTime();
         boolean lit = lit(column.x, column.z);
+        boolean whole = true;
         for (int i = 0; i < sections; i++) {
             if ((column.dirty[i >> 6] & 1L << (i & 63)) != 0) {
                 if (lit && unloadNanosThisFrame + System.nanoTime() - start < UNLOAD_ALLOWANCE) {
                     capture(chunk, i);
                 } else {
                     sectionsLost++;
+                    whole = false;
                 }
             }
         }
         pendingSections -= column.dirtyCount;
         column.dirtyCount = 0;
+        left(column, now(), whole);
         long nanos = System.nanoTime() - start;
         unloadNanosThisFrame += nanos;
         outsideNanos += nanos;
+    }
+
+    private static int now() {
+        return (int) (System.currentTimeMillis() / 1000L);
+    }
+
+    /** A column is no longer loaded: told once, if it was copied from. */
+    private void left(Column column, int seconds, boolean whole) {
+        long key = ChunkPos.asLong(column.x, column.z);
+        if (shown.remove(key)) {
+            sink.left(key, seconds, whole);
+        }
+    }
+
+    /**
+     * Tells the sink which columns copied from aren't loaded any more, and had nothing left to copy at their unload. The
+     * game doesn't send an unload event for every chunk it lets go (after a teleport, or when the render distance
+     * shrinks), so they are looked up now and then.
+     */
+    private void sweep(long start) {
+        if (start - sweptAt < SWEEP_INTERVAL) {
+            return;
+        }
+        for (LongIterator it = shown.iterator(); it.hasNext(); ) {
+            long key = it.nextLong();
+            if (level.getChunkSource().getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), false) == null) {
+                Column column = columns.get(key);
+                it.remove();
+                sink.left(key, sweptSeconds, column == null || column.dirtyCount == 0);
+            }
+        }
+        sweptAt = start;
+        sweptSeconds = now();
     }
 
     /** Copies due sections nearest the camera first until the budget is spent (called once a frame). */
@@ -226,6 +281,7 @@ final class FarCapture {
         long start = System.nanoTime();
         unloadNanosThisFrame = 0;
         int capturedBefore = (int) sectionsCaptured;
+        sweep(start);
         if (cameraSectionX != ringX || cameraSectionZ != ringZ) {
             rebucket(cameraSectionX, cameraSectionZ);
         }
@@ -289,6 +345,7 @@ final class FarCapture {
                 LevelChunk chunk = level.getChunkSource().getChunk(column.x, column.z, false);
                 if (chunk == null) {
                     // Gone without an unload event (the render distance shrank): nothing left to copy
+                    left(column, sweptSeconds, false);
                     drop(ring, column);
                     continue;
                 }
@@ -349,7 +406,8 @@ final class FarCapture {
 
     private void capture(LevelChunk chunk, int index) {
         long start = System.nanoTime();
-        sink.accept(CapturedSection.capture(level, chunk, index, generation));
+        sink.section(CapturedSection.capture(level, chunk, index, generation));
+        shown.add(chunk.getPos().toLong());
         long nanos = System.nanoTime() - start;
         captureNanos += nanos;
         sectionsCaptured++;

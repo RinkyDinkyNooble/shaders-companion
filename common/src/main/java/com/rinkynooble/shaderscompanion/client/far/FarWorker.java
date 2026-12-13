@@ -192,10 +192,10 @@ final class FarWorker {
                 next.radius, next.centerX, next.centerZ);
     }
 
-    /** The integrated server saved a complete chunk of the store's dimension (worker thread). */
-    void autoSaved(long pos, int generation) {
+    /** The integrated server saved a complete chunk of the store's dimension at this time, in seconds since 1970 (worker thread). */
+    void autoSaved(long pos, int savedAt, int generation) {
         if (autoImporter != null && autoImporter.generation == generation) {
-            autoImporter.add(pos);
+            autoImporter.add(pos, savedAt);
         }
     }
 

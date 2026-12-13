@@ -97,15 +97,12 @@ final class FarNodes {
     private final LongOpenHashSet unreadChildren = new LongOpenHashSet();
     /** Chunk columns with at least one section stored. */
     final LongOpenHashSet explored = new LongOpenHashSet();
+    /** Chunk columns the client showed this session. */
+    final SeenColumns seen = new SeenColumns();
     /**
-     * Chunk columns the client showed this session (copied live): the import leaves them alone, since the server's
-     * saved copy can be older than what the client saw (changes not saved yet).
-     */
-    final LongOpenHashSet liveColumns = new LongOpenHashSet();
-    /**
-     * Per chunk column, when an import last read its saved copy or found it shown live (seconds since 1970; 0:
-     * never): the auto import reads a saved chunk again only when its region file says it was written later
-     * ({@link FarImport#planSaved}). Kept in the store's folder ({@link FarDisk#readStamps}).
+     * Per chunk column, the time (seconds since 1970; 0: never) up to which the store holds whatever was saved of it: when
+     * an import last read it or found it shown. The auto import reads a saved chunk again only when its region file says
+     * it was written later ({@link FarImport#planSaved}). Kept in the store's folder ({@link FarDisk#readStamps}).
      */
     final Long2IntOpenHashMap importedAt;
     private boolean importedChanged;
@@ -580,7 +577,7 @@ final class FarNodes {
         long hash = section.hash();
         sectionsIngested++;
         if (captured.live) {
-            liveColumns.add(Node.columnKey(captured.x, captured.z));
+            seen.show(Node.columnKey(captured.x, captured.z));
         }
         int nx = captured.x >> 1;
         int ny = captured.y >> 1;
@@ -830,10 +827,21 @@ final class FarNodes {
         }
     }
 
-    /** An import read a chunk column's saved copy, or found it shown live, at this time (seconds since 1970). */
+    /** The store holds whatever was saved of a chunk column until this time (seconds since 1970). */
     void markImported(long column, int seconds) {
-        importedAt.put(column, seconds);
-        importedChanged = true;
+        if (seconds > importedAt.get(column)) {
+            importedAt.put(column, seconds);
+            importedChanged = true;
+        }
+    }
+
+    /** A column the client showed isn't loaded any more ({@link SeenColumns#left}). */
+    void columnLeft(long column, int seconds, boolean whole) {
+        seen.left(column, seconds, whole);
+        if (!whole) {
+            // Stamped while it was shown, perhaps: its saved copy may hold what wasn't copied
+            importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
+        }
     }
 
     /** A server sent a column saved at this time (its clock, seconds). */

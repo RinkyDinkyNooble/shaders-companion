@@ -102,7 +102,7 @@ final class FarFeed {
                 if (dx * dx + dz * dz > r * r || ColumnWire.sameSave(store.servedAt.get(pos), offer.stamps()[i])) {
                     continue;
                 }
-                if (store.liveColumns.contains(pos)) {
+                if (store.seen.shown(pos)) {
                     // Shown live this session: not asked for now, and not stamped either (the client may have left
                     // it before this save, so the next join asks for it once)
                     liveAtOffer++;
@@ -151,7 +151,7 @@ final class FarFeed {
             store.markServed(pos, column.stamp());
             return;
         }
-        if (store.liveColumns.contains(pos)) {
+        if (store.seen.shown(pos)) {
             // Shown live meanwhile: what the client saw is as new as this save, and stored (not asked for again)
             liveSkipped++;
             store.markServed(pos, column.stamp());
