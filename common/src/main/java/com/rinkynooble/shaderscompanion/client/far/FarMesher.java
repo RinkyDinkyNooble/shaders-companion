@@ -9,21 +9,22 @@ import java.util.zip.DataFormatException;
 /**
  * The far terrain's mesher: one thread for the game ("Shaders Companion far mesher", a daemon at the lowest priority)
  * that turns {@link MeshJob}s into {@link NodeMesh}es ({@link NodeMesher}) and hands them back to the job's
- * {@link FarResidency}. It never touches the store's nodes: a job carries copies, blobs or face layers.
+ * {@link FarResidency}. It never touches the store's nodes: a job carries copies, blobs or outlines.
  */
 final class FarMesher {
-    /** The thread's cache of neighbours' face layers. */
-    private static final long LAYER_CACHE_BYTES = 16L << 20;
+    private static final long OUTLINE_BYTES = 32L << 20;
 
     final Thread thread;
     private final LinkedBlockingQueue<MeshJob> jobs = new LinkedBlockingQueue<>();
     final Pool pool = new Pool();
+    /** The outlines kept for the jobs. */
+    final NodeOutlines outlines = new NodeOutlines(OUTLINE_BYTES);
     private boolean loggedFailure;
     /** Nodes whose blobs don't decode, for the store's worker to look at ({@link FarNodes#recheck}). */
     final Queue<Long> damaged = new ConcurrentLinkedQueue<>();
     /** Jobs that threw (the node gets an empty mesh). */
     private volatile long failures;
-    private volatile long[] statistics = new long[4];
+    private volatile long[] statistics = new long[2];
 
     FarMesher() {
         thread = new Thread(this::run, "Shaders Companion far mesher");
@@ -48,7 +49,7 @@ final class FarMesher {
     }
 
     private void run() {
-        NodeMesher mesher = new NodeMesher(LAYER_CACHE_BYTES, damaged);
+        NodeMesher mesher = new NodeMesher(outlines, damaged);
         while (true) {
             MeshJob job;
             try {
@@ -83,8 +84,8 @@ final class FarMesher {
     /** For {@code far stats}. */
     String describe(double processorSeconds) {
         long[] s = statistics;
-        return String.format("Mesher thread: %.1f s of processor time so far, %d jobs failed; %d blobs decoded, neighbours' face layers %d from its cache, %d decoded; "
-                + "%d dark air voxels left open beside unknown terrain or broken light", processorSeconds, failures, s[0], s[1], s[2], s[3]);
+        return String.format("Mesher thread: %.1f s of processor time so far, %d jobs failed; %d blobs decoded; %s; "
+                + "%d dark air voxels left open beside unknown terrain or broken light", processorSeconds, failures, s[0], outlines.describe(), s[1]);
     }
 
     /** Arrays for the jobs' copies of nodes in memory, given back once meshed (a full node's arrays are 160 KB). */

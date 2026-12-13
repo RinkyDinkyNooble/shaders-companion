@@ -6,9 +6,9 @@ import java.util.zip.DataFormatException;
 
 /**
  * Turns a {@link MeshJob} into a {@link NodeMesh}: finds the faces between the node's voxels and towards its neighbours'
- * face layers by their classes ({@link VoxelClass}), slice by slice, and merges them ({@link QuadBuilder}). One per
- * thread (the mesher thread, and the worker for the mesh map), with its scratch arrays and the neighbours' layers it
- * has decoded.
+ * face layers by their classes ({@link VoxelClass}), slice by slice, and merges them ({@link QuadBuilder}). Dark air whose
+ * light is broken counts as air, in the node and in the layers ({@link DarkAir}). One per thread (the mesher thread, and
+ * the worker for the mesh map), with its scratch arrays.
  * <p>
  * A face on the node's side whose neighbour voxel (same level) hides it is a seam face ({@link NodeMesh}, "Border
  * ranges"), kept only where that neighbour voxel is within {@link #SEAM_REACH} voxels of an open one (air or water) in
@@ -17,11 +17,12 @@ import java.util.zip.DataFormatException;
 final class NodeMesher {
     /** Seam faces only where the neighbour's voxel is this close (in its face layer) to an open one. */
     static final int SEAM_REACH = 2;
-    /** How far into dark air, in blocks, the light of unknown terrain beside it might have reached (sky light's 14). */
-    private static final int UNKNOWN_REACH = 14;
 
     private final NodeCodec codec = new NodeCodec(NodeCodec.DEFAULT_LEVEL);
-    private final NeighbourLayers neighbours;
+    private final NodeOutlines outlines;
+    private final OutlineReader reader;
+    private final NodeOutline[] around = new NodeOutline[27];
+    private final DarkAir darkAir = new DarkAir();
     private final QuadBuilder quads = new QuadBuilder();
     private final int[] ownState = new int[Node.VOXELS];
     private final byte[] ownLight = new byte[Node.VOXELS];
@@ -38,9 +39,9 @@ final class NodeMesher {
     private final int[] seams = new int[1024];
     private final int[] exposed = new int[1024];
     private final int[] exposedTmp = new int[1024];
-    /** {@link #openBrokenDark}: the voxels reached, and each one's distance in voxels from where it starts. */
+    /** {@link #findDaylight}: the opened voxels daylight reaches, and those to go on from. */
+    private final boolean[] daylight = new boolean[Node.VOXELS];
     private final int[] queue = new int[Node.VOXELS];
-    private final byte[] depth = new byte[Node.VOXELS];
     // The job at hand
     private VoxelRules rules;
     private int level;
@@ -48,23 +49,22 @@ final class NodeMesher {
     private byte[] light;
     private short[] biome;
     private short uniformBiome;
-    /** {@link #openBrokenDark} opened dark air. */
+    /** Dark air was opened, in the node or right beside it. */
     private boolean opened;
-    /** It met dark air beside air lit more than the world's light allows. */
-    private boolean brokenLight;
-    /** The node's own blobs decoded (the neighbours' are {@link NeighbourLayers}'). */
+    /** The nodes' own blobs decoded (those around them are {@link OutlineReader}'s). */
     private long decodes;
     /** Dark air voxels left open. */
     private long openedVoxels;
 
     /** {@code damaged} takes the keys of neighbours whose blobs don't decode. */
-    NodeMesher(long maxCacheBytes, Queue<Long> damaged) {
-        neighbours = new NeighbourLayers(codec, maxCacheBytes, damaged);
+    NodeMesher(NodeOutlines outlines, Queue<Long> damaged) {
+        this.outlines = outlines;
+        reader = new OutlineReader(codec, outlines, damaged);
     }
 
-    /** Blobs decoded, neighbours' layers found in the cache and not, dark air voxels left open. */
+    /** Blobs decoded, dark air voxels left open. */
     long[] statistics() {
-        return new long[]{decodes + neighbours.decodes, neighbours.hits, neighbours.misses, openedVoxels};
+        return new long[]{decodes + reader.decodes, openedVoxels};
     }
 
     NodeMesh mesh(MeshJob job) throws DataFormatException {
@@ -72,21 +72,14 @@ final class NodeMesher {
         rules = job.rules;
         level = job.level;
         boolean uniform = !load(job);
-        if (uniform) {
-            int c = rules.classOf(state[0], light[0]);
-            Arrays.fill(cls, (byte) c);
-            Arrays.fill(drawn, VoxelClass.draws(c) ? 1024 : 0);
-            Arrays.fill(hiding, VoxelClass.hides(c) ? 1024 : 0);
-        } else {
-            classify();
-        }
+        classify(job, uniform);
+        reader.read(job, around);
         for (int d = 0; d < 6; d++) {
-            layers[d] = job.neighbours[d] instanceof MeshJob.Blob blob ? neighbours.of(blob, NodeSides.OPPOSITE[d], rules, job.buildHeight) : (short[]) job.neighbours[d];
+            layers[d] = around[MeshJob.beside(d)].layers[NodeSides.OPPOSITE[d]];
         }
-        brokenLight = false;
-        opened = false;
-        if (rules.fill() && !uniform) {
-            openBrokenDark();
+        opened = rules.fill() && darkAir.find(around, level);
+        if (opened) {
+            openDarkAir();
         }
         Arrays.fill(paletteOf, 0);
         quads.clear();
@@ -95,10 +88,7 @@ final class NodeMesher {
         int[] rangeOpaque = new int[NodeMesh.RANGES];
         for (int d = 0; d < 6; d++) {
             rangeStart[2 * d] = quads.count();
-            boolean seam = faces(d, uniform);
-            if (opened) {
-                closeOpened(NodeSides.OPPOSITE[d]);
-            }
+            boolean seam = faces(d, uniform && !opened);
             endRange(2 * d, rangeStart, rangeCount, rangeOpaque);
             rangeStart[2 * d + 1] = quads.count();
             if (seam) {
@@ -111,7 +101,7 @@ final class NodeMesher {
             caves(caves);
         }
         NodeMesh mesh = new NodeMesh(job.key, job.version, quads.quads(), quads.count(), rangeStart, rangeCount, rangeOpaque, caves, quads.palette(), quads.box(),
-                System.nanoTime() - start, quads.dark());
+                opened, System.nanoTime() - start, quads.dark());
         state = null;
         light = null;
         biome = null;
@@ -127,7 +117,7 @@ final class NodeMesher {
     private boolean load(MeshJob job) throws DataFormatException {
         Node node = new Node(job.level, Node.keyX(job.key), Node.keyY(job.key), Node.keyZ(job.key));
         if (job.blob != null) {
-            codec.decodeInto(job.blob.blob(), node, ownState, ownLight, ownBiome);
+            codec.decodeInto(job.blob, node, ownState, ownLight, ownBiome);
             decodes++;
         } else {
             node.state = job.state;
@@ -136,10 +126,6 @@ final class NodeMesher {
             node.uniformState = job.uniformState;
             node.uniformLight = job.uniformLight;
             node.uniformBiome = job.uniformBiome;
-        }
-        if (job.blob != null) {
-            // Its faces for the neighbours meshed after it
-            neighbours.keep(node, job.blob.stamp(), rules, job.buildHeight);
         }
         biome = node.biome;
         uniformBiome = node.uniformBiome;
@@ -161,15 +147,25 @@ final class NodeMesher {
         return true;
     }
 
-    /** The voxels' classes, and how many of each slice are drawn and hide. */
-    private void classify() {
-        Arrays.fill(drawn, 0);
-        Arrays.fill(hiding, 0);
-        for (int i = 0; i < Node.VOXELS; i++) {
-            int c = rules.classOf(state[i], light[i]);
-            cls[i] = (byte) c;
-            count(i, c, 1);
+    /** The voxels' classes, how many of each slice are drawn and hide, and the node's outline, kept for the nodes meshed after it. */
+    private void classify(MeshJob job, boolean uniform) {
+        NodeOutline outline;
+        if (uniform) {
+            int c = rules.classOf(state[0], light[0]);
+            Arrays.fill(cls, (byte) c);
+            Arrays.fill(drawn, VoxelClass.draws(c) ? 1024 : 0);
+            Arrays.fill(hiding, VoxelClass.hides(c) ? 1024 : 0);
+            outline = NodeOutline.uniform(rules, level, state[0], light[0]);
+        } else {
+            outline = NodeOutline.of(rules, level, state, light, Node.SIZE, cls);
+            Arrays.fill(drawn, 0);
+            Arrays.fill(hiding, 0);
+            for (int i = 0; i < Node.VOXELS; i++) {
+                count(i, cls[i], 1);
+            }
         }
+        around[MeshJob.SELF] = outline;
+        outlines.put(job.key, job.stamp, outline);
     }
 
     private void count(int i, int c, int change) {
@@ -187,59 +183,24 @@ final class NodeMesher {
 
     // Dark air whose light is broken
 
-    /**
-     * Filled dark air whose light the world left broken goes back to air, within sky light's reach of where it is
-     * broken: at the edge of generated land the game keeps a chunk complete beside one it hasn't lit yet, and that
-     * chunk's light from that side never came in (a highway's deck along such a chunk row is dark under its open side,
-     * and would be closed with a stone wall). The store repairs that light only from a neighbour section in memory at
-     * the time ({@link SkyRepair}), so it can be left broken beside a neighbour that is stored, and it can't be repaired
-     * from one that isn't. It starts at filled voxels with, beside them horizontally, an unknown voxel (unknown below is
-     * the world's bottom, not unlit terrain; once the neighbour is stored, this node is meshed again with it) or air lit
-     * more than the dark voxel could sit beside ({@link #brokenBeside}), and reaches as far as sky light does
-     * ({@link #UNKNOWN_REACH} blocks, in this level's voxels, at least one) through filled voxels of this node; the
-     * neighbours know nothing of it ({@link #closeOpened}).
-     */
-    private void openBrokenDark() {
-        int reach = Math.max(1, (UNKNOWN_REACH + (1 << level) - 1) >> level);
-        // Sky light drops by at most 1 a block through air: dark air can't sit beside air lit 2 or more at level 0;
-        // a coarser voxel holds the brightest of its children, up to its size further on (none from level 3)
-        int lit = 2 << level;
-        int tail = 0;
-        for (int i = 0; i < Node.VOXELS; i++) {
-            if (cls[i] != VoxelClass.FILL) {
-                continue;
-            }
-            boolean broken = false;
-            for (int d = 2; d < 6; d++) {
-                // Every side looked at, for brokenLight
-                broken |= brokenBeside(i, d, lit);
-            }
-            if (broken) {
-                // Opened once all are found, so none counts as open beside another
-                depth[i] = 1;
-                queue[tail++] = i;
+    /** Takes the dark air that {@link DarkAir} opens back to air: no longer drawn, no longer hiding the faces behind it. */
+    private void openDarkAir() {
+        for (int row = 0; row < 1024; row++) {
+            for (int bits = darkAir.row(row); bits != 0; bits &= bits - 1) {
+                int i = row << 5 | Integer.numberOfTrailingZeros(bits);
+                cls[i] = VoxelClass.AIR;
+                count(i, VoxelClass.FILL, -1);
+                openedVoxels++;
             }
         }
-        for (int k = 0; k < tail; k++) {
-            open(queue[k]);
+        for (int d = 0; d < 6; d++) {
+            layers[d] = darkAir.layer(d, layers[d]);
         }
-        for (int head = 0; head < tail; head++) {
-            int i = queue[head];
-            int next = depth[i] + 1;
-            if (next > reach) {
-                continue;
-            }
-            for (int d = 0; d < 6; d++) {
-                int beside = beside(i, d);
-                if (beside >= 0 && cls[beside] == VoxelClass.FILL) {
-                    open(beside);
-                    depth[beside] = (byte) next;
-                    queue[tail++] = beside;
-                }
-            }
-        }
-        openedVoxels += tail;
-        opened = tail > 0;
+    }
+
+    /** Whether a voxel is dark air that was opened (dark air is filled otherwise, wherever anything is). */
+    private boolean opened(int i) {
+        return cls[i] == VoxelClass.AIR && (light[i] & 0xF0) == 0;
     }
 
     /** The voxel beside one in a direction, or -1 outside the node. */
@@ -249,70 +210,9 @@ final class NodeMesher {
         return (d & 1) == 1 ? at < 31 ? i + along : -1 : at > 0 ? i - along : -1;
     }
 
-    /**
-     * Whether a filled voxel's horizontal neighbour is unknown, or air with sky light {@code lit} or more, which dark air
-     * can't sit beside where the world's light is right ({@link #brokenLight} then).
-     */
-    private boolean brokenBeside(int i, int d, int lit) {
-        int beside = beside(i, d);
-        int c;
-        int l;
-        if (beside >= 0) {
-            c = cls[beside];
-            l = light[beside];
-        } else {
-            // Side layers: u is x (z sides) or z (x sides), v is y
-            int value = layerAt(d, (i >> 10) * 32 + (d < 4 ? i & 31 : i >> 5 & 31));
-            c = VoxelRules.layerClass(value);
-            l = VoxelRules.layerLight(value);
-        }
-        if (c == VoxelClass.AIR && (l & 0xF0) >> 4 >= lit) {
-            brokenLight = true;
-            return true;
-        }
-        return c == VoxelClass.UNKNOWN;
-    }
-
     private int layerAt(int d, int m) {
         short[] layer = layers[d];
         return layer.length == 1 ? layer[0] : layer[m];
-    }
-
-    /** A filled voxel back to air: no longer drawn, no longer hiding the faces behind it. */
-    private void open(int i) {
-        cls[i] = VoxelClass.AIR;
-        count(i, VoxelClass.FILL, -1);
-    }
-
-    /** Whether a voxel is dark air that was opened (dark air is filled otherwise, wherever anything is). */
-    private boolean opened(int i) {
-        return cls[i] == VoxelClass.AIR && (light[i] & 0xF0) == 0;
-    }
-
-    /**
-     * The opened air's end on one side of the node: the neighbour takes it as filled and draws no face towards it, so
-     * the inside of the opened voxels does, in stone, unless the neighbour's voxel is open too (or unknown: no walls
-     * into the void).
-     */
-    private void closeOpened(int side) {
-        closeSide(side, true);
-    }
-
-    /** Adds the inside faces of the opened or the filled voxels on a side of the node that have a drawn voxel beyond. */
-    private void closeSide(int side, boolean ofOpened) {
-        int start = NodeSides.border(side) * NodeSides.along(side);
-        boolean any = false;
-        for (int m = 0; m < 1024; m++) {
-            int i = start + (m & 31) * NodeSides.alongU(side) + (m >> 5) * NodeSides.alongV(side);
-            faces[m] = QuadBuilder.NO_FACE;
-            if ((ofOpened ? opened(i) : cls[i] == VoxelClass.FILL) && VoxelClass.draws(VoxelRules.layerClass(layerAt(side, m)))) {
-                faces[m] = key(i, VoxelClass.FILL, light[i] & 0xFF);
-                any = true;
-            }
-        }
-        if (any) {
-            quads.merge(faces, NodeSides.OPPOSITE[side], NodeSides.border(side), true);
-        }
     }
 
     // Faces
@@ -439,6 +339,9 @@ final class NodeMesher {
      */
     private void caves(int[] out) {
         out[0] = quads.count();
+        if (opened) {
+            findDaylight();
+        }
         if (!anyDark()) {
             return;
         }
@@ -449,10 +352,28 @@ final class NodeMesher {
         out[2] = quads.opaqueFirst(out[0], rules);
         for (int d = 0; d < 6; d++) {
             int from = quads.count();
-            // The inside of the filled voxels there, but for those with lit air beyond (a cave mouth: the view goes out
-            // through it) or unknown terrain (closed with the walls); opened ones are closed already
-            closeSide(d, false);
+            caveEnds(d);
             out[3 + d] = quads.count() - from;
+        }
+    }
+
+    /**
+     * The inside of the filled voxels on a side of the node, but for those with open air beyond (a cave mouth: the view
+     * goes out through it) or unknown terrain (closed with the walls).
+     */
+    private void caveEnds(int side) {
+        int start = NodeSides.border(side) * NodeSides.along(side);
+        boolean any = false;
+        for (int m = 0; m < 1024; m++) {
+            int i = start + (m & 31) * NodeSides.alongU(side) + (m >> 5) * NodeSides.alongV(side);
+            faces[m] = QuadBuilder.NO_FACE;
+            if (cls[i] == VoxelClass.FILL && VoxelClass.draws(VoxelRules.layerClass(layerAt(side, m)))) {
+                faces[m] = key(i, VoxelClass.FILL, light[i] & 0xFF);
+                any = true;
+            }
+        }
+        if (any) {
+            quads.merge(faces, NodeSides.OPPOSITE[side], NodeSides.border(side), true);
         }
     }
 
@@ -473,11 +394,43 @@ final class NodeMesher {
     }
 
     /**
-     * Whether a voxel is dark air a cave's view passes through: filled, or left open beside unknown terrain
-     * ({@link #openBrokenDark}), but not where the light is broken (a bridge's dark underside, not a cave).
+     * Whether a voxel is dark air a cave's view passes through: filled, or opened beside unknown terrain, but not where
+     * daylight reaches what was opened (a bridge's dark underside, not a cave).
      */
     private boolean dark(int i) {
-        return cls[i] == VoxelClass.FILL || opened(i) && !brokenLight;
+        return cls[i] == VoxelClass.FILL || opened(i) && !daylight[i];
+    }
+
+    /** Finds the opened voxels beside lit air, and those that lead to them through opened ones ({@link #daylight}). */
+    private void findDaylight() {
+        int tail = 0;
+        for (int i = 0; i < Node.VOXELS; i++) {
+            daylight[i] = opened(i) && besideLight(i);
+            if (daylight[i]) {
+                queue[tail++] = i;
+            }
+        }
+        for (int head = 0; head < tail; head++) {
+            for (int d = 0; d < 6; d++) {
+                int beside = beside(queue[head], d);
+                if (beside >= 0 && opened(beside) && !daylight[beside]) {
+                    daylight[beside] = true;
+                    queue[tail++] = beside;
+                }
+            }
+        }
+    }
+
+    private boolean besideLight(int i) {
+        for (int d = 0; d < 6; d++) {
+            int beside = beside(i, d);
+            int value = beside >= 0 ? cls[beside] << 8 | light[beside] & 0xFF
+                    : layerAt(d, d < 2 ? i & 1023 : (i >> 10) * 32 + (d < 4 ? i & 31 : i >> 5 & 31));
+            if (VoxelRules.layerClass(value) == VoxelClass.AIR && (value & 0xF0) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

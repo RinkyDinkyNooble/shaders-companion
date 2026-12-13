@@ -16,10 +16,11 @@ package com.rinkynooble.shaderscompanion.client.far;
  * <li>{@link #FILL}: at every level, air with sky light 0 (caves, closed rooms) is solid: it hides the cave's walls and
  * draws stone-coloured faces where it meets lit air, so a cave mouth is closed rather than a hole. Seen from inside a
  * cave nothing would face the view, so a node around the chunk terrain's edge, where a cave can lead on from the chunk
- * terrain, also gets the caves' own walls ({@link NodeMesh#caves}). Only in a dimension with sky light and no ceiling
- * ({@link FarNodes#caveFill}): in the Nether and the End all air is dark, so their far terrain keeps its caves and open
- * spaces at every level, the Nether's roof included (seen from below as the ceiling it is, fogged as the chunk
- * terrain's roof is).</li>
+ * terrain, also gets the caves' own walls ({@link NodeMesh#caves}). Dark air whose light is broken in the world's data
+ * is air all the same ({@link DarkAir}: under a highway beside land that was never lit). Only in a dimension with sky
+ * light and no ceiling ({@link FarNodes#caveFill}): in the Nether and the End all air is dark, so their far terrain keeps
+ * its caves and open spaces at every level, the Nether's roof included (seen from below as the ceiling it is, fogged as
+ * the chunk terrain's roof is).</li>
  * <li>{@link #UNKNOWN} (no data, inside a node or a whole neighbour node not stored): never drawn and hides every face,
  * at every level, so the edge of explored terrain and a node beside a missing one grow no walls into the void (they
  * would face away from anyone inside the explored area anyway). What lies above the build height counts as open sky,

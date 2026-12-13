@@ -18,11 +18,11 @@ class MeshJobTest {
     Path folder;
 
     private static MeshJob job(TestStore store, int x, int y, int z) {
-        return MeshJob.make(store.nodes, Node.key(0, x, y, z), 1, key -> 0, new FarMesher.Pool());
+        return MeshJob.make(store.nodes, Node.key(0, x, y, z), 1, key -> 0, new NodeOutlines(1 << 20), new FarMesher.Pool());
     }
 
     private static NodeMesh mesh(MeshJob job) throws Exception {
-        return new NodeMesher(1 << 20, new ArrayDeque<>()).mesh(job);
+        return new NodeMesher(new NodeOutlines(1 << 20), new ArrayDeque<>()).mesh(job);
     }
 
     @Test
@@ -49,10 +49,10 @@ class MeshJobTest {
     void theWorldsTopIsSkyItsBottomAndWhatIsNotStoredUnknown() {
         TestStore store = new TestStore(folder);
         store.ingest(TestStore.section(0, 18, 0, Blocks.STONE, 1), TestStore.section(0, -4, 0, Blocks.STONE, 2));
-        assertSame(VoxelRules.SKY_LAYER, job(store, 0, 9, 0).neighbours[1]);
+        assertSame(NodeOutline.SKY, job(store, 0, 9, 0).neighbours[MeshJob.beside(1)]);
         MeshJob bottom = job(store, 0, -2, 0);
-        assertSame(VoxelRules.UNKNOWN_LAYER, bottom.neighbours[0]);
-        assertSame(VoxelRules.UNKNOWN_LAYER, bottom.neighbours[5]);
+        assertSame(NodeOutline.UNKNOWN, bottom.neighbours[MeshJob.beside(0)]);
+        assertSame(NodeOutline.UNKNOWN, bottom.neighbours[MeshJob.beside(5)]);
         assertSame(MeshJob.ABSENT, job(store, 7, 2, 7));
         store.nodes.close();
     }

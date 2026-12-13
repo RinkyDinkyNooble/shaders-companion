@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <b>Meshing</b>: nearest first, coarser levels first at the same distance, at most {@link #MAX_IN_FLIGHT} jobs at the
  * mesher at a time (so the worker makes a job only when the mesher is about to need one). A node whose voxels change
  * ({@link FarNodes#changeListener}) is meshed again, and so are its six neighbours at its level (their border faces read
- * its face layer). A result older than the node's version is dropped. Only the worker adds to {@link #outbox}, so the
+ * its face layer), and where dark air is opened, which reaches from node to node ({@link DarkAir}), all 26. A result older than the node's version is dropped. Only the worker adds to {@link #outbox}, so the
  * render thread sees each node's meshes and drops in order.
  */
 final class FarResidency {
@@ -47,7 +47,7 @@ final class FarResidency {
     private static final long PUMP_NANOS = 2_000_000L;
     /**
      * Each residency's versions and change stamps start at its own base, so a stamp is never reused by a later residency
-     * (the mesher's layer cache outlives residencies and goes by stamp).
+     * ({@link NodeOutlines} outlives residencies and goes by stamp).
      */
     private static final java.util.concurrent.atomic.AtomicLong BASES = new java.util.concurrent.atomic.AtomicLong(1L << 40);
 
@@ -75,6 +75,10 @@ final class FarResidency {
         boolean sent;
         /** Meshed with its caves, since it came near the chunk terrain's edge. */
         boolean caves;
+        /** Its last mesh has dark air opened in it or beside it ({@link NodeMesh#opened}). */
+        boolean opened;
+        /** Its voxels, or those of a node next door, changed since its last mesh. */
+        boolean changed;
         int pass;
         byte status = WAITING;
         int quads;
@@ -99,7 +103,7 @@ final class FarResidency {
     private final FarMesher mesher;
     private final Runnable wake;
     private final Long2ObjectOpenHashMap<Entry> resident = new Long2ObjectOpenHashMap<>();
-    /** Per node changed this session, the counter at its last change (the mesher's layer cache checks it). */
+    /** Per node changed this session, the counter at its last change ({@link NodeOutlines} checks it). */
     private final Long2LongOpenHashMap stamps = new Long2LongOpenHashMap();
     private long counter;
     private final PriorityQueue<Entry> queue = new PriorityQueue<>(PRIORITY);
@@ -267,24 +271,52 @@ final class FarResidency {
         drop(e);
     }
 
-    /** A node's voxels changed (FarNodes' listener, worker thread): it and its neighbours at its level are meshed again. */
+    /**
+     * A node's voxels changed (FarNodes' listener, worker thread): it and its neighbours at its level are meshed again, and
+     * where one of them has opened dark air, all the nodes around it. Where none has, those it only shares an edge or a
+     * corner with can't depend on it; should the change open some, they follow then ({@link #setResult}).
+     */
     private void changed(long key) {
         stamps.put(key, ++counter);
-        bump(key);
+        boolean opened = reach(key);
         int level = Node.keyLevel(key);
         int x = Node.keyX(key);
         int y = Node.keyY(key);
         int z = Node.keyZ(key);
         for (int d = 0; d < 6; d++) {
-            bump(Node.key(level, x + NodeSides.STEP_X[d], y + NodeSides.STEP_Y[d], z + NodeSides.STEP_Z[d]));
+            opened |= reach(Node.key(level, x + NodeSides.STEP_X[d], y + NodeSides.STEP_Y[d], z + NodeSides.STEP_Z[d]));
+        }
+        if (opened) {
+            bumpAround(key);
         }
     }
 
-    private void bump(long key) {
+    /** A change in a node or next door to it: it is meshed again. Returns whether it has opened dark air. */
+    private boolean reach(long key) {
         Entry e = resident.get(key);
         if (e == null) {
-            return;
+            return false;
         }
+        e.changed = true;
+        bump(e);
+        return e.opened;
+    }
+
+    /** The 26 nodes around one are meshed again. */
+    private void bumpAround(long key) {
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    Entry e = resident.get(Node.key(Node.keyLevel(key), Node.keyX(key) + dx, Node.keyY(key) + dy, Node.keyZ(key) + dz));
+                    if (e != null && e.key != key) {
+                        bump(e);
+                    }
+                }
+            }
+        }
+    }
+
+    private void bump(Entry e) {
         e.version = ++counter;
         if (!e.queued && needsMesh(e)) {
             e.queued = true;
@@ -328,7 +360,7 @@ final class FarResidency {
                 continue;
             }
             long t0 = System.nanoTime();
-            MeshJob job = MeshJob.make(store, e.key, e.version, this::stamp, mesher.pool);
+            MeshJob job = MeshJob.make(store, e.key, e.version, this::stamp, mesher.outlines, mesher.pool);
             jobNanos += System.nanoTime() - t0;
             if (job == MeshJob.ABSENT || job == MeshJob.EMPTY) {
                 noJob++;
@@ -382,6 +414,12 @@ final class FarResidency {
     private void setResult(Entry e, byte status, NodeMesh mesh) {
         subtract(e);
         e.meshedVersion = e.version;
+        boolean opened = mesh != null && mesh.opened;
+        if (opened && !e.opened && e.changed) {
+            bumpAround(e.key);
+        }
+        e.opened = opened;
+        e.changed = false;
         if (mesh == null || mesh.empty()) {
             setStatus(e, status);
             room.release(e);

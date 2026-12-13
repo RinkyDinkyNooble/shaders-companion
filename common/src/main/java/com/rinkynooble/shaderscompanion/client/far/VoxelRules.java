@@ -27,6 +27,11 @@ record VoxelRules(byte[] classes, int count, boolean fill, int water, int stone)
         return value >> 8 & VoxelClass.MASK;
     }
 
+    /** A face layer's value with another class. */
+    static short withClass(int value, int voxelClass) {
+        return (short) (value & ~(VoxelClass.MASK << 8) | voxelClass << 8);
+    }
+
     static int layerLight(int value) {
         return value & 0xFF;
     }

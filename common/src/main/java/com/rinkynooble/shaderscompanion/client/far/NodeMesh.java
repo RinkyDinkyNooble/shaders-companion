@@ -19,8 +19,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * far terrain leaves the plant out, and {@code far_terrain.vsh} darkens the face as plants darken the chunk terrain's
  * ground).</li>
  * </ul>
- * An inside face closes air the neighbour node takes as filled: the caves' ends below, and in a main range the end of
- * dark air that was left open beside broken light ({@link NodeMesher}).
+ * Inside faces are only among the caves' (below).
  * <p>
  * The in-plane axes: down and up faces u = x, v = z; north and south u = x, v = y; west and east u = z, v = y. A face
  * lies on the voxel's side in its direction: an up face of voxel y at height y + 1, a down face at y, and so on, in
@@ -75,13 +74,15 @@ public final class NodeMesh {
      * all 0 when there are no quads.
      */
     public final int[] box;
+    /** Dark air was opened in the node or right beside it ({@link DarkAir}): the mesh depends on all 26 nodes around it, not only on the six next door. */
+    final boolean opened;
     /** Meshing time on the mesher thread, nanoseconds (decoding the node and its neighbours included). */
     public final long nanos;
     /** Quads of the cave-filled or dark parts: faces whose voxel in front has sky light 0 (for the statistics). */
     public final int darkQuads;
 
     NodeMesh(long key, long version, int[] quads, int quadCount, int[] rangeStart, int[] rangeCount, int[] rangeOpaque, int[] caves, int[] palette, int[] box,
-             long nanos, int darkQuads) {
+             boolean opened, long nanos, int darkQuads) {
         this.key = key;
         this.level = Node.keyLevel(key);
         this.x = Node.keyX(key);
@@ -96,13 +97,14 @@ public final class NodeMesh {
         this.caves = caves;
         this.palette = palette;
         this.box = box;
+        this.opened = opened;
         this.nanos = nanos;
         this.darkQuads = darkQuads;
     }
 
     /** The mesh of a node that has no faces, or failed. */
     static NodeMesh empty(long key, long version) {
-        return new NodeMesh(key, version, new int[0], 0, new int[RANGES], new int[RANGES], new int[RANGES], new int[CAVES], new int[0], new int[6], 0, 0);
+        return new NodeMesh(key, version, new int[0], 0, new int[RANGES], new int[RANGES], new int[RANGES], new int[CAVES], new int[0], new int[6], false, 0, 0);
     }
 
     public boolean empty() {
@@ -114,7 +116,7 @@ public final class NodeMesh {
      * ranges, palette and box stay, {@link #quads} is null.
      */
     NodeMesh stub() {
-        return new NodeMesh(key, version, null, quadCount, rangeStart, rangeCount, rangeOpaque, caves, palette, box, nanos, darkQuads);
+        return new NodeMesh(key, version, null, quadCount, rangeStart, rangeCount, rangeOpaque, caves, palette, box, opened, nanos, darkQuads);
     }
 
     /** The quads went to the GPU and aren't held here any more ({@link #stub}). */

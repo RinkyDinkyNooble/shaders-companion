@@ -28,7 +28,8 @@ final class FarMeshMap {
 
     static String write(FarNodes store, int level, int minX, int minZ, int widthX, int widthZ, Path file) throws IOException {
         long start = System.nanoTime();
-        NodeMesher mesher = new NodeMesher(4L << 20, new java.util.ArrayDeque<>());
+        NodeOutlines outlines = new NodeOutlines(8L << 20);
+        NodeMesher mesher = new NodeMesher(outlines, new java.util.ArrayDeque<>());
         FarMesher.Pool pool = new FarMesher.Pool();
         int voxel = 1 << level;
         int vx0 = Math.floorDiv(minX, voxel);
@@ -77,7 +78,7 @@ final class FarMeshMap {
             for (int nx = nx0; nx <= nx1; nx++) {
                 for (int ny = nodeY1; ny >= nodeY0; ny--) {
                     long key = Node.key(level, nx, ny, nz);
-                    MeshJob job = MeshJob.make(store, key, 0, k -> 0, pool);
+                    MeshJob job = MeshJob.make(store, key, 0, k -> 0, outlines, pool);
                     if (job == MeshJob.ABSENT) {
                         absent++;
                     } else if (job == MeshJob.EMPTY) {
