@@ -75,7 +75,7 @@ A line that is dropped goes the other way: its entry, its `versions/` folder, it
 
 ## What the lines lack
 
-Everything that is shared code runs on every line: the far terrain, its store and its sharing between server and players, the views, the lattice, the fog and the clouds. `python tools/copies.py lacks` lists the files of 1.20.1 that the other lines have nothing for. Today they are:
+The far terrain, its store, its sharing between server and players, the views, the lattice, the fog and the clouds are shared code, and `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that the other lines have nothing for. Today they are:
 
 | What | Classes | Where it hooks in on 1.20.1 |
 |---|---|---|
@@ -84,7 +84,7 @@ Everything that is shared code runs on every line: the far terrain, its store an
 | Explosions that push the fog | `mixin/ExplosionPacketMixin`, `mixin/ExplosionParticleMixin` | the packet, and the particle engine |
 | Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | only needed where Flerovium exists |
 
-A feature is missing on a line until a person has seen it there: the far terrain drawing, the fog, the clouds and the sharing have so far been looked at on 1.20.1 only since they became shared code.
+A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4; what became shared code after that has only been compiled for them.
 
 ## Checks before a release
 
