@@ -24,6 +24,8 @@ public final class ClientInit {
     public static void init() {
         Feature.chat = line -> ClientCalls.chat(Component.literal(line));
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
+        FogConfig.FILE.load();
+        CloudConfig.FILE.load();
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
     }
 
@@ -71,8 +73,10 @@ public final class ClientInit {
         DoorLight.tick(mc);
         com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
         PipelineIds.clientTick();
-        Clouds.clientTick();
-        Fog.clientTick();
+        if (Backend.openGl()) {
+            Clouds.clientTick();
+            Fog.clientTick();
+        }
     }
 
     /** The game's tags were replaced: by the server's, or in singleplayer by a reload (any thread). */
@@ -83,7 +87,9 @@ public final class ClientInit {
     /** A level is unloaded (either side; only the client's counts). */
     public static void levelUnloaded(LevelAccessor level) {
         if (level.isClientSide()) {
-            Feature.worldUnloaded();
+            if (Backend.openGl()) {
+                Feature.worldUnloaded();
+            }
             WorldClock.forgetWorld();
             FarStore.forgetWorld();
         }

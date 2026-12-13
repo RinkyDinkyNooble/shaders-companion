@@ -52,13 +52,12 @@ public final class Fog {
         FogInfo.publish();
     }
 
-    /** At startup with the other textures (render thread): each of them a texel or so, the settings read. */
+    /** At startup with the other textures (render thread): each of them a texel or so. */
     static void allocate() {
         FogInfo.allocate();
         FogGround.placeholder();
         FogNear.placeholder();
         FogFlow.placeholder();
-        FogConfig.FILE.load();
     }
 
     /**

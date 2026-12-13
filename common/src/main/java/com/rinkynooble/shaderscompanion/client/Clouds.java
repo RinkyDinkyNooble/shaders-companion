@@ -100,13 +100,12 @@ public final class Clouds {
         CloudNoiseTextures.publish();
     }
 
-    /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1, the config read. */
+    /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1. */
     static void allocate() {
         INFO.allocate(INFO_WIDTH, 1);
         MAP.allocate(1, 1);
         CloudNoiseTextures.allocate();
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
-        CloudConfig.FILE.load();
     }
 
     /**
