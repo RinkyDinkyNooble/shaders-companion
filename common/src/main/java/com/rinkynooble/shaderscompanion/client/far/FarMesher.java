@@ -4,6 +4,8 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.util.Arrays;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.zip.DataFormatException;
@@ -124,6 +126,8 @@ final class FarMesher {
     private final LinkedBlockingQueue<MeshJob> jobs = new LinkedBlockingQueue<>();
     final Pool pool = new Pool();
     private boolean loggedFailure;
+    /** Nodes whose blobs don't decode, for the store's worker to look at ({@link FarNodes#recheck}). */
+    final Queue<Long> damaged = new ConcurrentLinkedQueue<>();
     /** Jobs that threw (the node gets an empty mesh). */
     volatile long failures;
     /** The mesher thread's blobs decoded, and neighbours' face layers found in its cache or not. */
@@ -156,7 +160,7 @@ final class FarMesher {
     }
 
     private void run() {
-        Mesher mesher = new Mesher(LAYER_CACHE_BYTES);
+        Mesher mesher = new Mesher(LAYER_CACHE_BYTES, damaged);
         while (true) {
             MeshJob job;
             try {
@@ -169,6 +173,9 @@ final class FarMesher {
                 mesh = mesher.mesh(job);
             } catch (Throwable t) {
                 failures++;
+                if (t instanceof DataFormatException) {
+                    damaged.add(job.key);
+                }
                 if (!loggedFailure) {
                     loggedFailure = true;
                     ShadersCompanion.LOGGER.error("Shaders Companion far mesher: meshing node {} {} {} at level {} failed (it stays empty)", Node.keyX(job.key),
@@ -309,6 +316,7 @@ final class FarMesher {
         private final long maxCacheBytes;
         private long cacheBytes;
         /** Neighbours whose blob didn't decode, logged so far (at most {@link #DAMAGED_LOGGED}). */
+        private final Queue<Long> damaged;
         private int damagedLogged;
         private static final int DAMAGED_LOGGED = 16;
         // The job at hand
@@ -343,8 +351,10 @@ final class FarMesher {
         private record CachedLayers(long stamp, short[][] layers, int bytes) {
         }
 
-        Mesher(long maxCacheBytes) {
+        /** {@code damaged} takes the keys of neighbours whose blobs don't decode. */
+        Mesher(long maxCacheBytes, Queue<Long> damaged) {
             this.maxCacheBytes = maxCacheBytes;
+            this.damaged = damaged;
             paletteIndex.defaultReturnValue(-1);
         }
 
@@ -1075,6 +1085,7 @@ final class FarMesher {
             try {
                 codec.decodeInto(blob.blob(), node, otherState, otherLight, otherBiome);
             } catch (DataFormatException | RuntimeException e) {
+                damaged.add(key);
                 if (damagedLogged < DAMAGED_LOGGED) {
                     damagedLogged++;
                     ShadersCompanion.LOGGER.warn("Shaders Companion far mesher: node {} {} {} at level {} doesn't decode ({}); its neighbours take it as unknown{}",

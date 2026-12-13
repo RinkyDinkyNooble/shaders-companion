@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
 
 /**
- * The mesh map (research/lod/M2-PLAN.md, "Check without a GPU"): one level's nodes over a square meshed on the worker
+ * The mesh map, a check of the mesher without the GPU: one level's nodes over a square meshed on the worker
  * (the mesher's code, run inline), their up-facing quads of the main ranges rasterised top-down, one pixel per voxel
  * column, north up, coloured from the colour table ({@link StateColors}, the map colour while a state has none yet),
  * shaded by height against the pixel to the north (water by its depth), as {@link LodMap} does for the same square.
@@ -28,7 +28,7 @@ final class FarMeshMap {
 
     static String write(FarNodes store, int level, int minX, int minZ, int widthX, int widthZ, Path file) throws IOException {
         long start = System.nanoTime();
-        FarMesher.Mesher mesher = new FarMesher.Mesher(4L << 20);
+        FarMesher.Mesher mesher = new FarMesher.Mesher(4L << 20, new java.util.ArrayDeque<>());
         FarMesher.Pool pool = new FarMesher.Pool();
         int voxel = 1 << level;
         int vx0 = Math.floorDiv(minX, voxel);

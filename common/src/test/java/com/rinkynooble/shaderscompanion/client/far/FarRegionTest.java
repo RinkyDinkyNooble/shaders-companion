@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -49,7 +50,7 @@ class FarRegionTest {
     }
 
     private static void assertHolds(FarRegion region, Map<Integer, FarRegion.Write> expected) throws IOException {
-        assertEquals(0, region.damaged);
+        assertTrue(region.damaged.isEmpty());
         for (int slot = 0; slot < region.slots; slot++) {
             FarRegion.Write w = expected.get(slot);
             if (w == null) {
@@ -168,12 +169,14 @@ class FarRegionTest {
             raw.write(first);
         }
         try (FarRegion region = open(0)) {
-            assertEquals(4, region.damaged);
+            assertEquals(4, region.damaged.cardinality());
             for (int slot : new int[]{0, 5}) {
                 assertArrayEquals(expected.get(slot).blob(), region.read(slot));
             }
             for (int slot = 1; slot < 5; slot++) {
                 assertEquals(FarRegion.NONE, region.kind[slot]);
+                // Its sections' hashes went with it, so the next copy of them is stored again
+                assertArrayEquals(new long[8], java.util.Arrays.copyOfRange(region.hashes, slot * 8, slot * 8 + 8));
             }
         }
     }
@@ -181,21 +184,25 @@ class FarRegionTest {
     @Test
     void aFileOfAnotherLayoutIsStartedOver() throws IOException {
         Random random = new Random(5);
-        for (int damage = 0; damage < 3; damage++) {
+        for (int damage = 0; damage < 4; damage++) {
             try (FarRegion region = open(0)) {
                 region.write(List.of(blob(random, 3, 700)), true);
             }
             switch (damage) {
                 case 0 -> patchInt(4, 99);          // another version
                 case 1 -> patchInt(16, YS + 1);     // another build height
-                default -> {                        // cut inside its own header
+                default -> {                        // cut inside its own header, or before it
                     try (RandomAccessFile raw = new RandomAccessFile(file.toFile(), "rw")) {
-                        raw.setLength(500);
+                        raw.setLength(damage == 2 ? 500 : 10);
                     }
                 }
             }
             try (FarRegion region = open(0)) {
+                assertTrue(region.startedOver);
                 assertHolds(region, Map.of());
+            }
+            try (FarRegion region = open(0)) {
+                assertFalse(region.startedOver);
             }
             Files.delete(file);
         }
