@@ -13,7 +13,8 @@ import net.minecraft.client.Screenshot;
  * A track of blue ice in the air with walls, a boat on it (-PdevBoat, minecraft:oak_boat by default), the forward key held:
  * every second a log line with how the camera moved from frame to frame and what that is to the drops, and every half
  * second a shot "shaderscompanion-lens-&lt;-PdevTag&gt;-&lt;what&gt;-NN.png", with fresh drops at the start of each part: at rest, on
- * the ice (it gets faster all the way), then in water (a boat's 8 blocks a second), then flying, and after a teleport.
+ * the ice (it gets faster all the way), then in water (a boat's 8 blocks a second), then flying, after a teleport, and moved
+ * at 100 blocks a second from one tick to the next, the camera once a tick.
  */
 final class LensScene {
     private record Step(int ticks, Runnable action) {
@@ -115,6 +116,14 @@ final class LensScene {
         then(40, () -> LensProbe.drops());
         then(10, () -> command("tp @s ~60 ~ ~60"));
         then(5, () -> ShadersCompanion.LOGGER.info("Shaders Companion dev run, lens teleport (60 blocks each way; the drops must stay): {}", LensProbe.since()));
+        then(20, LensProbe::since);
+        for (int i = 0; i < 20; i++) {
+            then(1, () -> {
+                mc.player.setPos(mc.player.getX(), mc.player.getY(), mc.player.getZ() + 5.0);
+                mc.player.setOldPosAndRot();
+            });
+        }
+        then(0, () -> ShadersCompanion.LOGGER.info("Shaders Companion dev run, lens sudden start (100 blocks a second): {}", LensProbe.since()));
     }
 
     /** A tick of the scene; true when it is done. */

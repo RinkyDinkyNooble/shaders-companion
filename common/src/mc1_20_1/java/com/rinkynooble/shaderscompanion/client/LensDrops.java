@@ -64,6 +64,9 @@ final class LensDrops {
     private static final float SPEED_SMOOTHING = 0.12F;
     /** A step of the camera counts as a teleport past this many blocks and three times what its speed makes of a tick. */
     private static final double TELEPORT = 2.5;
+    /** A second such step this soon after one is a fast vehicle's start, up to this many blocks a second. */
+    private static final long START_NANOS = 150_000_000L;
+    private static final double FASTEST = 400.0;
     /** The share of its radius a moving drop loses per screen height it slides (into its trail and beads). */
     private static final float LOSS = 0.6F;
 
@@ -119,6 +122,7 @@ final class LensDrops {
     /** Dev checks: each frame's {seconds, blocks the camera moved, its measured speed along the view, the air's speed on the drops}. */
     static java.util.function.Consumer<float[]> frameProbeForChecks;
     private static long lastNanos;
+    private static long lastLeap;
     private static float airX;
     private static float airY;
     private static float airForward;
@@ -242,8 +246,12 @@ final class LensDrops {
         if (level != lastLevel) {
             speed = Vec3.ZERO;
         }
-        boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || level != lastLevel || seconds <= 0.0F || seconds > 0.25F
-                || position.distanceTo(lastPosition) > TELEPORT + 3.0 * speed.length() * Math.max(seconds, 0.05F);
+        double moved = lastPosition == null ? 0.0 : position.distanceTo(lastPosition);
+        double tick = Math.max(seconds, 0.05F);
+        boolean leap = moved > TELEPORT + 3.0 * speed.length() * tick;
+        boolean teleported = leap && (now - lastLeap > START_NANOS || moved > FASTEST * tick);
+        lastLeap = leap ? now : lastLeap;
+        boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || level != lastLevel || seconds <= 0.0F || seconds > 0.25F || teleported;
         Vector3f left = camera.getLeftVector();
         Vector3f up = camera.getUpVector();
         Vector3f look = camera.getLookVector();
@@ -263,7 +271,7 @@ final class LensDrops {
             float upward = (float) (speed.x * up.x() + speed.y * up.y() + speed.z * up.z()) * gain;
             forward = (float) (speed.x * look.x() + speed.y * look.y() + speed.z * look.z()) * gain;
             if (frameProbeForChecks != null) {
-                frameProbeForChecks.accept(new float[]{seconds, (float) position.distanceTo(lastPosition), forward / gain, forward});
+                frameProbeForChecks.accept(new float[]{seconds, (float) moved, forward / gain, forward});
             }
             targetX = -Mth.clamp(turnX, -40.0F, 40.0F) * toScreen - Mth.clamp(right, -60.0F, 60.0F) * AIR_MOVE;
             targetY = -Mth.clamp(turnY, -40.0F, 40.0F) * toScreen - Mth.clamp(upward, -60.0F, 60.0F) * AIR_MOVE;
