@@ -160,7 +160,7 @@ final class FogNear {
         slotSection = new long[sections * sections * SECTIONS_Y];
         slotPasses = new int[slotSection.length];
         slotStale = new boolean[slotSection.length];
-        offsets = LatticeField.nearestFirst(sections / 2, SECTIONS_Y / 2, sections / 2);
+        offsets = RingWindow.nearestFirst(sections, SECTIONS_Y, sections);
         cursor = 0;
         reset();
         Gl.deleteTexture(texture);

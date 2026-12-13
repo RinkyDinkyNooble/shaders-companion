@@ -232,6 +232,14 @@ final class ViewRenderer {
         entityBatches = List.of();
     }
 
+    /** No entities of either kind, and the memory their vertices went through is freed. */
+    static void forgetEntities() {
+        clearPlayer();
+        clearEntities();
+        MemoryUtil.memFree(entityStaging);
+        entityStaging = null;
+    }
+
     /** The offset that takes the collected entities' vertices (relative to the camera they were collected at) to this frame's camera. */
     static void setEntityOffset(float x, float y, float z) {
         entityOffset[0] = x;

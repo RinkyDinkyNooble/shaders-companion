@@ -618,7 +618,7 @@ final class MirrorPlaneSearch {
             boolean value;
             try {
                 value = mc.getBlockRenderer().getBlockModel(state).getRenderTypes(state, RANDOM, ModelData.EMPTY).contains(RenderType.translucent());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 value = false;
             }
             known = value;

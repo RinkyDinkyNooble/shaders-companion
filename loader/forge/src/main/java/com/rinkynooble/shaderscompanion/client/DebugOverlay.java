@@ -41,10 +41,6 @@ public final class DebugOverlay {
     private DebugOverlay() {
     }
 
-    public static void setVisible(boolean show) {
-        visible = show;
-    }
-
     public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("shaderscompanion")
                 .then(Commands.literal("on").executes(context -> setEnabled(context.getSource(), true)))

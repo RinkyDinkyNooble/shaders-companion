@@ -169,7 +169,8 @@ final class LatticeDetail {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         ModelData data;
         try {
-            data = model.getModelData(level, pos, state, ModelData.EMPTY);
+            ModelData given = state.hasBlockEntity() ? level.getModelDataManager().getAt(pos) : null;
+            data = model.getModelData(level, pos, state, given == null ? ModelData.EMPTY : given);
         } catch (RuntimeException | LinkageError e) {
             data = ModelData.EMPTY;
         }
@@ -424,8 +425,8 @@ final class LatticeDetail {
         final int slot;
         private final List<Rect> rects = new ArrayList<>();
         private final List<float[]> others = new ArrayList<>();
-        /** Squared distance per sample, x fastest, then y, then z. */
-        private final float[] d2 = new float[RES * RES * RES];
+        /** Squared distance per sample, x fastest, then y, then z; made with the first layer, as thousands can wait. */
+        private float[] d2;
         private int layer;
 
         Bake(int slot, float[][] quads) {
@@ -438,7 +439,6 @@ final class LatticeDetail {
                     others.add(q);
                 }
             }
-            Arrays.fill(d2, RANGE * RANGE);
         }
 
         boolean done() {
@@ -447,6 +447,10 @@ final class LatticeDetail {
 
         /** Distances for one z layer. */
         void layer() {
+            if (d2 == null) {
+                d2 = new float[RES * RES * RES];
+                Arrays.fill(d2, RANGE * RANGE);
+            }
             int z = layer++;
             float pz = (z + 0.5F) / RES;
             for (Rect r : rects) {
