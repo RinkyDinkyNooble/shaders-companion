@@ -24,7 +24,7 @@ import net.minecraft.network.chat.Style;
  * straight to the worker) and the queues the worker fills for the main thread to send.
  * <p>
  * In multiplayer the store waits for the hello up to {@link #HELLO_WAIT} after a level appears (a server without the mod
- * never says it; its world is keyed by its address alone).
+ * never says it; its worlds are told apart by their seeds, {@link ServerWorlds}).
  */
 public final class FarLink implements FarNet.ClientSide {
     /** How long a new level waits for the server's hello before the far store starts without a world id (nanoseconds). */
@@ -34,7 +34,7 @@ public final class FarLink implements FarNet.ClientSide {
     /** The window asked for: KB of columns sent but not yet handled. */
     private static final int WINDOW_KB = 2048;
 
-    /** The world identity for the far store's key: still waiting for the hello, or the world id (null: none). */
+    /** The world identity for the far store: still waiting for the hello, or the world id (null: none, {@link ServerWorlds} then). */
     record Identity(boolean waiting, String worldId) {
     }
 
@@ -64,7 +64,7 @@ public final class FarLink implements FarNet.ClientSide {
     private static final int MAX_OFFERS_WAITING = 8;
     /**
      * The world ids this connection's server has named (each one a store of its own); past {@link #MAX_WORLD_IDS} a new
-     * one is ignored and that level is keyed by the address alone, so no server can make endless store folders.
+     * one is ignored and that level counts as one without an id, so no server can make endless store folders.
      */
     private static final java.util.Set<String> worldIds = new java.util.HashSet<>();
     private static Object worldIdsOf;
@@ -89,7 +89,7 @@ public final class FarLink implements FarNet.ClientSide {
         if (!message.worldId().isEmpty() && !worldIds.contains(message.worldId())) {
             if (worldIds.size() >= MAX_WORLD_IDS) {
                 com.rinkynooble.shaderscompanion.ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the server named more than {} worlds on this "
-                        + "connection; this level's far terrain is kept under its address alone", MAX_WORLD_IDS);
+                        + "connection; this one is told apart by its seed", MAX_WORLD_IDS);
                 message = new FarNet.Hello(message.protocol(), message.epoch(), "", message.shares(), message.maxRadius(), message.maxKbps());
             } else {
                 worldIds.add(message.worldId());
@@ -189,7 +189,7 @@ public final class FarLink implements FarNet.ClientSide {
         if (mc.getConnection() == null) {
             return;
         }
-        boolean running = hello != null && FarStore.runningFor(mc.level, FarFolders.serverKey(mc.getCurrentServer(), identity(mc).worldId()));
+        boolean running = hello != null && FarStore.runningFor(mc.level, identity(mc).worldId());
         long now = System.nanoTime();
         if (accepted && !running) {
             // The far store stopped (turned off, or it failed): the server is told, and asked again once it runs

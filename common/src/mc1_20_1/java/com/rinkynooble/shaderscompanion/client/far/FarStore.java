@@ -4,12 +4,15 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
+import com.rinkynooble.shaderscompanion.mixin.BiomeManagerAccessor;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -26,8 +29,7 @@ import net.minecraft.world.level.storage.LevelResource;
  * loads. Behind the {@code farStore} setting (on by default): every hook here returns at once while it is off. The main
  * thread only marks sections and copies them within {@code farStoreBudget} microseconds a frame ({@link FarCapture});
  * one worker thread does the rest ({@link FarWorker}, {@link FarNodes}). The store lives on disk in {@code <game
- * dir>/shaderscompanion/lod/<world>/<dimension>/} ({@link FarFolders}, {@link FarDisk}); a LAN game whose host doesn't
- * have the mod has no world id to tell it from another such game, so its store is kept in memory only. A world or
+ * dir>/shaderscompanion/lod/<world>/<dimension>/} ({@link #home}, {@link FarFolders}, {@link FarDisk}). A world or
  * dimension change, leaving the world or turning the setting off closes it (every change written), and the game's end
  * waits for that. In singleplayer, {@code /shaderscompanion lod import} adds the chunks the world has saved
  * ({@link FarImport}), and with {@code farAutoImport} the store reads them by itself: on joining the ones new or changed
@@ -54,10 +56,12 @@ public final class FarStore {
     private static volatile net.minecraft.resources.ResourceKey<Level> autoDimension;
     private static volatile int autoGeneration;
 
-    /** The running store's world key and dimension folder, and its server's key part in multiplayer (main thread). */
-    private static String startedKey;
+    /** The running store's folder (null: in memory only), and the id its server gave its world, if any (main thread). */
     private static Path startedFolder;
-    private static String startedServer;
+    private static String startedWorldId;
+    /** The level of a server without the mod entered last, and what {@link ServerWorlds} made of it (counted once a level). */
+    private static ClientLevel visitedLevel;
+    private static ServerWorlds.Found visited;
 
     /** {@code far reset} waits this long for its confirmation (nanoseconds). */
     static final long RESET_CONFIRM_NANOS = 30_000_000_000L;
@@ -86,9 +90,8 @@ public final class FarStore {
                 stop();
                 return;
             }
-            // In multiplayer the world's key waits for the server's hello (its world id), a few seconds at most
-            String key = null;
-            boolean memoryOnly = false;
+            // In multiplayer the store waits for the server's hello (its world id), a few seconds at most
+            String worldId = null;
             if (mc.getSingleplayerServer() == null) {
                 FarLink.Identity identity = FarLink.identity(mc);
                 if (identity.waiting()) {
@@ -97,12 +100,11 @@ public final class FarStore {
                     }
                     return;
                 }
-                key = FarFolders.serverKey(mc.getCurrentServer(), identity.worldId());
-                memoryOnly = FarFolders.memoryOnly(mc.getCurrentServer(), identity.worldId());
+                worldId = identity.worldId();
             }
-            if (capture == null || capture.level() != level || key != null && !key.equals(startedKey)) {
+            if (capture == null || capture.level() != level || !Objects.equals(worldId, startedWorldId)) {
                 stop();
-                start(mc, level, camera, key, memoryOnly);
+                start(mc, level, camera, worldId);
             }
             int wantedMb = Config.FAR_STORE_CACHE_MB.get();
             if (wantedMb != cacheMb) {
@@ -132,46 +134,73 @@ public final class FarStore {
         }
     }
 
-    private static void start(Minecraft mc, ClientLevel level, Camera camera, String serverKey, boolean memoryOnly) {
+    /** Which store a world has: its key, its folder (null: in memory only), and what to do before it opens (worker thread). */
+    private record Home(String world, Path folder, Runnable prepare) {
+    }
+
+    /** The store of the world the client is in; {@code worldId} is what its server calls it (null: nothing, or singleplayer). */
+    private static Home home(Minecraft mc, ClientLevel level, Path lodRoot, String worldId) {
+        String dimension = FarFolders.dimensionFolder(level.dimension().location());
+        if (mc.getSingleplayerServer() != null) {
+            // The store must be this world's, not a deleted one's of the same name (FarWorldId); a store under the
+            // world's unhashed key is moved to its key first when it is this world's
+            Path saveRoot = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+            String world = FarFolders.singleplayerKey(saveRoot);
+            Path storeRoot = FarFolders.child(lodRoot, world);
+            Path legacyRoot = FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
+            return new Home(world, FarFolders.child(storeRoot, dimension), () -> {
+                FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
+                FarWorldId.claim(lodRoot, storeRoot, saveRoot);
+            });
+        }
+        ServerData server = mc.getCurrentServer();
+        String base = FarFolders.serverBase(server);
+        if (worldId != null) {
+            String world = FarFolders.serverKey(server, worldId);
+            return new Home(world, FarFolders.child(FarFolders.child(lodRoot, world), dimension), () -> {
+            });
+        }
+        if (server != null && server.isLan()) {
+            // Its address changes every time it opens, so nothing tells two LAN games apart
+            return new Home(base, null, () -> {
+            });
+        }
+        if (visitedLevel != level) {
+            visited = new ServerWorlds(lodRoot).visit(base, dimension, ((BiomeManagerAccessor) level.getBiomeManager()).shaderscompanion$hashedSeed());
+            visitedLevel = level;
+        }
+        ServerWorlds.Found found = visited;
+        return new Home(found.key(), FarFolders.child(FarFolders.child(lodRoot, found.key()), dimension),
+                () -> ServerWorlds.settle(lodRoot, base, dimension, found));
+    }
+
+    private static void start(Minecraft mc, ClientLevel level, Camera camera, String worldId) {
         if (worker == null) {
             worker = new FarWorker();
         }
         generation++;
         int gen = generation;
         cacheMb = Config.FAR_STORE_CACHE_MB.get();
-        String world = serverKey != null ? serverKey : worldKey(mc);
-        String dimension = FarFolders.dimensionFolder(level.dimension().location());
-        int minY = level.getMinBuildHeight();
-        int maxY = level.getMaxBuildHeight();
-        boolean caveFill = level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling();
         int mb = cacheMb;
         FarBlockFilter filter = FarBlockFilter.fromConfig();
         Path lodRoot = FarFolders.lodRoot(mc.gameDirectory.toPath());
-        Path storeRoot = FarFolders.child(lodRoot, world);
-        // In memory only: no folder (FarNodes keeps every node it can in its cache, and what leaves it is lost)
-        Path folder = memoryOnly ? null : FarFolders.child(storeRoot, dimension);
-        startedKey = world;
-        startedFolder = folder;
-        startedServer = mc.getSingleplayerServer() == null ? FarFolders.serverBase(mc.getCurrentServer()) : null;
-        // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId); a store under
-        // the world's unhashed key is moved to its key first when it is this world's
+        Home home = home(mc, level, lodRoot, worldId);
+        startedFolder = home.folder();
+        startedWorldId = worldId;
         LongSupplier worldTime = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().overworld()::getGameTime;
-        Path saveRoot = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-        Path legacyRoot = saveRoot == null ? null : FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
+        FarNodes.Place place = new FarNodes.Place(home.world(), level.dimension().location().toString(), level.getMinBuildHeight(), level.getMaxBuildHeight(),
+                level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling(), home.folder(), worldTime);
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
         FarWorker sink = worker;
         worker.messages.clear();
         worker.post(w -> w.replaceStore(() -> {
-            if (saveRoot != null) {
-                FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
-                FarWorldId.claim(lodRoot, storeRoot, saveRoot);
-            }
-            return new FarNodes(gen, new FarNodes.Place(world, dimension, minY, maxY, caveFill, folder, worldTime), mb, filter, sink.messages::add);
+            home.prepare().run();
+            return new FarNodes(gen, place, mb, filter, sink.messages::add);
         }));
         // Then the stores within farStoreDiskMb, and those of deleted worlds gone (FarCleanup), once this one is open
         Path savesDir = savesDir(mc);
         long diskCap = Config.FAR_STORE_DISK_MB.get() * 1048576L;
-        String runningKey = memoryOnly ? null : world;
+        String runningKey = home.folder() == null ? null : home.world();
         worker.post(w -> {
             if (w.store() != null && w.store().generation == gen) {
                 FarCleanup.run(lodRoot, runningKey, savesDir, diskCap);
@@ -192,8 +221,8 @@ public final class FarStore {
                 }
             }
         }
-        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB{})", world, dimension, loaded, mb,
-                memoryOnly ? ", in memory only: a LAN game without the host's world id" : "");
+        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB{})", place.world(), place.dimension(), loaded, mb,
+                home.folder() == null ? ", in memory only: a LAN game without the host's world id" : "");
         startAutoImport(mc, level, cx, cz, gen);
     }
 
@@ -245,7 +274,6 @@ public final class FarStore {
         }
         active = false;
         capture = null;
-        startedKey = null;
         autoDimension = null;
         generation++;
         if (worker != null) {
@@ -255,11 +283,11 @@ public final class FarStore {
     }
 
     /**
-     * Whether the store runs for this level under this world key (main thread): the server's far terrain is taken only
+     * Whether the store runs for this level under this world id (main thread): the server's far terrain is taken only
      * then (not into a store about to be replaced because the server's hello came after the store started).
      */
-    static boolean runningFor(ClientLevel level, String key) {
-        return active && level != null && capture != null && capture.level() == level && key != null && key.equals(startedKey);
+    static boolean runningFor(ClientLevel level, String worldId) {
+        return active && level != null && capture != null && capture.level() == level && Objects.equals(worldId, startedWorldId);
     }
 
     /**
@@ -314,14 +342,6 @@ public final class FarStore {
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    /** The store's folder name for this world ({@link FarFolders}): the singleplayer save's, or the server's. */
-    static String worldKey(Minecraft mc) {
-        if (mc.getSingleplayerServer() != null) {
-            return FarFolders.singleplayerKey(mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize());
-        }
-        return FarFolders.serverKey(mc.getCurrentServer(), null);
     }
 
     // Hooks (main thread); each returns at once while the store is off
@@ -379,6 +399,7 @@ public final class FarStore {
             stop();
         }
         failure = null;
+        visitedLevel = null;
     }
 
     /** The worker stopped a store of this generation (-1: none was open) after an error; one of an earlier world is past. */

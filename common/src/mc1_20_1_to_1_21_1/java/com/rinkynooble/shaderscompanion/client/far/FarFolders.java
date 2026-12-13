@@ -27,6 +27,8 @@ import net.minecraft.resources.ResourceLocation;
 final class FarFolders {
     /** What a world key or dimension folder may be made of. */
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9._~-]{1,120}");
+    /** What follows a server's address in its worlds' keys. */
+    private static final Pattern WORLD_OF_SERVER = Pattern.compile("|-[sw][0-9a-f]{12}");
     /** The default port, left out of a server's key (the same server with and without it is one store). */
     private static final String DEFAULT_PORT = ":25565";
 
@@ -55,29 +57,24 @@ final class FarFolders {
     }
 
     /**
-     * A server's key. Without a world id (the server doesn't have the mod): "mp-" and its address as typed, lower case,
-     * without the default port. With one: the address and "-w" with the id's hash, so a server's worlds (a reset map,
-     * worlds behind one proxy) have their own stores, and no server can write into another address's store by claiming
-     * its id; on a LAN game, whose port changes every time it opens, "mp-lan-w" and the hash alone. A LAN game without a
-     * world id is "mp-lan", a store kept in memory only ({@link #memoryOnly}).
+     * The key of a server's world that has an id (the server has the mod): the address and "-w" with the id's hash, so a
+     * server's worlds (a reset map, worlds behind one proxy) have their own stores, and no server can write into another
+     * address's store by claiming its id; on a LAN game, whose port changes every time it opens, "mp-lan-w" and the hash
+     * alone. Worlds without an id: {@link ServerWorlds}.
      */
     static String serverKey(ServerData server, String worldId) {
-        String base = serverBase(server);
-        if (worldId == null) {
-            return base;
-        }
-        return (server != null && server.isLan() ? "mp-lan" : base) + "-w" + hash(worldId, 12);
+        return serverBase(server) + "-w" + hash(worldId, 12);
+    }
+
+    /** Whether a world key is one of a server's: its address alone, or with a world's id or seed. */
+    static boolean belongsTo(String worldKey, String serverBase) {
+        return worldKey.startsWith(serverBase) && WORLD_OF_SERVER.matcher(worldKey.substring(serverBase.length())).matches();
     }
 
     /**
-     * Whether a server's store is kept in memory only: a LAN game whose host doesn't have the mod (no world id), since
-     * nothing tells two such games apart and one folder would mix their worlds.
+     * The part of a server's key that names its address: "mp-" and the address as typed, lower case, without the default
+     * port. Its stores share it (the disk cap for server data).
      */
-    static boolean memoryOnly(ServerData server, String worldId) {
-        return worldId == null && server != null && server.isLan();
-    }
-
-    /** The part of a server's key that names its address ("mp-..."): what its stores share (the disk cap for server data). */
     static String serverBase(ServerData server) {
         if (server == null) {
             return "mp-unknown";
@@ -194,15 +191,14 @@ final class FarFolders {
     }
 
     /**
-     * What a server's far stores take on disk (every world key of its address: {@code <base>} and {@code <base>-w...}),
-     * but the store at {@code except} (its size is counted live). For {@code farServerDiskMb}.
+     * What a server's far stores take on disk (every world key of its address, {@link #belongsTo}), but the store at {@code except} (its size is counted live). For {@code farServerDiskMb}.
      */
     static long serverBytesElsewhere(Path lodRoot, String serverBase, Path except) {
         long bytes = 0;
         try (java.nio.file.DirectoryStream<Path> worlds = Files.newDirectoryStream(lodRoot)) {
             for (Path world : worlds) {
                 String name = world.getFileName().toString();
-                if (!Files.isDirectory(world, LinkOption.NOFOLLOW_LINKS) || !(name.equals(serverBase) || name.startsWith(serverBase + "-w"))) {
+                if (!Files.isDirectory(world, LinkOption.NOFOLLOW_LINKS) || !belongsTo(name, serverBase)) {
                     continue;
                 }
                 try (java.nio.file.DirectoryStream<Path> dimensions = Files.newDirectoryStream(world)) {
