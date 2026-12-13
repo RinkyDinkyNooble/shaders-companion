@@ -17,7 +17,8 @@ import org.lwjgl.system.MemoryUtil;
  * glass walls), at screen resolution, so a shader pack can show sharp reflections on them, the player's own included.
  * {@link MirrorPlaneSearch} picks the planes, up to as many as the pack asks for (it binds the info texture as
  * mirror_info_N for N planes, plain mirror_info for one); each has its own view ({@link MirrorPlaneView}) in a tile of
- * the shared textures, side by side, with its own row of the info texture (see API.md).
+ * the shared textures, with its own row of the info texture (see API.md). The textures hold as many tiles as planes are
+ * mirrored, side by side: four screens' worth of them take a gigabyte at 4K.
  */
 final class MirrorView {
     /** Most planes a pack can ask for. */
@@ -45,6 +46,12 @@ final class MirrorView {
     private static boolean active;
     private static final FloatBuffer infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.MIRROR_INFO_WIDTH * 4 * MAX_PLANES);
 
+    /** The textures keep a tile no plane has needed for this long. */
+    private static final long KEEP_TILE_NANOS = 10_000_000_000L;
+
+    /** This frame's tiles in the textures, and when the last of them was last needed. */
+    private static int tiles;
+    private static long tilesNeeded;
     // This frame's slots (the planes the pack asks for) and each tile's size (the screen's at mirrorScale)
     private static int slots = 1;
     private static int tileWidth;
@@ -147,6 +154,9 @@ final class MirrorView {
             }
             inactive = "no reflecting surface in view";
         } finally {
+            if (!active && tilesFor(0) == 0) {
+                freeTextures();
+            }
             if (!active || !Config.MIRROR_SHADOWS.get()) {
                 MirrorShadows.clear();
             }
@@ -162,10 +172,26 @@ final class MirrorView {
         feature.run(() -> drawTiles(camera, regions, behindDemand.wanted(), farViews));
     }
 
+    /**
+     * How many tiles the textures hold this frame, for this many planes: more at once, one less when the last of them
+     * wasn't needed for a while.
+     */
+    private static int tilesFor(int planes) {
+        long now = System.nanoTime();
+        if (planes >= tiles) {
+            tiles = planes;
+            tilesNeeded = now;
+        } else if (now - tilesNeeded > KEEP_TILE_NANOS) {
+            tiles--;
+            tilesNeeded = now;
+        }
+        return tiles;
+    }
+
     private static void drawTiles(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
-        int width = tileWidth * slots;
+        int width = tileWidth * tilesFor(activePlanes());
         if (target.ensureSize(width, tileHeight)) {
-            ShadersCompanion.LOGGER.info("Shaders Companion: mirror view of {} x {} pixels ({} tiles of {} x {})", width, tileHeight, slots, tileWidth, tileHeight);
+            ShadersCompanion.LOGGER.info("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, tiles, slots, tileWidth, tileHeight);
         }
         if (behind) {
             behindTarget.ensureSize(width, tileHeight);
@@ -177,9 +203,10 @@ final class MirrorView {
         GlStateManager._scissorBox(0, 0, width, tileHeight);
         // Outside the parts of the screen the mirrors cover, the distance says "not drawn" (-1)
         target.clear(-1.0F);
+        int tile = 0;
         for (int slot = 0; slot < slots; slot++) {
             if (views[slot].active()) {
-                views[slot].draw(target, behind ? behindTarget : null, slot * tileWidth, camera, regions, farViews);
+                views[slot].draw(target, behind ? behindTarget : null, tile++ * tileWidth, camera, regions, farViews);
             }
         }
     }
@@ -248,9 +275,10 @@ final class MirrorView {
             return;
         }
         infoBuffer.clear();
+        int tile = 0;
         for (int slot = 0; slot < MAX_PLANES; slot++) {
             if (active && slot < slots && views[slot].active()) {
-                views[slot].writeRow(infoBuffer, frameCounter, near, far, terrainRange, farRange, slot * tileWidth);
+                views[slot].writeRow(infoBuffer, frameCounter, near, far, terrainRange, farRange, tile++ * tileWidth);
             } else {
                 putEmptyRow();
             }
@@ -283,6 +311,11 @@ final class MirrorView {
         }
         infoBuffer.flip();
         CubeTextures.MIRROR_INFO.writeRows(infoBuffer, CubeTextures.MIRROR_INFO_WIDTH, MAX_PLANES);
+        freeTextures();
+    }
+
+    private static void freeTextures() {
+        tiles = 0;
         target.shrink();
         behindTarget.shrink();
     }
