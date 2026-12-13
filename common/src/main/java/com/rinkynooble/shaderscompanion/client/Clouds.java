@@ -93,6 +93,11 @@ public final class Clouds {
 
     // Registration and binding
 
+    /** At the client's start. */
+    static void loadSettings() {
+        CloudConfig.FILE.load();
+    }
+
     /** Names the textures for shader packs (no GL work). */
     static void name(TextureNames names) {
         names.flat("clouds_info", INFO);

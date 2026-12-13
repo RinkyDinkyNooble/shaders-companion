@@ -43,6 +43,12 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  * together. Only cells that end up darker are kept.
  */
 public final class DoorLight {
+    /** Told of a section whose light changed, by its section coordinates. */
+    @FunctionalInterface
+    public interface Listener {
+        void sectionChanged(int x, int y, int z);
+    }
+
     /** Time a tick spent on working chunks out (at least one a tick). */
     private static final long BUDGET_NANOS = 2_000_000L;
 
@@ -89,6 +95,8 @@ public final class DoorLight {
     private static final Map<Block, Boolean> doorBlocks = new IdentityHashMap<>();
     private static final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
     private static String lastPass = "no closed doors";
+    private static Listener listener = (x, y, z) -> {
+    };
 
     private DoorLight() {
     }
@@ -217,7 +225,7 @@ public final class DoorLight {
             for (long cell : chunk.cells.keySet()) {
                 markAround(rebuild, cell);
             }
-            markLattice(chunk.sections);
+            tell(chunk.sections);
         }
         for (long door : closedDoors) {
             markAround(rebuild, door);
@@ -390,8 +398,8 @@ public final class DoorLight {
                     markAround(rebuild, cell);
                 }
             }
-            markLattice(before.sections);
-            markLattice(now.sections);
+            tell(before.sections);
+            tell(now.sections);
         }
         // The faces around a doorway take their light by whether the door is closed (AoFaceDataMixin)
         for (long door : passDoors) {
@@ -412,11 +420,16 @@ public final class DoorLight {
         done.clear();
     }
 
-    /** The lattice holds the light too: these sections are read again. */
-    private static void markLattice(LongOpenHashSet sections) {
+    /** Whoever holds the light too ({@link #listen}) reads these sections again. */
+    private static void tell(LongOpenHashSet sections) {
         for (long section : sections) {
-            Lattice.markSection(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
+            listener.sectionChanged(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
         }
+    }
+
+    /** The lattice wants to know of sections whose corrected light changed. */
+    static void listen(Listener told) {
+        listener = told;
     }
 
     private static long chunkOf(long pos) {

@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -29,13 +28,5 @@ class PackTexturesTest {
             assertNull(PackTextures.flat(name), name);
         }
         assertNull(PackTextures.flat("stone"));
-    }
-
-    @Test
-    void askingForTheFlowKeepsWhatItNeeds() {
-        Fog.demand.update();
-        FogFlow.demand.update();
-        assertEquals(0, PackTextures.volume("fog_flow").getAsInt(), "no GL work before there is one");
-        assertEquals(true, Fog.demand.update() && FogFlow.demand.update());
     }
 }

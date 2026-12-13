@@ -177,9 +177,7 @@ final class LatticeField {
         ComputePass.image(0, openA, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
         ComputePass.image(1, openB, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
         program.use();
-        program.set("u_LatticeMin", Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        program.set("u_LatticeSize", Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        program.set("u_Log2Width", Integer.numberOfTrailingZeros(Lattice.width()));
+        Lattice.uniforms(program);
         program.set("u_ProbeMask", PROBES - 1);
         program.set("u_Reach", REACH);
         pass.startTimer();

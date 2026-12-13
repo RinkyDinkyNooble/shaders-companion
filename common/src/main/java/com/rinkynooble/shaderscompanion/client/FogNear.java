@@ -298,9 +298,7 @@ final class FogNear {
 
     /** The uniforms of lattice_air.glsl, for the program in use: where the lattice and the near field are. */
     static void windows(Program program) {
-        program.set("u_LatticeMin", Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        program.set("u_LatticeSize", Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        program.set("u_Log2Width", Integer.numberOfTrailingZeros(Lattice.width()));
+        Lattice.uniforms(program);
         program.set("u_NearMin", minX, minY, minZ);
         program.set("u_NearSize", width, HEIGHT, width);
     }

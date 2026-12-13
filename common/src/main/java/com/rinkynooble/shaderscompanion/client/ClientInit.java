@@ -25,8 +25,8 @@ public final class ClientInit {
     public static void init() {
         Feature.chat = line -> ClientCalls.chat(Component.literal(line));
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
-        FogConfig.FILE.load();
-        CloudConfig.FILE.load();
+        Fog.loadSettings();
+        Clouds.loadSettings();
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
     }
 
@@ -119,7 +119,7 @@ public final class ClientInit {
     /** The block models were baked again (a resource reload). */
     public static void modelsBaked() {
         Lattice.modelsChanged();
-        MirrorPlaneSearch.modelsChanged();
+        CubeView.modelsChanged();
         com.rinkynooble.shaderscompanion.client.far.StateColors.modelsChanged();
     }
 }

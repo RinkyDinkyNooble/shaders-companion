@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.nio.IntBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
@@ -51,6 +52,15 @@ public final class Lattice {
     /** The lattice's, its openness field's and its detail's magic, protocol, sizes and window corners (five texels). */
     private static final CompanionTexture INFO = new CompanionTexture(demand, GL30C.GL_RGBA32I, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, GL11C.GL_NEAREST);
 
+    /** Something kept for the same window beside the lattice. */
+    public interface Follower {
+        /** The window starts over: another world, or another size. */
+        void startedOver();
+
+        /** A section's blocks or light changed in the textures. */
+        void sectionChanged(int x, int y, int z);
+    }
+
     /** One of the window's 3D textures. */
     private static final class Layer {
         /** The name a pack binds it by, null for none. */
@@ -74,7 +84,7 @@ public final class Lattice {
     private static final Layer CELLS = new Layer("lattice_cells", GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, 8);
     private static final Layer SHAPE = new Layer("lattice_shape", GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, 8);
     private static final Layer DETAIL = new Layer("lattice_detail", GL30C.GL_R32UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, 4);
-    /** The blocks' air flags ({@link BlockLooks}), for the mod's own {@link FogNear}. */
+    /** The blocks' air flags ({@link BlockLooks}), for the mod's own fog. */
     private static final Layer AIR = new Layer(null, GL30C.GL_R8UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_BYTE, 1);
     private static final List<Layer> LAYERS = List.of(CELLS, SHAPE, DETAIL, AIR);
 
@@ -104,6 +114,7 @@ public final class Lattice {
     private static final BlockColours colours = new BlockColours();
     private static final OpenSky openSky = new OpenSky(looks);
     private static final LatticeReader reader = new LatticeReader(looks, colours, openSky);
+    private static final List<Follower> followers = new ArrayList<>();
     private static int refreshCursor;
     /** Set when Minecraft's block models were baked again (the looks follow the models). */
     private static volatile boolean modelsChanged;
@@ -150,8 +161,21 @@ public final class Lattice {
         return demand.counting(texture);
     }
 
+    /** At startup (render thread). */
     static void allocate() {
         INFO.allocate(8, 1);
+        DoorLight.listen(Lattice::markSection);
+    }
+
+    static void follow(Follower follower) {
+        followers.add(follower);
+    }
+
+    /** The uniforms of a shader that reads the lattice's textures, for the program in use: where the window is. */
+    static void uniforms(Program program) {
+        program.set("u_LatticeMin", infoX, infoY, infoZ);
+        program.set("u_LatticeSize", size, HEIGHT, size);
+        program.set("u_Log2Width", Integer.numberOfTrailingZeros(size));
     }
 
     static int cellsTexture() {
@@ -162,7 +186,7 @@ public final class Lattice {
         return SHAPE.texture;
     }
 
-    /** The air flags (R8UI, the window and addressing of the cells), for {@link FogNear}; 0 while there is no lattice. */
+    /** The air flags (R8UI, the window and addressing of the cells); 0 while there is no lattice. */
     static int airTexture() {
         return AIR.texture;
     }
@@ -194,18 +218,6 @@ public final class Lattice {
 
     static int width() {
         return size;
-    }
-
-    static int windowMinX() {
-        return infoX;
-    }
-
-    static int windowMinY() {
-        return infoY;
-    }
-
-    static int windowMinZ() {
-        return infoZ;
     }
 
     /**
@@ -429,7 +441,7 @@ public final class Lattice {
         }
         LatticeDetail.ensureLayers(1);
         LatticeField.reset();
-        FogNear.reset();
+        followers.forEach(Follower::startedOver);
         describer.start(world);
         if (LatticeDetail.full()) {
             // With the shapes of worlds before this one
@@ -565,7 +577,9 @@ public final class Lattice {
             upload(DETAIL, x, y, z, MemoryUtil.memAddress(reader.details));
             upload(AIR, x, y, z, MemoryUtil.memAddress(reader.air));
             if (changed) {
-                FogNear.sectionChanged(x, y, z);
+                for (Follower follower : followers) {
+                    follower.sectionChanged(x, y, z);
+                }
             }
             uploadedLastFrame++;
         }

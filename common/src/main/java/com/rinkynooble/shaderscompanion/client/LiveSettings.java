@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 
 /**
@@ -51,7 +52,7 @@ final class LiveSettings<T> {
     static void tell(Supplier<String> file) {
         String news = joined(Minecraft.getInstance()) ? file.get() : null;
         if (news != null) {
-            Feature.chat.accept("Shaders Companion: " + news);
+            ClientCalls.chat(Component.literal("Shaders Companion: " + news));
         }
     }
 

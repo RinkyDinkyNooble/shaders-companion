@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -93,7 +94,7 @@ final class FogFlow {
     private static final FogBlasts blasts = new FogBlasts();
 
     /** The picture of {@code /shaderscompanion fog flow} ({@link #drawView}): a level slice, under it an upright one. */
-    static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(null, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
+    private static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(null, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
     private static final int VIEW_SCALE = 4;
     static boolean viewShown;
 
@@ -408,11 +409,27 @@ final class FogFlow {
         return Math.abs(Mth.sin(yaw * Mth.DEG_TO_RAD)) > Math.abs(Mth.cos(yaw * Mth.DEG_TO_RAD)) ? 0 : 2;
     }
 
-    static boolean viewReady() {
-        return viewShown && width() > 0 && VIEW_TEXTURE.width() > 0;
+    /** Shows the picture in the top right corner, if it was asked for: the level slice, the upright one under it, what they show. */
+    static void show(HudCanvas canvas) {
+        if (!viewShown || width() == 0 || VIEW_TEXTURE.width() == 0) {
+            return;
+        }
+        // What it shows under it, as many lines as that takes, and the picture as high as they leave it
+        int textWidth = Math.max((canvas.height() - 40) * VIEW_TEXTURE.width() / VIEW_TEXTURE.height(), 160);
+        List<FormattedCharSequence> lines = canvas.wrap(viewText(), textWidth);
+        int shown = Math.min(VIEW_TEXTURE.height(), canvas.height() - 12 - lines.size() * canvas.lineHeight());
+        int w = shown * VIEW_TEXTURE.width() / VIEW_TEXTURE.height();
+        int x = canvas.width() - w - 4;
+        canvas.box(x - 2, 2, x + w + 2, shown + 6, 0xC0101010);
+        canvas.picture(VIEW_TEXTURE, x, 4, w, shown, false);
+        int y = shown + 8;
+        for (FormattedCharSequence line : lines) {
+            canvas.text(line, canvas.width() - textWidth - 4, y, 0xFFFFFFFF);
+            y += canvas.lineHeight();
+        }
     }
 
-    static String viewText() {
+    private static String viewText() {
         return String.format(Locale.ROOT, "The air around you, north up; below, upright %s. Grey: fog. Colour: how fast the air moves, blue 1, green 2, red 4 blocks/s (the wind is %.1f)",
                 viewAcross() == 0 ? "west to east" : "north to south", Math.hypot(windX, windZ));
     }

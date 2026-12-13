@@ -8,16 +8,49 @@ import java.util.Date;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
 
-/** Saves the cube atlas as PNG files in the screenshots folder, for checking the view without a shader pack reading it. */
-public final class CubeDump {
-    private CubeDump() {
+/**
+ * The cube's and the mirror view's pictures, for checking them without a shader pack reading them: over the HUD, and as PNG
+ * files in the screenshots folder.
+ */
+public final class ViewPictures {
+    private static final int SHADE = 0xC0101010;
+    private static final int YELLOW = 0xFFFFFF00;
+
+    private ViewPictures() {
+    }
+
+    /** Draws them in the top left corner, as far as there is anything in them; returns the first height below the cube's. */
+    static int show(HudCanvas canvas) {
+        boolean pictures = Backend.openGl();
+        int face = Math.max(32, Math.min(canvas.width() / 7, canvas.height() / 5));
+        int x0 = 4;
+        int y0 = 4;
+        canvas.box(x0 - 2, y0 - 2, x0 + face * 3 + 2, y0 + face * 2 + 2, SHADE);
+        if (pictures && CubeTextures.PREVIEW.width() > 1) {
+            canvas.picture(CubeTextures.PREVIEW, x0, y0, face * 3, face * 2, true);
+        }
+        for (int i = 0; i < 6; i++) {
+            int column = i % 3;
+            int row = 1 - i / 3;
+            canvas.text(CubeView.FACE_NAMES[i], x0 + column * face + 3, y0 + row * face + 3, YELLOW);
+        }
+        CompanionTexture mirror = CubeTextures.MIRROR_ALBEDO;
+        if (pictures && MirrorView.active() && mirror.width() > 1) {
+            int w = face * 3 / 2;
+            int h = Math.max(1, w * mirror.height() / mirror.width());
+            int x1 = x0 + face * 3 + 8;
+            canvas.box(x1 - 2, y0 - 2, x1 + w + 2, y0 + h + 2, SHADE);
+            canvas.picture(mirror, x1, y0, w, h, true);
+            canvas.text("mirror", x1 + 3, y0 + 3, YELLOW);
+        }
+        return y0 + face * 2 + 6;
     }
 
     /**
      * Writes preview, albedo and distance images, and the mirror view's albedo while it is drawn; returns the file name
      * prefix, or null when nothing has been drawn yet.
      */
-    public static String dump() throws IOException {
+    static String save() throws IOException {
         int width = CubeTextures.PREVIEW.width();
         int height = CubeTextures.PREVIEW.height();
         if (width == 0 || CubeView.frameCounter == 0) {

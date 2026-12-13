@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
 import java.nio.FloatBuffer;
+import java.util.List;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -259,8 +260,28 @@ public final class CubeView {
         return lastMaxDistance;
     }
 
+    /** The cube's, the entities' and the mirror view's lines for the status command. */
+    static List<String> statusLines() {
+        return List.of(
+                String.format("Faces %d px, %d per frame; CPU %.2f ms (entities %.2f, mirror view %.2f + plane search %.2f), GPU %s", faceSize, Config.FACES_PER_FRAME.get(),
+                        cpuNanos / 1.0e6, (playerNanos + collectNanos) / 1.0e6, mirrorNanos / 1.0e6, MirrorView.cpuNanos / 1.0e6,
+                        GpuTimer.nanos < 0 ? "n/a" : String.format("%.2f ms", GpuTimer.nanos / 1.0e6)),
+                String.format("Last frame: %d sections, %d draws, %d quads, %d queued to build", ViewRenderer.sectionsDrawn, ViewRenderer.drawCalls, ViewRenderer.quadsDrawn,
+                        sectionsQueued),
+                String.format("Entities: %d, block entities: %d (%d kept from earlier frames; %s); far terrain in the views: %s", entitiesDrawn, blockEntitiesDrawn, entitiesReused,
+                        entityMemory(), FarViews.drewThisFrame() ? "drawn, out to " + FarViews.range() + " blocks (Far terrain line)"
+                                : !Config.FAR_TERRAIN_IN_VIEWS.get() ? "turned off in the config (farTerrainInViews)" : "not drawn (see the Far terrain line)"),
+                String.format("Mirror view: %s%s", MirrorView.status(), MirrorView.active() && mirrorPlayerDrawn ? ", your player in it" : ""));
+    }
+
+    /** The block models were baked again (a resource reload). */
+    static void modelsChanged() {
+        MirrorPlaneSearch.modelsChanged();
+    }
+
+
     /** The entity captures' render types with vertex memory and that memory, or why there are none, for the status line. */
-    static String entityMemory() {
+    private static String entityMemory() {
         String problem = RenderTypeTextures.problem();
         return problem != null ? problem : String.format("%d render types, %.1f MB", entities.sinkCount() + playerEntities.sinkCount(),
                 (entities.sinkBytes() + playerEntities.sinkBytes()) / 1048576.0);

@@ -57,7 +57,7 @@ public final class ClientCommands<S> {
                 .then(literal("debug").executes(context -> say(context.getSource(), "Shaders Companion view " + (DebugOverlay.toggle() ? "shown" : "hidden"))))
                 .then(literal("status").executes(context -> say(context.getSource(), DebugOverlay.statusLines())))
                 .then(literal("dump").executes(context -> save(context.getSource(), () -> {
-                    String prefix = CubeDump.dump();
+                    String prefix = ViewPictures.save();
                     return prefix == null ? "Nothing drawn yet" : "Saved screenshots/" + prefix + "-preview.png, -albedo.png and -distance.png";
                 })))
                 .then(clouds())

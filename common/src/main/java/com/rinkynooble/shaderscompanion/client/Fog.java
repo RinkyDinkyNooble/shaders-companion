@@ -47,6 +47,11 @@ public final class Fog {
     private Fog() {
     }
 
+    /** At the client's start. */
+    static void loadSettings() {
+        FogConfig.FILE.load();
+    }
+
     /** Names the textures for shader packs (no GL work); the near field and its flow need the lattice kept. */
     static void name(TextureNames names) {
         FogInfo.name(names);
@@ -61,6 +66,17 @@ public final class Fog {
         FogGround.placeholder();
         FogNear.placeholder();
         FogFlow.placeholder();
+        Lattice.follow(new Lattice.Follower() {
+            @Override
+            public void startedOver() {
+                FogNear.reset();
+            }
+
+            @Override
+            public void sectionChanged(int x, int y, int z) {
+                FogNear.sectionChanged(x, y, z);
+            }
+        });
     }
 
     /** Each frame before the world is drawn, after the lattice (render thread). */
@@ -163,6 +179,11 @@ public final class Fog {
         if (Minecraft.getInstance().isSameThread() && feature.linked()) {
             FogFlow.blastParticle(x, y, z, puff);
         }
+    }
+
+    /** Draws the picture of the air's movement over the HUD, if it was asked for. */
+    static void showFlow(HudCanvas canvas) {
+        FogFlow.show(canvas);
     }
 
     /** {@code /shaderscompanion fog flow}: shows or hides the picture of the air's movement; returns what to say. */
