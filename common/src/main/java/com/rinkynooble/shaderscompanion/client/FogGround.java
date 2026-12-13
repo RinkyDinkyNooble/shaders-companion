@@ -315,7 +315,7 @@ final class FogGround {
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         int[] heights = new int[16];
         int water = 0;
-        int bottom = level.getMinBuildHeight();
+        int bottom = LevelCalls.lowestY(level);
         for (int i = 0; i < 16; i++) {
             int bx = (i & 3) * 4 + 2;
             int bz = (i >> 2) * 4 + 2;
@@ -352,7 +352,7 @@ final class FogGround {
         if (biome == null) {
             return FALLS_UNKNOWN;
         }
-        return switch (biome.getPrecipitationAt(fallsAt.set(x * 16 + 8, Math.round(ground), z * 16 + 8))) {
+        return switch (LevelCalls.falls(level, biome, fallsAt.set(x * 16 + 8, Math.round(ground), z * 16 + 8))) {
             case NONE -> FALLS_NOTHING;
             case RAIN -> FALLS_RAIN;
             case SNOW -> FALLS_SNOW;
@@ -465,7 +465,7 @@ final class FogGround {
             long arrival = known ? arrived : -1L;
             boolean ease = filled && arrived == 0L && now - easeFrom > 0L;
             // For where no land is known at all: what falls where the camera is
-            BlockPos eye = Minecraft.getInstance().gameRenderer.getMainCamera().getBlockPosition();
+            BlockPos eye = LevelCalls.block(LevelCalls.camera());
             byte here = falls(level.getBiome(eye).value(), centreX, centreZ, eye.getY());
             Fog.WORKER.execute(() -> {
                 try {

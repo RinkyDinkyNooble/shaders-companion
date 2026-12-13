@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.io.File;
 import java.io.IOException;
@@ -18,8 +17,6 @@ import java.util.function.IntSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
@@ -119,10 +116,10 @@ public final class Clouds {
     // Registration and binding
 
     /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1, the config read. */
-    static void register(TextureManager manager) {
-        manager.register(id(INFO_NAME), INFO);
-        manager.register(id(MAP_NAME), MAP);
-        manager.register(id(NOISE_NAME), NOISE);
+    static void register() {
+        INFO.publish(INFO_NAME);
+        MAP.publish(MAP_NAME);
+        NOISE.publish(NOISE_NAME);
         INFO.allocate(INFO_WIDTH, 1);
         MAP.allocate(1, 1);
         NOISE.allocate(1, 1);
@@ -130,10 +127,6 @@ public final class Clouds {
         detailTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
         CloudConfig.FILE.load();
-    }
-
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation(ShadersCompanion.MOD_ID, path);
     }
 
     /**
@@ -200,7 +193,7 @@ public final class Clouds {
             }
             lastOffsetX = offsetX;
             lastOffsetZ = offsetZ;
-            Vec3 position = camera.getPosition();
+            Vec3 position = LevelCalls.position(camera);
             CloudClimate.frame(position.x, position.z, rain, thunder);
             CloudDisturbance.place(position.x - offsetX, position.y, position.z - offsetZ, p.base, p.top);
             if (CloudDisturbance.pending()) {
@@ -293,7 +286,7 @@ public final class Clouds {
         lastStampSeconds = now;
         double[] windBefore = wind(p, before);
         double[] windNow = wind(p, now);
-        Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
+        Vec3 camera = LevelCalls.position(LevelCalls.camera());
         if (Math.abs(windNow[0] - windBefore[0]) < WRAP / 2 && Math.abs(windNow[1] - windBefore[1]) < WRAP / 2) {
             // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
             CloudDisturbance.tick(mc.level, p, mc.getCameraEntity(), camera, windBefore, windNow, (float) floorMod(now - TICK, CloudDisturbance.CLOCK_PERIOD), now);
@@ -518,7 +511,7 @@ public final class Clouds {
         }
         CloudConfig.Profile p = profile;
         if (feature.linked() && p != null) {
-            Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+            Vec3 camera = LevelCalls.position(LevelCalls.camera());
             save(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, CloudDisturbance.SZ, 2, new File(folder, prefix + "-disturb.png"));
         }
         ShadersCompanion.LOGGER.info("Shaders Companion clouds: dumped as screenshots/{}-*.png; {}", prefix, infoText());
@@ -540,13 +533,12 @@ public final class Clouds {
     }
 
     private static void save(int[] abgr, int width, int height, int scale, File file) throws IOException {
-        try (NativeImage image = new NativeImage(width * scale, height * scale, false)) {
-            for (int y = 0; y < height * scale; y++) {
-                for (int x = 0; x < width * scale; x++) {
-                    image.setPixelRGBA(x, y, abgr[(y / scale) * width + x / scale]);
-                }
-            }
-            image.writeToFile(file);
+        int[] pixels = new int[width * scale * height * scale];
+        for (int i = 0; i < pixels.length; i++) {
+            int x = i % (width * scale);
+            int y = i / (width * scale);
+            pixels[i] = abgr[y / scale * width + x / scale];
         }
+        LevelCalls.savePicture(pixels, width * scale, file);
     }
 }

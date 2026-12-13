@@ -1,24 +1,34 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.File;
+import java.io.IOException;
 import java.util.Set;
 import java.util.stream.Collectors;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * What the shared code asks of the level, its biomes and the camera, in Minecraft up to 1.21.1's words (later versions
- * name ids, registries, heights and the camera's values differently, and ask for more). Ids are texts here, "minecraft:desert".
+ * What the shared code asks of the level, its biomes, the camera and the game's pictures, in the words of Minecraft 1.20.1 on Forge.
+ * Ids are texts here, such as "minecraft:desert".
  */
 final class LevelCalls {
     private LevelCalls() {
     }
+
+    // Ids, dimensions and biomes
 
     /** An id with its namespace ("minecraft:" when it has none); null when it isn't one. */
     static String fullId(String id) {
@@ -63,12 +73,68 @@ final class LevelCalls {
         return biomes(level).getTag(tag).isPresent();
     }
 
+    private static Registry<Biome> biomes(Level level) {
+        return level.registryAccess().registryOrThrow(Registries.BIOME);
+    }
+
     /** How wet a biome is, 0 (a desert) to 1, as mods left it. */
     static float downfall(Biome biome) {
         return biome.getModifiedClimateSettings().downfall();
     }
 
-    private static Registry<Biome> biomes(Level level) {
-        return level.registryAccess().registryOrThrow(Registries.BIOME);
+    // The level
+
+    /** What falls at a place of this biome while it rains. */
+    static Biome.Precipitation falls(Level level, Biome biome, BlockPos at) {
+        return biome.getPrecipitationAt(at);
+    }
+
+    static int lowestY(Level level) {
+        return level.getMinBuildHeight();
+    }
+
+    static int highestY(Level level) {
+        return level.getMaxBuildHeight() - 1;
+    }
+
+    /** The time of day from 0 to 1: 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise. */
+    static float timeOfDay(ClientLevel level, float partialTick) {
+        return level.getTimeOfDay(partialTick);
+    }
+
+    // The camera
+
+    static Camera camera() {
+        return Minecraft.getInstance().gameRenderer.getMainCamera();
+    }
+
+    static Vec3 position(Camera camera) {
+        return camera.getPosition();
+    }
+
+    static BlockPos block(Camera camera) {
+        return camera.getBlockPosition();
+    }
+
+    /** Whom the camera looks through or after. */
+    static Entity entity(Camera camera) {
+        return camera.getEntity();
+    }
+
+    /** Which way it looks, in degrees, as Minecraft's yaw. */
+    static float yaw(Camera camera) {
+        return camera.getYRot();
+    }
+
+    // Pictures
+
+    /** Writes a picture of ABGR pixels, row after row, as PNG. */
+    static void savePicture(int[] pixels, int width, File file) throws IOException {
+        try (NativeImage image = new NativeImage(width, pixels.length / width, false)) {
+            for (int i = 0; i < pixels.length; i++) {
+                image.setPixelRGBA(i % width, i / width, pixels[i]);
+            }
+            image.writeToFile(file);
+        }
     }
 }

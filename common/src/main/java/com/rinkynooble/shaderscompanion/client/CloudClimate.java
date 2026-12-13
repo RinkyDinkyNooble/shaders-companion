@@ -174,7 +174,7 @@ final class CloudClimate {
     }
 
     private static void begin(CloudConfig.Profile profile, ClientLevel level, ServerLevel server, int world) {
-        int sampleY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, Math.round(profile.base)));
+        int sampleY = Math.max(LevelCalls.lowestY(level), Math.min(LevelCalls.highestY(level), Math.round(profile.base)));
         int cell = profile.blend < 128.0F ? 32 : profile.blend < 256.0F ? 64 : 128;
         float sigma = profile.blend * 0.5F / cell;
         int kernel = sigma <= 0.01F ? 0 : (int) Math.ceil(2.0F * sigma);
@@ -446,7 +446,7 @@ final class CloudClimate {
 
     /**
      * The map around the camera for a picture: 2 x 512 by 512, left coverage, type and density as red, green and blue,
-     * right storm darkness; the camera's tile at the centre (texels ARGB as NativeImage wants them: ABGR ints).
+     * right storm darkness; the camera's tile at the centre (ABGR ints).
      */
     static int[] picture() {
         int minX = (centreTileX - TILES / 2) * TILE;

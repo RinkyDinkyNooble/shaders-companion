@@ -1,7 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.io.File;
 import java.io.IOException;
 import java.nio.FloatBuffer;
@@ -17,8 +15,6 @@ import java.util.function.IntSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -56,7 +52,8 @@ public final class Fog {
 
     static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.FOG, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
 
-    static final ResourceLocation FLOW_VIEW = new ResourceLocation(ShadersCompanion.MOD_ID, "fog_flow_view");
+    /** The name {@link FogFlow#VIEW_TEXTURE} goes by, in the mod's namespace. */
+    static final String FLOW_VIEW = "fog_flow_view";
 
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Shaders Companion fog");
@@ -87,9 +84,10 @@ public final class Fog {
     private Fog() {
     }
 
-    static void register(TextureManager manager) {
-        manager.register(new ResourceLocation(ShadersCompanion.MOD_ID, "fog_info"), INFO);
-        manager.register(FLOW_VIEW, FogFlow.VIEW_TEXTURE);
+    /** At startup with the other textures (render thread): each of them a texel or so, the settings read. */
+    static void register() {
+        INFO.publish("fog_info");
+        FogFlow.VIEW_TEXTURE.publish(FLOW_VIEW);
         INFO.allocate(INFO_WIDTH, INFO_HEIGHT);
         FogGround.register();
         FogNear.register();
@@ -143,7 +141,7 @@ public final class Fog {
             writeInfo(0.0F, null, null, partialTick);
             return;
         }
-        Vec3 at = camera.getPosition();
+        Vec3 at = LevelCalls.position(camera);
         FogGround.frame(at.x, at.z);
         if (FogGround.changed()) {
             places.forgetUnused();
@@ -190,7 +188,7 @@ public final class Fog {
     private static void updateWeather(ClientLevel world, Vec3 camera, float partialTick) {
         rain = world.getRainLevel(partialTick);
         thunder = world.getThunderLevel(partialTick);
-        time = world.dimensionType().hasFixedTime() ? 0.77F : world.getTimeOfDay(partialTick);
+        time = world.dimensionType().hasFixedTime() ? 0.77F : LevelCalls.timeOfDay(world, partialTick);
         double seconds = WorldClock.seconds();
         double elapsed = Math.max(0.0, Math.min(1.0, seconds - lastSeconds));
         lastSeconds = seconds;
@@ -225,7 +223,7 @@ public final class Fog {
     }
 
     /**
-     * The hour's share; {@code time} as Minecraft's getTimeOfDay: 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise. Fog
+     * The hour's share; {@code time} from 0 to 1: 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise. Fog
      * gathers through the night, is thickest just after sunrise and burns off within about two hours (of 24) of sun.
      */
     static float hour(FogConfig.Hours p, float time) {
@@ -304,13 +302,13 @@ public final class Fog {
 
     /** The box around a closed vehicle's rider that has no fog (texels 6 and 7 of the head), as the camera's entity rides one. */
     private static void writeCabin(float[] t, Camera camera, float partialTick) {
-        Entity rider = camera.getEntity();
+        Entity rider = LevelCalls.entity(camera);
         Entity vehicle = rider == null ? null : rider.getVehicle();
         FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.FILE.get().cabin(vehicle);
         if (cabin == null) {
             return;
         }
-        Vec3 middle = rider.getEyePosition(partialTick).subtract(camera.getPosition());
+        Vec3 middle = rider.getEyePosition(partialTick).subtract(LevelCalls.position(camera));
         t[24] = (float) middle.x;
         t[25] = (float) middle.y;
         t[26] = (float) middle.z;
@@ -432,7 +430,7 @@ public final class Fog {
 
     /** What the fog's textures hold where the camera is, for the status command. */
     public static String here() {
-        return at(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())
+        return at(LevelCalls.position(LevelCalls.camera()))
                 + (Float.isNaN(rainHere) ? "; the rain at the camera not known yet" : String.format(Locale.ROOT, "; the rain at the camera %.3f", rainHere));
     }
 
@@ -473,17 +471,8 @@ public final class Fog {
         File folder = new File(Minecraft.getInstance().gameDirectory, "screenshots");
         folder.mkdirs();
         String name = "shaderscompanion-fog-" + new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date()) + "-map.png";
-        write(FogGround.picture(), new File(folder, name));
-        write(FogGround.rainPicture(), new File(folder, name.replace("-map.png", "-rain.png")));
+        LevelCalls.savePicture(FogGround.picture(), FogGround.SIZE, new File(folder, name));
+        LevelCalls.savePicture(FogGround.rainPicture(), FogGround.SIZE, new File(folder, name.replace("-map.png", "-rain.png")));
         return name;
-    }
-
-    private static void write(int[] pixels, File file) throws IOException {
-        try (NativeImage image = new NativeImage(FogGround.SIZE, FogGround.SIZE, false)) {
-            for (int i = 0; i < pixels.length; i++) {
-                image.setPixelRGBA(i % FogGround.SIZE, i / FogGround.SIZE, pixels[i]);
-            }
-            image.writeToFile(file);
-        }
     }
 }
