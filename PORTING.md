@@ -75,16 +75,15 @@ A line that is dropped goes the other way: its entry, its `versions/` folder, it
 
 ## What the lines lack
 
-The far terrain, its store, its sharing between server and players, the views, the lattice, the fog and the clouds are shared code, and `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that the other lines have nothing for. Today they are:
+The far terrain, its store, its sharing between server and players, the views, the lattice, the fog, the clouds, the liquids and the materials are shared code; `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that another line has nothing for. What is left to bring over:
 
-| What | Classes | Where it hooks in on 1.20.1 |
+| What | Where it is on 1.20.1 | What it takes |
 |---|---|---|
-| Liquids: the fluid table, modded liquids' colours | `Fluids` | Forge's fluid types and their client extensions; NeoForge has both, Fabric has its own |
-| The world's clock and the local rain as uniforms for packs | `mixin/SystemTimeUniformsMixin` | Oculus's `SystemTimeUniforms`; Iris has the same class |
-| Explosions that push the fog | `mixin/ExplosionPacketMixin`, `mixin/ExplosionParticleMixin` | the packet, and the particle engine |
-| Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | only needed where Flerovium exists |
+| Modded liquids: their look, their colour in the far terrain, the drops they leave on the screen | `ClientPlatform.liquids()`, answered by `loader/forge`'s `ForgeLiquid` | An implementation of `platform/Liquid`: on NeoForge over its fluid types, as `ForgeLiquid` does it; on Fabric over its fluid attributes and render handlers. Until then the list is empty, and with it the fluid table |
+| Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
+| TaCZ's guns | `mixin/Tacz...Mixin` | Versions of the mixins in the loader's folder; NeoForge has them for 1.21.1 and 1.21.11 |
 
-A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4; what became shared code after that has only been compiled for them.
+A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4. The fog, the clouds, the liquids and the drops on the screen have never been seen on them, and the far terrain and the lattice not since they were rewritten for 1.20.1.
 
 ## Checks before a release
 
