@@ -33,7 +33,7 @@ public final class EmissiveParts {
     private static final MethodHandle IS_EMISSIVE = handle(TEXTURE, "isEmissive", boolean.class, boolean.class);
     private static final MethodHandle DOES_BLINK = handle(TEXTURE, "doesBlink", boolean.class, boolean.class);
     private static final MethodHandle EMISSIVE_ID = handle(TEXTURE, "getEmissiveIdentifierOfCurrentState", ResourceLocation.class, ResourceLocation.class);
-    private static final boolean PRESENT = TEXTURE_OF != null && IS_EMISSIVE != null && DOES_BLINK != null && EMISSIVE_ID != null;
+    private static boolean usable = TEXTURE_OF != null && IS_EMISSIVE != null && DOES_BLINK != null && EMISSIVE_ID != null;
 
     /** What each of ETF's textures has been found to show, until ETF drops the texture (it makes new ones at a resource reload). */
     private static final Map<Object, Glow> GLOWS = new WeakHashMap<>();
@@ -95,7 +95,7 @@ public final class EmissiveParts {
 
     /** Whether ETF has a glowing overlay to draw over this part, with the texture these vertices are drawn with. */
     public static boolean glows(Object writer, ModelPart part) {
-        if (!PRESENT || !CONSUMER.isInstance(writer)) {
+        if (!usable || !CONSUMER.isInstance(writer)) {
             return false;
         }
         try {
@@ -110,8 +110,9 @@ public final class EmissiveParts {
             }
             return glow.on(part);
         } catch (Throwable e) {
-            // Plain getters: only an error could come out of them
-            throw new IllegalStateException("Shaders Companion: reading ETF's texture failed", e);
+            usable = false;
+            ShadersCompanion.LOGGER.warn("Shaders Companion: reading Entity Texture Features' textures failed; its emissive textures stay off with Flerovium", e);
+            return false;
         }
     }
 
