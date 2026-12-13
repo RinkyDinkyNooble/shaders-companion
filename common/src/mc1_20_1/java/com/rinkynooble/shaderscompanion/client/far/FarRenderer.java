@@ -8,9 +8,8 @@ import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.client.Gl;
 import com.rinkynooble.shaderscompanion.client.GlState;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import com.rinkynooble.shaderscompanion.client.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.Shaders;
 import java.util.Arrays;
 import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import net.minecraft.client.Camera;
@@ -91,8 +90,8 @@ public final class FarRenderer {
     private static int probe;
 
     private static boolean checked;
-    private static boolean available;
-    private static String problem;
+    /** Why the far terrain can't be drawn on this graphics card, or null. */
+    private static String unsupported;
     static boolean clipControl;
     static boolean indirectCount;
     static boolean arbIndirectCount;
@@ -204,94 +203,48 @@ public final class FarRenderer {
 
     // Capability and programs
 
-    /** Whether the far terrain can be drawn here (OpenGL 4.3, the programs compiled); compiles them on first call. */
-    static boolean available() {
+    /** Why the far terrain can't be drawn on this graphics card, or null (render thread; asked of GL once). */
+    static String unsupported() {
         if (!checked) {
             checked = true;
-            GLCapabilities caps = GL.getCapabilities();
             if (!Gl.hasGl43()) {
-                problem = "needs OpenGL 4.3";
+                unsupported = "it needs OpenGL 4.3";
                 ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: off, it needs OpenGL 4.3 or its extensions (the context reports {})", Gl.versionString());
-                return available = false;
+                return unsupported;
             }
+            GLCapabilities caps = GL.getCapabilities();
             arbClipControl = !caps.OpenGL45 && caps.GL_ARB_clip_control;
             clipControl = caps.OpenGL45 || caps.GL_ARB_clip_control;
             arbIndirectCount = !caps.OpenGL46 && caps.GL_ARB_indirect_parameters;
             indirectCount = caps.OpenGL46 || caps.GL_ARB_indirect_parameters;
-            long start = System.nanoTime();
-            try {
-                selectProgram = link("far select", compile(GL43C.GL_COMPUTE_SHADER, "far_select.csh"));
-                String depthDefine = clipControl ? "" : "#define LOG_DEPTH\n";
-                for (int i = 0; i < 2; i++) {
-                    terrainPrograms[i] = link("far terrain", compile(GL20C.GL_VERTEX_SHADER, "far_terrain.vsh"),
-                            compile(GL20C.GL_FRAGMENT_SHADER, "far_terrain.fsh", depthDefine + (i == 1 ? "#define CLIP\n" : "")));
-                    terrainUniforms[i] = uniforms(terrainPrograms[i], TERRAIN_UNIFORMS);
-                }
-                overlayProgram = link("far overlay", compile(GL20C.GL_VERTEX_SHADER, "far_overlay.vsh"), compile(GL20C.GL_FRAGMENT_SHADER, "far_overlay.fsh"));
-                FarShadow.compile();
-                FarViews.compile();
-            } catch (RuntimeException e) {
-                ShadersCompanion.LOGGER.error("Shaders Companion far terrain: its programs failed; the debug view is off", e);
-                problem = "its shaders failed (see the log)";
-                return available = false;
-            }
+        }
+        return unsupported;
+    }
+
+    /** Compiles the selection's, the layers' and the debug view's programs the first time they are needed; throws if one fails. */
+    private static void ensurePrograms() {
+        if (overlayProgram != 0) {
+            return;
+        }
+        long start = System.nanoTime();
+        if (selectProgram == 0) {
+            selectProgram = Shaders.link("far select", Shaders.compile(GL43C.GL_COMPUTE_SHADER, "far_select.csh"));
             selectUniforms = uniforms(selectProgram, SELECT_UNIFORMS);
-            overlayUniforms = uniforms(overlayProgram, OVERLAY_UNIFORMS);
-            available = true;
-            ShadersCompanion.LOGGER.info("Shaders Companion far terrain: drawing with {}, {}; programs compiled in {} ms",
-                    clipControl ? "reverse Z (glClipControl)" : "logarithmic depth (no glClipControl)",
-                    indirectCount ? "the draw count read from the GPU (indirect parameters)" : "a fixed draw count (no indirect parameters)",
-                    (System.nanoTime() - start) / 1_000_000);
         }
-        return available;
-    }
-
-    static int compile(int type, String name) {
-        return compile(type, name, "");
-    }
-
-    /** Compiles a shader from assets/shaderscompanion/shaders, with defines inserted after its #version line. */
-    static int compile(int type, String name, String defines) {
-        String source;
-        try (InputStream in = FarRenderer.class.getResourceAsStream("/assets/shaderscompanion/shaders/" + name)) {
-            if (in == null) {
-                throw new IllegalStateException("missing shader " + name);
+        String depthDefine = clipControl ? "" : "#define LOG_DEPTH\n";
+        for (int i = 0; i < 2; i++) {
+            if (terrainPrograms[i] == 0) {
+                terrainPrograms[i] = Shaders.link("far terrain", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_terrain.vsh"),
+                        Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_terrain.fsh", depthDefine + (i == 1 ? "#define CLIP\n" : "")));
+                terrainUniforms[i] = uniforms(terrainPrograms[i], TERRAIN_UNIFORMS);
             }
-            source = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new IllegalStateException("can't read shader " + name, e);
         }
-        if (!defines.isEmpty()) {
-            int line = source.indexOf('\n') + 1;
-            source = source.substring(0, line) + defines + source.substring(line);
-        }
-        int id = GL20C.glCreateShader(type);
-        GL20C.glShaderSource(id, source);
-        GL20C.glCompileShader(id);
-        if (GL20C.glGetShaderi(id, GL20C.GL_COMPILE_STATUS) == 0) {
-            String log = GL20C.glGetShaderInfoLog(id);
-            GL20C.glDeleteShader(id);
-            throw new IllegalStateException(name + " failed to compile: " + log);
-        }
-        return id;
-    }
-
-    static int link(String name, int... shaders) {
-        int program = GL20C.glCreateProgram();
-        for (int shader : shaders) {
-            GL20C.glAttachShader(program, shader);
-        }
-        GL20C.glLinkProgram(program);
-        for (int shader : shaders) {
-            GL20C.glDetachShader(program, shader);
-            GL20C.glDeleteShader(shader);
-        }
-        if (GL20C.glGetProgrami(program, GL20C.GL_LINK_STATUS) == 0) {
-            String log = GL20C.glGetProgramInfoLog(program);
-            GL20C.glDeleteProgram(program);
-            throw new IllegalStateException(name + " program failed to link: " + log);
-        }
-        return program;
+        overlayProgram = Shaders.link("far overlay", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_overlay.vsh"), Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_overlay.fsh"));
+        overlayUniforms = uniforms(overlayProgram, OVERLAY_UNIFORMS);
+        ShadersCompanion.LOGGER.info("Shaders Companion far terrain: drawing with {}, {}; programs compiled in {} ms",
+                clipControl ? "reverse Z (glClipControl)" : "logarithmic depth (no glClipControl)",
+                indirectCount ? "the draw count read from the GPU (indirect parameters)" : "a fixed draw count (no indirect parameters)",
+                (System.nanoTime() - start) / 1_000_000);
     }
 
     static int[] uniforms(int program, String[] names) {
@@ -302,16 +255,12 @@ public final class FarRenderer {
         return out;
     }
 
-    /** Why the far terrain can't be drawn, or null. */
-    static String problem() {
-        return problem;
-    }
-
     // Buffers (FarStore's uploads)
 
-    /** The GPU buffers, made on first use (render thread; only while {@link #available}). */
+    /** The GPU buffers, made on first use with the programs that draw from them (render thread; not while {@link #unsupported}). */
     static FarGpuBuffers buffers() {
         if (buffers == null) {
+            ensurePrograms();
             int saved = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
             buffers = new FarGpuBuffers();
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, saved != 0 && GL15C.glIsBuffer(saved) ? saved : 0);
@@ -367,8 +316,8 @@ public final class FarRenderer {
         overlayFramebuffer = 0;
         overlayColor = 0;
         deleteLayer();
-        FarShadow.release();
-        FarViews.release();
+        FarShadow.feature.stop("the far terrain isn't drawn");
+        FarViews.feature.stop("the far terrain isn't drawn");
         // The layers back to 1 x 1 (a pack binding them never gets the missing texture)
         FarTextures.release();
         selectNanos = drawNanos = overlayNanos = -1;
@@ -380,12 +329,17 @@ public final class FarRenderer {
     }
 
     private static void deleteLayer() {
-        if (opaqueFramebuffer != 0) {
-            GL30C.glDeleteFramebuffers(new int[]{opaqueFramebuffer, translucentFramebuffer});
-            GL11C.glDeleteTextures(depth);
-            opaqueFramebuffer = translucentFramebuffer = depth = 0;
-            layerWidth = layerHeight = 0;
+        // Any of the three can be missing after an error half way
+        for (int id : new int[]{opaqueFramebuffer, translucentFramebuffer}) {
+            if (id != 0) {
+                GL30C.glDeleteFramebuffers(id);
+            }
         }
+        if (depth != 0) {
+            GL11C.glDeleteTextures(depth);
+        }
+        opaqueFramebuffer = translucentFramebuffer = depth = 0;
+        layerWidth = layerHeight = 0;
     }
 
     /** Video memory of the far layers' textures, in bytes: the five layer textures and the depth buffer. */
@@ -427,6 +381,10 @@ public final class FarRenderer {
             return;
         }
         idleFrames = 0;
+        FarTerrain.feature.run(() -> drawFrame(camera, view, v, mode, main));
+    }
+
+    private static void drawFrame(Camera camera, Matrix4f view, FarResidency.View v, int mode, RenderTarget main) {
         long start = System.nanoTime();
         glFrames++;
         Saved saved = Saved.capture();
@@ -453,16 +411,11 @@ public final class FarRenderer {
                 FarTextures.writeDrawn(frameCounter, farNear, farFar, v.farRange(), chunkRadius(v.renderDistance()), projection.m00(), projection.m11(),
                         jitterX, jitterY, layerWidth, layerHeight, shadow);
             } else {
-                FarShadow.release();
+                FarShadow.feature.stop("the shader pack doesn't draw the far terrain");
                 FarTextures.writeNotDrawn();
             }
             drewThisFrame = true;
             drawnFor = mode;
-        } catch (RuntimeException e) {
-            problem = "stopped after an error: " + e;
-            available = false;
-            ShadersCompanion.LOGGER.error("Shaders Companion far terrain: drawing stopped after an error", e);
-            FarTextures.writeNotDrawn();
         } finally {
             saved.restore();
         }
@@ -478,14 +431,14 @@ public final class FarRenderer {
         try {
             deleteLayer();
             FarTextures.release();
-            FarShadow.release();
+            FarShadow.feature.stop("the far terrain isn't drawn on screen");
         } finally {
             saved.restore();
         }
     }
 
     /** The info texture says nothing was drawn this frame (written only when the pack binds it and it said otherwise). */
-    private static void notDrawn() {
+    static void notDrawn() {
         if (!FarTextures.notDrawnPending()) {
             return;
         }
@@ -755,8 +708,10 @@ public final class FarRenderer {
             return;
         }
         deleteLayer();
-        FarTextures.ensureSize(width, height);
-        depth = texture(GL30C.GL_DEPTH_COMPONENT32F, width, height);
+        GpuMemory.allocate("the distant land's picture", FarTextures.LAYER_PIXEL_BYTES * width * height + 4L * width * height, () -> {
+            FarTextures.ensureSize(width, height);
+            depth = texture(GL30C.GL_DEPTH_COMPONENT32F, width, height);
+        });
         opaqueFramebuffer = framebuffer(FarTextures.albedo(), FarTextures.data(), "opaque");
         translucentFramebuffer = framebuffer(FarTextures.translucentAlbedo(), FarTextures.translucentData(), "translucent");
         layerWidth = width;
@@ -773,6 +728,7 @@ public final class FarRenderer {
         GL20C.glDrawBuffers(new int[]{GL30C.GL_COLOR_ATTACHMENT0, GL30C.GL_COLOR_ATTACHMENT1, GL30C.GL_COLOR_ATTACHMENT2});
         int status = GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER);
         if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+            GL30C.glDeleteFramebuffers(id);
             throw new IllegalStateException("far " + name + " layer framebuffer incomplete: 0x" + Integer.toHexString(status));
         }
         return id;
@@ -811,9 +767,8 @@ public final class FarRenderer {
             if (commands != 0) {
                 GL15C.glDeleteBuffers(commands);
             }
-            commands = GL15C.glGenBuffers();
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, commands);
-            GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, (long) records * NodeMesh.RANGES * REGIONS * COMMAND_BYTES, GL15C.GL_DYNAMIC_DRAW);
+            commands = 0;
+            commands = GpuMemory.buffer("the far terrain's draw commands", (long) records * NodeMesh.RANGES * REGIONS * COMMAND_BYTES, GL15C.GL_DYNAMIC_DRAW);
             commandRecords = records;
         }
     }
@@ -917,6 +872,10 @@ public final class FarRenderer {
         if (main.width != layerWidth || main.height != layerHeight) {
             return;
         }
+        FarTerrain.feature.run(() -> drawOverlay(mc, main));
+    }
+
+    private static void drawOverlay(Minecraft mc, RenderTarget main) {
         Runnable probe = overlayProbeForChecks;
         if (probe != null) {
             overlayProbeForChecks = null;
@@ -1041,9 +1000,6 @@ public final class FarRenderer {
 
     /** The status line's GPU part. */
     static String status() {
-        if (problem != null) {
-            return "the far terrain can't draw: " + problem;
-        }
         FarGpuBuffers b = buffers;
         if (b == null) {
             return "nothing on the GPU yet";

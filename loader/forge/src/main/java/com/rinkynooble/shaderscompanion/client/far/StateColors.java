@@ -178,7 +178,7 @@ public final class StateColors {
                     // A new pipeline rebuilt the fluid table (Fluids.mergeInto): its colours may differ
                     try {
                         resolve(mc, id);
-                    } catch (RuntimeException e) {
+                    } catch (Throwable t) {
                         inf[id] = inf[id] & 0xFFFF | propertyId(state) << 16;
                     }
                 } else {
@@ -210,11 +210,11 @@ public final class StateColors {
             long t0 = System.nanoTime();
             try {
                 resolve(mc, done);
-            } catch (RuntimeException e) {
-                // A model or tint provider that needs more than is at hand: grey, untinted
+            } catch (Throwable t) {
+                // A model or tint provider that needs more than is at hand, or was made for another version of its mod: grey, untinted
                 if (!loggedFailure) {
                     loggedFailure = true;
-                    ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: no colour for {} ({}); grey instead (logged once)", ids.state(done), e.toString());
+                    ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: no colour for {}; grey instead (logged once)", ids.state(done), t);
                 }
                 Arrays.fill(colours, done * 6, done * 6 + 6, 0xFF808080);
                 info[done] = emission(ids.state(done)) << EMISSION_SHIFT | propertyId(ids.state(done)) << 16;
@@ -447,7 +447,7 @@ public final class StateColors {
         }
         try {
             return Math.max(0, Math.min(15, state.getLightEmission(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)));
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
             return 0;
         }
     }

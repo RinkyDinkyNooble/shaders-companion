@@ -25,6 +25,8 @@ public final class FarTextures {
     /** Far protocol version, in the info texture's first texel. */
     public static final int PROTOCOL = 1;
     public static final int INFO_WIDTH = 12;
+    /** Video memory of the layers' textures a pixel. */
+    public static final long LAYER_PIXEL_BYTES = 4 + 8 + 8 + 4 + 8;
     /** Info texels 4 to 11: the far shadow map's (32 floats). */
     public static final int SHADOW_INFO_FLOATS = 32;
     /** What the pack asked for this frame ({@link #demand}). */
@@ -232,9 +234,9 @@ public final class FarTextures {
         INFO.writeRow(infoBuffer, INFO_WIDTH);
     }
 
-    /** Video memory of the layers, in bytes (32 a pixel). */
+    /** Video memory of the layers, in bytes. */
     public static long layerBytes() {
-        return (long) layerWidth * layerHeight * (4 + 8 + 8 + 4 + 8);
+        return layerWidth * layerHeight * LAYER_PIXEL_BYTES;
     }
 
     /** Dev checks: the info texture's 48 floats ({@link #INFO_WIDTH} texels) as GL holds them (a read back: a stall, for a check only). */

@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -14,6 +15,8 @@ final class MeshClasses {
     private byte[] classes = new byte[256];
     /** Ids whose class is worked out. */
     private int known = 2;
+    /** A mod's block failed to answer (the first one is logged). */
+    private static boolean loggedFailure;
 
     MeshClasses(FarNodes store) {
         this.store = store;
@@ -52,7 +55,8 @@ final class MeshClasses {
         boolean invisible;
         try {
             invisible = state.getRenderShape() == net.minecraft.world.level.block.RenderShape.INVISIBLE && state.getFluidState().isEmpty();
-        } catch (RuntimeException e) {
+        } catch (Throwable t) {
+            failed(state, t);
             invisible = false;
         }
         if ((f & FarNodes.OPEN) != 0) {
@@ -71,7 +75,8 @@ final class MeshClasses {
             try {
                 // A tint provider answers without a world (vanilla's give their default colours); none answers -1
                 tinted = net.minecraft.client.Minecraft.getInstance().getBlockColors().getColor(state, null, null, 0) != -1;
-            } catch (RuntimeException e) {
+            } catch (Throwable t) {
+                failed(state, t);
                 tinted = true;
             }
             try {
@@ -81,12 +86,24 @@ final class MeshClasses {
                         || net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state)
                         .getRenderTypes(state, net.minecraft.util.RandomSource.create(42L), net.minecraftforge.client.model.data.ModelData.EMPTY)
                         .contains(net.minecraft.client.renderer.RenderType.translucent());
-            } catch (RuntimeException e) {
+            } catch (Throwable t) {
+                failed(state, t);
                 translucent = false;
             }
         }
         // Plants without collision (grass, ferns, flowers, crops: bushes) over a face darken it at level 0 (FarMesher)
         boolean plant = (f & FarNodes.THIN) != 0 && state.getBlock() instanceof net.minecraft.world.level.block.BushBlock;
         return (byte) (c | (tinted ? FarMesher.TINTED : 0) | (translucent ? FarMesher.TRANSLUCENT : 0) | (plant ? FarMesher.PLANT : 0));
+    }
+
+    /**
+     * A mod's block, model or tint provider threw, whatever it was (a missing method of another mod's version is an error,
+     * not an exception): the block is drawn without what it didn't say, and the far terrain goes on.
+     */
+    private static void failed(BlockState state, Throwable error) {
+        if (!loggedFailure) {
+            loggedFailure = true;
+            ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: {} can't say how it is drawn; it is taken as a plain block (logged once)", state, error);
+        }
     }
 }

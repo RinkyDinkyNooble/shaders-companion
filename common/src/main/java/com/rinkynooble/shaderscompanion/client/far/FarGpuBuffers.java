@@ -2,6 +2,8 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
+import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.client.GpuMemory;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -21,8 +23,8 @@ import org.lwjgl.opengl.GL43C;
  * <li><b>Geometry</b>: one buffer of uints holding every uploaded mesh as its quads (2 uints a quad, as
  * {@link NodeMesh#quads}) followed by its palette (1 uint an entry), in one allocation per mesh from a first-fit
  * sub-allocator over runs of {@link #UNIT_UINTS} uints. It starts at {@link #FIRST_GEOMETRY_BYTES} and doubles (a copy
- * on the GPU) when an allocation doesn't fit, up to {@code farGpuMb} (at most the GPU's largest shader storage block). A
- * mesh that doesn't fit then waits, and is tried again once a run of its size is free.</li>
+ * on the GPU) when an allocation doesn't fit, up to {@code farGpuMb} (at most the GPU's largest shader storage block, and
+ * no further than the graphics card had memory for). A mesh that doesn't fit then waits, and is tried again once a run of its size is free.</li>
  * <li><b>Node records</b>: {@link #RECORD_INTS} ints per record slot (layout at {@link #record}); a slot whose level
  * is -1 is free. Slots are reused; the selection pass walks slots 0 to {@link #recordHigh}.</li>
  * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers, uploaded
@@ -93,6 +95,10 @@ final class FarGpuBuffers {
     private boolean roomFreed;
     /** The GPU's largest shader storage block in bytes (0: not asked yet; render thread). */
     private static long storageBlockLimit;
+    /** The geometry buffer's size when the graphics card had no memory for a larger one; it stays there until the buffers are made again. */
+    private long cardLimit = Long.MAX_VALUE;
+    /** The player was told that the card is full (once a game). */
+    private static boolean cardFullTold;
 
     // Statistics
     long quadsOnGpu;
@@ -113,20 +119,25 @@ final class FarGpuBuffers {
     long lastSecondBytes;
 
     FarGpuBuffers() {
-        geometryBytes = Math.min(FIRST_GEOMETRY_BYTES, maxGeometryBytes());
-        geometry = newBuffer(geometryBytes);
-        free.put(0, (int) (geometryBytes / UNIT_BYTES));
-        recordCapacity = FIRST_RECORDS;
-        records = newBuffer((long) recordCapacity * RECORD_BYTES);
-        clearRecords(0, recordCapacity);
-        instanceIds = newInstanceIds(recordCapacity);
-        colours = newBuffer(16);
-        info = newBuffer(16);
-        biomes = newBuffer(16);
+        try {
+            geometryBytes = Math.min(FIRST_GEOMETRY_BYTES, maxGeometryBytes());
+            geometry = newBuffer(geometryBytes);
+            free.put(0, (int) (geometryBytes / UNIT_BYTES));
+            recordCapacity = FIRST_RECORDS;
+            records = newBuffer((long) recordCapacity * RECORD_BYTES);
+            clearRecords(0, recordCapacity);
+            instanceIds = newInstanceIds(recordCapacity);
+            colours = newBuffer(16);
+            info = newBuffer(16);
+            biomes = newBuffer(16);
+        } catch (RuntimeException e) {
+            delete();
+            throw e;
+        }
     }
 
-    /** farGpuMb in bytes, within the GPU's largest shader storage block (logged once when that limits it). */
-    private static long maxGeometryBytes() {
+    /** farGpuMb in bytes, within the GPU's largest shader storage block (logged once when that limits it) and what the card has room for. */
+    private long maxGeometryBytes() {
         long wanted = (long) Config.FAR_GPU_MB.get() << 20;
         if (storageBlockLimit == 0) {
             long limit = GL32C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
@@ -136,16 +147,12 @@ final class FarGpuBuffers {
                         wanted >> 20, storageBlockLimit >> 20);
             }
         }
-        return Math.min(wanted, storageBlockLimit);
+        return Math.min(Math.min(wanted, storageBlockLimit), cardLimit);
     }
 
     /** A buffer of this size with undefined contents (bound and unbound on GL_COPY_WRITE_BUFFER: the caller saves it). */
     private static int newBuffer(long bytes) {
-        int id = GL15C.glGenBuffers();
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, id);
-        GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, bytes, GL15C.GL_DYNAMIC_DRAW);
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
-        return id;
+        return GpuMemory.buffer("the distant land", bytes, GL15C.GL_DYNAMIC_DRAW);
     }
 
     private static int newInstanceIds(int count) {
@@ -433,7 +440,11 @@ final class FarGpuBuffers {
         }
         if (recordHigh >= recordCapacity) {
             int capacity = recordCapacity * 2;
-            int bigger = newBuffer((long) capacity * RECORD_BYTES);
+            int bigger = GpuMemory.tryBuffer((long) capacity * RECORD_BYTES, GL15C.GL_DYNAMIC_DRAW);
+            if (bigger == 0) {
+                cardFull();
+                return -1;
+            }
             copy(records, bigger, (long) recordCapacity * RECORD_BYTES);
             GL15C.glDeleteBuffers(records);
             records = bigger;
@@ -485,7 +496,7 @@ final class FarGpuBuffers {
         free.put(start, units);
     }
 
-    /** Doubles the geometry buffer (copied on the GPU), up to farGpuMb; false when it is there already. */
+    /** Doubles the geometry buffer (copied on the GPU), up to farGpuMb; false when it is there already, or the card has no room. */
     private boolean grow() {
         long max = maxGeometryBytes();
         if (geometryBytes >= max) {
@@ -493,8 +504,14 @@ final class FarGpuBuffers {
         }
         long bigger = Math.min(max, geometryBytes * 2);
         long start = System.nanoTime();
-        int buffer = newBuffer(bigger);
-        copy(geometry, buffer, geometryBytes);
+        int buffer = GpuMemory.tryBuffer(bigger, GL15C.GL_DYNAMIC_DRAW);
+        if (buffer == 0 || !GpuMemory.fits(() -> copy(geometry, buffer, geometryBytes))) {
+            if (buffer != 0) {
+                GL15C.glDeleteBuffers(buffer);
+            }
+            cardFull();
+            return false;
+        }
         GL15C.glDeleteBuffers(geometry);
         geometry = buffer;
         int oldUnits = (int) (geometryBytes / UNIT_BYTES);
@@ -506,6 +523,17 @@ final class FarGpuBuffers {
         ShadersCompanion.LOGGER.info("Shaders Companion far terrain: geometry buffer grown to {} MB in {} us (the render thread's part of the copy)", bigger >> 20,
                 (System.nanoTime() - start) / 1000);
         return true;
+    }
+
+    /** The graphics card has no memory left for more geometry: what is there stays, and the player is told once. */
+    private void cardFull() {
+        cardLimit = geometryBytes;
+        ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the graphics card has no memory left for more than {} MB of geometry", geometryBytes >> 20);
+        if (!cardFullTold) {
+            cardFullTold = true;
+            Feature.chat.accept("Shaders Companion: the graphics card has no memory left for all of Horizon Terrain, so the farthest land is left out."
+                    + " A shorter farRange, a lower resolution or smaller shadow maps need less.");
+        }
     }
 
     private static void copy(int from, int to, long bytes) {

@@ -3,7 +3,10 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
+import com.rinkynooble.shaderscompanion.client.Feature;
 import com.rinkynooble.shaderscompanion.client.Gl;
+import com.rinkynooble.shaderscompanion.client.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.Shaders;
 import java.util.Arrays;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
@@ -36,8 +39,11 @@ import org.lwjgl.opengl.GL46C;
  * commands a node record at first; when a view selected more (its counters, read back a few frames later, say so) the
  * regions grow to every range of every record. Every GL binding the far work touches is read in {@link #beginFrame}
  * and put back in {@link #endFrame} ({@link FarRenderer.Saved}, and the first clip distance).
+ * <p>
+ * An error here takes the far terrain out of the views alone ({@link #feature}).
  */
 public final class FarViews {
+    static final Feature feature = new Feature("Horizon Terrain in reflections", FarViews::release);
     private static final int COMMAND_BYTES = 20;
     /** Each view's counters (opaque and translucent commands, the rest unused, nodes, quads) take this much of their buffer. */
     private static final int COUNTER_STRIDE = 256;
@@ -57,7 +63,6 @@ public final class FarViews {
 
     /** The shader pack reads the cube or the mirror view (CubeView, each frame): the far store keeps the far terrain for them. */
     private static boolean viewsRead;
-    private static String problem;
 
     // Buffers
     private static int commands;
@@ -115,13 +120,6 @@ public final class FarViews {
     private FarViews() {
     }
 
-    /** Compiles the program (from FarRenderer.available, with its programs). */
-    static void compile() {
-        program = FarRenderer.link("far view", FarRenderer.compile(GL20C.GL_VERTEX_SHADER, "far_terrain.vsh", "#define VIEW\n"),
-                FarRenderer.compile(GL20C.GL_FRAGMENT_SHADER, "far_view.fsh", ""));
-        uniforms = FarRenderer.uniforms(program, UNIFORMS);
-    }
-
     /** CubeView, each frame: whether the shader pack reads the cube or the mirror view. */
     public static void viewsRead(boolean read) {
         viewsRead = read;
@@ -134,7 +132,7 @@ public final class FarViews {
 
     /** Whether the far terrain can be drawn into this frame's views (the far store has it on for them, on the GPU). */
     public static boolean wanted() {
-        return problem == null && FarTerrain.viewsDraw() && FarRenderer.hasBuffers() && FarRenderer.problem() == null;
+        return !feature.failing() && FarTerrain.viewsDraw() && FarRenderer.hasBuffers();
     }
 
     /** How far the far terrain reaches from the camera (blocks) while {@link #wanted}, 0 otherwise. */
@@ -158,11 +156,13 @@ public final class FarViews {
         }
         saved = FarRenderer.Saved.capture();
         clipBefore = GL11C.glIsEnabled(GL30C.GL_CLIP_DISTANCE0);
-        try {
+        boolean ready = feature.run(() -> {
+            feature.link();
+            ensureProgram();
             readBack();
             ensureBuffers(Math.min(maxViews, MAX_VIEWS), FarRenderer.buffers().recordCapacity);
-        } catch (RuntimeException e) {
-            fail(e);
+        });
+        if (!ready) {
             restore();
             return false;
         }
@@ -193,61 +193,59 @@ public final class FarViews {
             return -1;
         }
         int s = used;
-        try {
-            FarGpuBuffers b = FarRenderer.buffers();
-            drawMatrix.get(drawMatrices[s]);
-            cutOn[s] = cut != null;
-            if (cut != null) {
-                System.arraycopy(cut, 0, cuts[s], 0, 4);
-            }
-            waterCuts[s] = cut != null && levelPlane ? 1.0F : 0.0F;
-            eyes[s][0] = eyeX;
-            eyes[s][1] = eyeY;
-            eyes[s][2] = eyeZ;
-            if (stampThisFrame) {
-                // A slot whose stamps are still pending keeps its record of them until they are read
-                issued[ring][s] = 0;
-                mirrorView[ring][s] = mirror;
-            }
-            stamp(s, 0);
-            // The view's counters to zero, and its commands where the draw count isn't read from the GPU
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, counts);
-            GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) s * COUNTER_STRIDE, new int[8]);
-            if (!FarRenderer.indirectCount) {
-                GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, commands);
-                GL43C.glClearBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, sliceOffset(s), sliceBytes(), GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT,
-                        (java.nio.ByteBuffer) null);
-            }
-            Gl.useProgram(FarRenderer.selectProgram);
-            int[] u = FarRenderer.selectUniforms;
-            GL20C.glUniform3i(u[0], bx, by, bz);
-            GL20C.glUniform3f(u[1], fx, fy, fz);
-            GL20C.glUniform1f(u[2], (float) view.k());
-            GL20C.glUniform1f(u[3], view.farRange());
-            GL20C.glUniform1i(u[4], FarRenderer.topLevel(view));
-            GL20C.glUniform1f(u[5], FarRenderer.chunkRadius(view.renderDistance()));
-            GL20C.glUniform4fv(u[6], FarRenderer.frustumPlanes(cull, cut));
-            GL20C.glUniform1i(u[7], b.recordHigh);
-            GL20C.glUniform1i(u[8], capacity);
-            GL20C.glUniform1i(u[9], 0);
-            GL20C.glUniform1f(u[10], 0.0F);
-            GL20C.glUniform1i(u[11], 0);
-            GL20C.glUniform3f(u[12], eyeX, eyeY, eyeZ);
-            GL20C.glUniform1i(u[13], 1);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, b.records);
-            GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 2, commands, sliceOffset(s), sliceBytes());
-            GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 3, counts, (long) s * COUNTER_STRIDE, 32);
-            if (b.recordHigh > 0) {
-                GL43C.glDispatchCompute((b.recordHigh + 63) / 64, 1, 1);
-            }
-            GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
-            stamp(s, 1);
-            used = s + 1;
-            return s;
-        } catch (RuntimeException e) {
-            fail(e);
-            return -1;
+        return feature.run(() -> selectInto(s, cull, drawMatrix, eyeX, eyeY, eyeZ, cut, levelPlane, mirror)) ? s : -1;
+    }
+
+    private static void selectInto(int s, Matrix4f cull, Matrix4f drawMatrix, float eyeX, float eyeY, float eyeZ, float[] cut, boolean levelPlane, boolean mirror) {
+        FarGpuBuffers b = FarRenderer.buffers();
+        drawMatrix.get(drawMatrices[s]);
+        cutOn[s] = cut != null;
+        if (cut != null) {
+            System.arraycopy(cut, 0, cuts[s], 0, 4);
         }
+        waterCuts[s] = cut != null && levelPlane ? 1.0F : 0.0F;
+        eyes[s][0] = eyeX;
+        eyes[s][1] = eyeY;
+        eyes[s][2] = eyeZ;
+        if (stampThisFrame) {
+            // A slot whose stamps are still pending keeps its record of them until they are read
+            issued[ring][s] = 0;
+            mirrorView[ring][s] = mirror;
+        }
+        stamp(s, 0);
+        // The view's counters to zero, and its commands where the draw count isn't read from the GPU
+        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, counts);
+        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) s * COUNTER_STRIDE, new int[8]);
+        if (!FarRenderer.indirectCount) {
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, commands);
+            GL43C.glClearBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, sliceOffset(s), sliceBytes(), GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT,
+                    (java.nio.ByteBuffer) null);
+        }
+        Gl.useProgram(FarRenderer.selectProgram);
+        int[] u = FarRenderer.selectUniforms;
+        GL20C.glUniform3i(u[0], bx, by, bz);
+        GL20C.glUniform3f(u[1], fx, fy, fz);
+        GL20C.glUniform1f(u[2], (float) view.k());
+        GL20C.glUniform1f(u[3], view.farRange());
+        GL20C.glUniform1i(u[4], FarRenderer.topLevel(view));
+        GL20C.glUniform1f(u[5], FarRenderer.chunkRadius(view.renderDistance()));
+        GL20C.glUniform4fv(u[6], FarRenderer.frustumPlanes(cull, cut));
+        GL20C.glUniform1i(u[7], b.recordHigh);
+        GL20C.glUniform1i(u[8], capacity);
+        GL20C.glUniform1i(u[9], 0);
+        GL20C.glUniform1f(u[10], 0.0F);
+        GL20C.glUniform1i(u[11], 0);
+        GL20C.glUniform3f(u[12], eyeX, eyeY, eyeZ);
+        GL20C.glUniform1i(u[13], 1);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, b.records);
+        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 2, commands, sliceOffset(s), sliceBytes());
+        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 3, counts, (long) s * COUNTER_STRIDE, 32);
+        if (b.recordHigh > 0) {
+            GL43C.glDispatchCompute((b.recordHigh + 63) / 64, 1, 1);
+        }
+        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
+        stamp(s, 1);
+        used = s + 1;
     }
 
     /**
@@ -259,92 +257,92 @@ public final class FarViews {
      * @param near     the views' near plane
      */
     public static void draw(int s, boolean translucent, float logDepth, float near) {
-        if (!active || s < 0 || s >= used || problem != null) {
-            return;
+        if (active && s >= 0 && s < used) {
+            feature.run(() -> drawSelected(s, translucent, logDepth, near));
         }
-        try {
-            FarGpuBuffers b = FarRenderer.buffers();
-            stamp(s, translucent ? 4 : 2);
-            Gl.useProgram(program);
-            int[] t = uniforms;
-            double k = view.k();
-            GL20C.glUniformMatrix4fv(t[0], false, drawMatrices[s]);
-            GL20C.glUniform3i(t[1], bx, by, bz);
-            GL20C.glUniform3f(t[2], fx, fy, fz);
-            GL20C.glUniform1i(t[3], b.stateCount);
-            GL20C.glUniform1i(t[4], b.biomeCount);
-            GL20C.glUniform1i(t[5], translucent ? 1 : 0);
-            GL20C.glUniform1f(t[6], Float.isNaN(FarRenderer.plantShadeForChecks) ? FarRenderer.PLANT_SHADE : FarRenderer.plantShadeForChecks);
-            GL20C.glUniform2f(t[7], (float) (k * 1.25), (float) Math.max(k * 1.25 + 1.0, k * 2.0 - Node.SIZE));
-            if (cutOn[s]) {
-                GL20C.glUniform4f(t[8], cuts[s][0], cuts[s][1], cuts[s][2], cuts[s][3]);
-            } else {
-                GL20C.glUniform4f(t[8], 0.0F, 0.0F, 0.0F, 1.0F);
-            }
-            GL20C.glUniform1i(t[9], StateColors.waterState());
-            GL20C.glUniform1f(t[10], waterCuts[s]);
-            GL20C.glUniform1f(t[11], FarRenderer.chunkRadius(view.renderDistance()));
-            GL20C.glUniform3f(t[12], eyes[s][0], eyes[s][1], eyes[s][2]);
-            GL20C.glUniform1f(t[13], logDepth);
-            GL20C.glUniform1f(t[14], near);
-            GL20C.glUniform1i(t[15], FarRenderer.seaLevel());
-            GL20C.glUniform1f(t[16], FarRenderer.waterSurfaceOff ? 0.0F : 1.0F);
-            if (cutOn[s]) {
-                GL11C.glEnable(GL30C.GL_CLIP_DISTANCE0);
-            }
-            FarRenderer.ensureVao();
-            GlStateManager._glBindVertexArray(FarRenderer.vao);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, b.geometry);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, b.records);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, b.colours);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, b.info);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 6, b.biomes);
-            GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands);
-            if (FarRenderer.indirectCount) {
-                GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, counts);
-            }
-            long offset = sliceOffset(s) + (translucent ? (long) capacity * COMMAND_BYTES : 0L);
-            long countOffset = (long) s * COUNTER_STRIDE + (translucent ? 4L : 0L);
-            if (!FarRenderer.indirectCount) {
-                GL43C.glMultiDrawElementsIndirect(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, capacity, COMMAND_BYTES);
-            } else if (FarRenderer.arbIndirectCount) {
-                ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, countOffset, capacity, COMMAND_BYTES);
-            } else {
-                GL46C.glMultiDrawElementsIndirectCount(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, countOffset, capacity, COMMAND_BYTES);
-            }
-            if (cutOn[s]) {
-                GL11C.glDisable(GL30C.GL_CLIP_DISTANCE0);
-            }
-            stamp(s, translucent ? 5 : 3);
-        } catch (RuntimeException e) {
-            fail(e);
+    }
+
+    private static void drawSelected(int s, boolean translucent, float logDepth, float near) {
+        FarGpuBuffers b = FarRenderer.buffers();
+        stamp(s, translucent ? 4 : 2);
+        Gl.useProgram(program);
+        int[] t = uniforms;
+        double k = view.k();
+        GL20C.glUniformMatrix4fv(t[0], false, drawMatrices[s]);
+        GL20C.glUniform3i(t[1], bx, by, bz);
+        GL20C.glUniform3f(t[2], fx, fy, fz);
+        GL20C.glUniform1i(t[3], b.stateCount);
+        GL20C.glUniform1i(t[4], b.biomeCount);
+        GL20C.glUniform1i(t[5], translucent ? 1 : 0);
+        GL20C.glUniform1f(t[6], Float.isNaN(FarRenderer.plantShadeForChecks) ? FarRenderer.PLANT_SHADE : FarRenderer.plantShadeForChecks);
+        GL20C.glUniform2f(t[7], (float) (k * 1.25), (float) Math.max(k * 1.25 + 1.0, k * 2.0 - Node.SIZE));
+        if (cutOn[s]) {
+            GL20C.glUniform4f(t[8], cuts[s][0], cuts[s][1], cuts[s][2], cuts[s][3]);
+        } else {
+            GL20C.glUniform4f(t[8], 0.0F, 0.0F, 0.0F, 1.0F);
         }
+        GL20C.glUniform1i(t[9], StateColors.waterState());
+        GL20C.glUniform1f(t[10], waterCuts[s]);
+        GL20C.glUniform1f(t[11], FarRenderer.chunkRadius(view.renderDistance()));
+        GL20C.glUniform3f(t[12], eyes[s][0], eyes[s][1], eyes[s][2]);
+        GL20C.glUniform1f(t[13], logDepth);
+        GL20C.glUniform1f(t[14], near);
+        GL20C.glUniform1i(t[15], FarRenderer.seaLevel());
+        GL20C.glUniform1f(t[16], FarRenderer.waterSurfaceOff ? 0.0F : 1.0F);
+        if (cutOn[s]) {
+            GL11C.glEnable(GL30C.GL_CLIP_DISTANCE0);
+        }
+        FarRenderer.ensureVao();
+        GlStateManager._glBindVertexArray(FarRenderer.vao);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 0, b.geometry);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, b.records);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, b.colours);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, b.info);
+        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 6, b.biomes);
+        GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands);
+        if (FarRenderer.indirectCount) {
+            GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, counts);
+        }
+        long offset = sliceOffset(s) + (translucent ? (long) capacity * COMMAND_BYTES : 0L);
+        long countOffset = (long) s * COUNTER_STRIDE + (translucent ? 4L : 0L);
+        if (!FarRenderer.indirectCount) {
+            GL43C.glMultiDrawElementsIndirect(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, capacity, COMMAND_BYTES);
+        } else if (FarRenderer.arbIndirectCount) {
+            ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, countOffset, capacity, COMMAND_BYTES);
+        } else {
+            GL46C.glMultiDrawElementsIndirectCount(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT, offset, countOffset, capacity, COMMAND_BYTES);
+        }
+        if (cutOn[s]) {
+            GL11C.glDisable(GL30C.GL_CLIP_DISTANCE0);
+        }
+        stamp(s, translucent ? 5 : 3);
     }
 
     /** Ends the frame's views: the counters copied for reading back, the GL state put back. */
     public static void endFrame() {
-        if (!active) {
+        if (saved == null) {
             return;
         }
-        try {
-            if (used > 0 && fences[ring] == 0) {
-                GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, counts);
-                GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, readback[ring]);
-                GL31C.glCopyBufferSubData(GL31C.GL_COPY_READ_BUFFER, GL31C.GL_COPY_WRITE_BUFFER, 0, 0, (long) used * COUNTER_STRIDE);
-                fences[ring] = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-                readbackViews[ring] = used;
-            }
-            if (stampThisFrame && used > 0) {
-                stampsPending[ring] = true;
-                stampViews[ring] = used;
-            }
-            ring = (ring + 1) % RING;
-            drewThisFrame = used > 0;
-        } catch (RuntimeException e) {
-            fail(e);
-        } finally {
-            restore();
+        if (active) {
+            feature.run(FarViews::finish);
         }
+        restore();
+    }
+
+    private static void finish() {
+        if (used > 0 && fences[ring] == 0) {
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, counts);
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, readback[ring]);
+            GL31C.glCopyBufferSubData(GL31C.GL_COPY_READ_BUFFER, GL31C.GL_COPY_WRITE_BUFFER, 0, 0, (long) used * COUNTER_STRIDE);
+            fences[ring] = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            readbackViews[ring] = used;
+        }
+        if (stampThisFrame && used > 0) {
+            stampsPending[ring] = true;
+            stampViews[ring] = used;
+        }
+        ring = (ring + 1) % RING;
+        drewThisFrame = used > 0;
     }
 
     private static void restore() {
@@ -378,10 +376,11 @@ public final class FarViews {
         return 2L * capacity * COMMAND_BYTES;
     }
 
-    private static void fail(RuntimeException e) {
-        if (problem == null) {
-            problem = "stopped after an error: " + e;
-            ShadersCompanion.LOGGER.error("Shaders Companion far terrain in the views: stopped after an error", e);
+    private static void ensureProgram() {
+        if (program == 0) {
+            program = Shaders.link("far view", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_terrain.vsh", "#define VIEW\n"),
+                    Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_view.fsh"));
+            uniforms = FarRenderer.uniforms(program, UNIFORMS);
         }
     }
 
@@ -408,11 +407,10 @@ public final class FarViews {
         if (commands != 0) {
             GL15C.glDeleteBuffers(commands);
         }
-        commands = GL15C.glGenBuffers();
+        commands = 0;
         capacity = wanted;
         slices = wantedSlices;
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, commands);
-        GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, slices * sliceBytes(), GL15C.GL_DYNAMIC_DRAW);
+        commands = GpuMemory.buffer("the distant land's draw commands in reflections", slices * sliceBytes(), GL15C.GL_DYNAMIC_DRAW);
     }
 
     /** Reads finished counters (a view that selected more than its regions hold grows them) and timestamps; never waits. */
@@ -506,8 +504,9 @@ public final class FarViews {
         return GL33C.glGetQueryObjecti64(queries[base + to], GL15C.GL_QUERY_RESULT) - GL33C.glGetQueryObjecti64(queries[base + from], GL15C.GL_QUERY_RESULT);
     }
 
-    /** Frees the buffers (the far terrain's GPU path went off). */
-    static void release() {
+    /** Frees the buffers (the far terrain's GPU path went off, or an error: {@link #endFrame} still puts the GL state back). */
+    private static void release() {
+        active = false;
         if (commands != 0) {
             GL15C.glDeleteBuffers(commands);
             commands = 0;
@@ -541,8 +540,8 @@ public final class FarViews {
 
     /** The status line's part for the views (FarStore's "Far terrain:" line). */
     static String status() {
-        if (problem != null) {
-            return "can't draw: " + problem;
+        if (feature.failing()) {
+            return feature.off();
         }
         if (!Config.FAR_TERRAIN_IN_VIEWS.get()) {
             return "off (farTerrainInViews)";
@@ -578,7 +577,7 @@ public final class FarViews {
         }
         out[9] = m;
         out[10] = capacity;
-        out[11] = problem == null ? 0 : 1;
+        out[11] = feature.failing() ? 1 : 0;
         timedFrames = 0;
         countedFrames = 0;
         return out;

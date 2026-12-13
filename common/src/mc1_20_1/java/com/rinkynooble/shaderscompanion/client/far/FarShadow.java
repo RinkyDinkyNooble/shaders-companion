@@ -3,7 +3,10 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.client.Feature;
 import com.rinkynooble.shaderscompanion.client.Gl;
+import com.rinkynooble.shaderscompanion.client.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.Shaders;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -47,8 +50,11 @@ import org.lwjgl.opengl.GL46C;
  * when the light has turned far enough that a shadow of a {@link #CASTER_HEIGHT}-block caster would move half a texel
  * in it, or when meshes were uploaded and some frames have passed ({@link #UPLOAD_FRAMES}); otherwise it is kept, and
  * the info texture's matrices map this frame's player space into it.
+ * <p>
+ * An error here takes only the far shadow map away ({@link #feature}): the info texture then has none.
  */
 final class FarShadow {
+    static final Feature feature = new Feature("Horizon Terrain's shadows", FarShadow::release);
     static final int CASCADES = 2;
     /** Cascade 0's reach around the camera, in blocks (in the light's plane). */
     private static final double NEAR_REACH = 512.0;
@@ -113,13 +119,6 @@ final class FarShadow {
     private FarShadow() {
     }
 
-    /** Compiles the program (from FarRenderer.available, with its programs). */
-    static void compile() {
-        program = FarRenderer.link("far shadow", FarRenderer.compile(GL20C.GL_VERTEX_SHADER, "far_shadow.vsh"),
-                FarRenderer.compile(GL20C.GL_FRAGMENT_SHADER, "far_shadow.fsh"));
-        uniforms = FarRenderer.uniforms(program, UNIFORMS);
-    }
-
     /**
      * The frame's part, after the far terrain's own draw (in its saved GL state): nothing unless the pack binds the
      * shadow map; then redraws a cascade if one is due and returns the info texture's texels 4 to 11 for this frame, or
@@ -128,9 +127,16 @@ final class FarShadow {
     static float[] frame(Vec3 camera, FarResidency.View v, FarGpuBuffers b, int top) {
         frame++;
         if (!FarTextures.shadowWanted()) {
-            release();
+            feature.stop("the shader pack doesn't read it");
             return null;
         }
+        float[][] info = new float[1][];
+        feature.run(() -> info[0] = update(camera, v, b, top));
+        return info[0];
+    }
+
+    private static float[] update(Vec3 camera, FarResidency.View v, FarGpuBuffers b, int top) {
+        feature.link();
         Matrix4f modelView = ShadowRenderer.MODELVIEW;
         if (modelView == null) {
             why = "no shadow pass has run yet";
@@ -156,6 +162,7 @@ final class FarShadow {
             buffersGeneration = b.generation;
             valid[0] = valid[1] = false;
         }
+        ensureProgram();
         ensureTarget(size);
         ensureCommands(b);
         framesSince++;
@@ -404,9 +411,16 @@ final class FarShadow {
         return mask;
     }
 
+    private static void ensureProgram() {
+        if (program == 0) {
+            program = Shaders.link("far shadow", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_shadow.vsh"), Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_shadow.fsh"));
+            uniforms = FarRenderer.uniforms(program, UNIFORMS);
+        }
+    }
+
     /** The texture at 2N x N and its depth-only framebuffer. */
     private static void ensureTarget(int size) {
-        FarTextures.ensureShadowSize(size * 2, size);
+        GpuMemory.allocate("the distant shadows", 8L * size * size, () -> FarTextures.ensureShadowSize(size * 2, size));
         if (framebuffer != 0 && framebufferSize == size) {
             return;
         }
@@ -444,9 +458,8 @@ final class FarShadow {
             if (commands != 0) {
                 GL15C.glDeleteBuffers(commands);
             }
-            commands = GL15C.glGenBuffers();
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, commands);
-            GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, (long) b.recordCapacity * NodeMesh.RANGES * 20, GL15C.GL_DYNAMIC_DRAW);
+            commands = 0;
+            commands = GpuMemory.buffer("the distant shadows' draw commands", (long) b.recordCapacity * NodeMesh.RANGES * 20, GL15C.GL_DYNAMIC_DRAW);
             commandRecords = b.recordCapacity;
         }
     }
@@ -479,9 +492,6 @@ final class FarShadow {
 
     /** Frees the map, its framebuffer and buffers (the pack stopped binding it, or far terrain went off). */
     static void release() {
-        if (framebuffer == 0 && counts == 0) {
-            return;
-        }
         if (framebuffer != 0) {
             GL30C.glDeleteFramebuffers(framebuffer);
             framebuffer = 0;
@@ -519,6 +529,9 @@ final class FarShadow {
 
     /** The status line's part, or "" while the pack doesn't bind the map. */
     static String status() {
+        if (feature.failing()) {
+            return "; far shadow map: " + feature.off();
+        }
         if (framebuffer == 0) {
             return "";
         }
