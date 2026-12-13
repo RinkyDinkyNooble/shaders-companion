@@ -1,5 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -11,7 +13,6 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -27,8 +28,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
-import net.minecraft.world.level.lighting.LightEngine;
-import net.minecraft.world.phys.shapes.Shapes;
 
 /**
  * Closed doors and trapdoors keep the light out of the rooms they close. Minecraft's light engine lets light through them,
@@ -106,7 +105,7 @@ public final class DoorLight {
 
     /** Whether the section (packed) holds corrected cells. */
     public static boolean hasSection(long section) {
-        ChunkLight chunk = chunks.get(ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section)));
+        ChunkLight chunk = chunks.get(ChunkCoords.pack(SectionPos.x(section), SectionPos.z(section)));
         return chunk != null && chunk.sections.contains(section);
     }
 
@@ -143,7 +142,7 @@ public final class DoorLight {
     public static void sectionChanged(int x, int y, int z) {
         if (level != null) {
             toScan.add(SectionPos.asLong(x, y, z));
-            noteChange(ChunkPos.asLong(x, z));
+            noteChange(ChunkCoords.pack(x, z));
         }
     }
 
@@ -238,16 +237,15 @@ public final class DoorLight {
     }
 
     private static void rebuild(LongOpenHashSet sections) {
-        LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
         for (long section : sections) {
-            renderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
+            ClientCalls.rebuildSection(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
         }
     }
 
     /** Every loaded section near the camera, when the fix starts in a world already loaded. */
     private static void scanLoaded(Minecraft mc) {
         int radius = mc.options.getEffectiveRenderDistance() + 1;
-        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : mc.gameRenderer.getMainCamera().getBlockPosition());
+        SectionPos centre = SectionPos.of(mc.player != null ? mc.player.blockPosition() : ClientCalls.block(ClientCalls.camera()));
         for (int x = centre.x() - radius; x <= centre.x() + radius; x++) {
             for (int z = centre.z() - radius; z <= centre.z() + radius; z++) {
                 LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
@@ -290,7 +288,7 @@ public final class DoorLight {
         }
         LongOpenHashSet before = found == null ? doorsBySection.remove(key) : doorsBySection.put(key, found);
         if (before == null ? found != null : !before.equals(found)) {
-            noteChange(ChunkPos.asLong(sx, sz));
+            noteChange(ChunkCoords.pack(sx, sz));
         }
     }
 
@@ -325,7 +323,7 @@ public final class DoorLight {
         doorsBySection.keySet().removeIf((long section) -> {
             boolean gone = !level.hasChunk(SectionPos.x(section), SectionPos.z(section));
             if (gone) {
-                changed.add(ChunkPos.asLong(SectionPos.x(section), SectionPos.z(section)));
+                changed.add(ChunkCoords.pack(SectionPos.x(section), SectionPos.z(section)));
             }
             return gone;
         });
@@ -340,7 +338,7 @@ public final class DoorLight {
         for (long chunk : changed) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    long near = ChunkPos.asLong(ChunkPos.getX(chunk) + dx, ChunkPos.getZ(chunk) + dz);
+                    long near = ChunkCoords.pack(ChunkPos.getX(chunk) + dx, ChunkPos.getZ(chunk) + dz);
                     if (chunks.containsKey(near) || !doorsNear(near).isEmpty()) {
                         todo.add(near);
                     }
@@ -357,7 +355,7 @@ public final class DoorLight {
         LongArrayList near = new LongArrayList();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                LongArrayList doors = passDoorsByChunk.get(ChunkPos.asLong(ChunkPos.getX(chunk) + dx, ChunkPos.getZ(chunk) + dz));
+                LongArrayList doors = passDoorsByChunk.get(ChunkCoords.pack(ChunkPos.getX(chunk) + dx, ChunkPos.getZ(chunk) + dz));
                 if (doors != null) {
                     near.addAll(doors);
                 }
@@ -422,7 +420,7 @@ public final class DoorLight {
     }
 
     private static long chunkOf(long pos) {
-        return ChunkPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
+        return ChunkCoords.pack(BlockPos.getX(pos) >> 4, BlockPos.getZ(pos) >> 4);
     }
 
     private static void markAround(LongOpenHashSet sections, long pos) {
@@ -516,20 +514,19 @@ public final class DoorLight {
 
         @Override
         public int emission(long pos) {
-            return this.sky() ? 0 : this.level.getBlockState(this.to.set(pos)).getLightEmission(this.level, this.to);
+            return this.sky() ? 0 : ClientPlatform.INSTANCE.lightEmission(this.level.getBlockState(this.to.set(pos)), this.level, this.to);
         }
 
         @Override
         public int opacity(long pos) {
-            return this.level.getBlockState(this.to.set(pos)).getLightBlock(this.level, this.to);
+            return LightCalls.opacity(this.level.getBlockState(this.to.set(pos)), this.level, this.to);
         }
 
         @Override
         public boolean passes(long start, long end, Direction direction) {
             BlockState fromState = this.level.getBlockState(this.from.set(start));
             BlockState toState = this.level.getBlockState(this.to.set(end));
-            return !Shapes.faceShapeOccludes(LightEngine.getOcclusionShape(this.level, this.from, fromState, direction),
-                    LightEngine.getOcclusionShape(this.level, this.to, toState, direction.getOpposite()));
+            return LightCalls.passes(this.level, this.from, fromState, this.to, toState, direction);
         }
     }
 

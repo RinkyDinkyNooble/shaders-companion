@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -236,9 +237,9 @@ final class LensDrops {
     static void frame(Camera camera, long now) {
         Minecraft mc = Minecraft.getInstance();
         aspect = mc.getWindow().getHeight() > 0 ? (float) mc.getWindow().getWidth() / mc.getWindow().getHeight() : aspect;
-        float yaw = camera.getYRot();
-        float pitch = camera.getXRot();
-        Vec3 position = camera.getPosition();
+        float yaw = ClientCalls.yaw(camera);
+        float pitch = ClientCalls.pitch(camera);
+        Vec3 position = ClientCalls.position(camera);
         float seconds = (now - lastNanos) / 1.0e9F;
         int level = System.identityHashCode(mc.level);
         if (level != lastLevel) {
@@ -250,16 +251,16 @@ final class LensDrops {
         boolean teleported = leap && (now - lastLeap > START_NANOS || moved > FASTEST * tick);
         lastLeap = leap ? now : lastLeap;
         boolean jumped = mc.isPaused() || Float.isNaN(lastYaw) || lastPosition == null || level != lastLevel || seconds <= 0.0F || seconds > 0.25F || teleported;
-        Vector3f left = camera.getLeftVector();
-        Vector3f up = camera.getUpVector();
-        Vector3f look = camera.getLookVector();
+        Vector3fc left = ClientCalls.left(camera);
+        Vector3fc up = ClientCalls.up(camera);
+        Vector3fc look = ClientCalls.look(camera);
         // The world's speed across the middle of the screen (screen heights a second), and the air over the lens
         float targetX = 0.0F;
         float targetY = 0.0F;
         float forward = 0.0F;
         if (!jumped) {
             // Radians a second to screen heights a second: half the projection's y scale
-            float toScreen = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11() * 0.5F;
+            float toScreen = Frame.projection().m11() * 0.5F;
             float turnX = (float) Math.toRadians(Mth.wrapDegrees(yaw - lastYaw)) / seconds;
             float turnY = (float) Math.toRadians(lastPitch - pitch) / seconds;
             speed = speed.lerp(position.subtract(lastPosition).scale(1.0 / seconds), 1.0 - Math.exp(-seconds / SPEED_SMOOTHING));

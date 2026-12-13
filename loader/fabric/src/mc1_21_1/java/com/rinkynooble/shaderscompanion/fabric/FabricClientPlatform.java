@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
+import com.rinkynooble.shaderscompanion.mixin.SpriteContentsAccessor;
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import java.util.List;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
@@ -21,8 +22,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class FabricClientPlatform implements ClientPlatform {
     @Override
-    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable BlockAndTintGetter level,
-                                      @Nullable BlockPos pos, @Nullable RenderType type) {
+    public @Nullable Object modelData(BakedModel model, BlockState state, BlockAndTintGetter level, BlockPos pos) {
+        return null;
+    }
+
+    @Override
+    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable Object data, @Nullable RenderType type) {
         if (type != null && type != ItemBlockRenderTypes.getChunkRenderType(state)) {
             return List.of();
         }
@@ -30,8 +35,13 @@ public final class FabricClientPlatform implements ClientPlatform {
     }
 
     @Override
-    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable Object data) {
         return List.of(ItemBlockRenderTypes.getChunkRenderType(state));
+    }
+
+    @Override
+    public int pixel(TextureAtlasSprite sprite, int x, int y) {
+        return ((SpriteContentsAccessor) sprite.contents()).shaderscompanion$originalImage().getPixelRGBA(x, y);
     }
 
     @Override

@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
@@ -128,8 +129,8 @@ public final class Lattice {
     }
 
     /**
-     * The texture a shader pack binds for {@code shaderscompanion:<location>} as a 3D texture (Oculus binds a mod's
-     * textures as 2D; {@code LatticeTextureMixin} asks here first), or null for the mod's other textures. Each bind
+     * The texture a shader pack binds for {@code shaderscompanion:<location>} as a 3D texture
+     * ({@link PackTextures}), or null for the mod's other textures. Each bind
      * counts as a request, so the lattice is kept only while the pack reads it.
      */
     public static IntSupplier textureForPack(String location) {
@@ -299,9 +300,10 @@ public final class Lattice {
 
     private static void work(Minecraft mc, Camera camera) {
         long start = System.nanoTime();
-        int blockX = Mth.floor(camera.getPosition().x);
-        int blockY = Mth.floor(camera.getPosition().y);
-        int blockZ = Mth.floor(camera.getPosition().z);
+        Vec3 at = ClientCalls.position(camera);
+        int blockX = Mth.floor(at.x);
+        int blockY = Mth.floor(at.y);
+        int blockZ = Mth.floor(at.z);
         int cameraX = blockX >> 4;
         int cameraY = blockY >> 4;
         int cameraZ = blockZ >> 4;

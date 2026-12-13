@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.neoforge;
 
+import com.rinkynooble.shaderscompanion.mixin.SpriteContentsAccessor;
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,30 +19,38 @@ import org.jetbrains.annotations.Nullable;
 
 /** {@link ClientPlatform} on NeoForge: models with their model data and their own render types. */
 public final class NeoForgeClientPlatform implements ClientPlatform {
-    private static ModelData data(BakedModel model, BlockState state, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
-        if (level == null || pos == null) {
-            return ModelData.EMPTY;
-        }
+    private static ModelData orEmpty(@Nullable Object data) {
+        return data instanceof ModelData given ? given : ModelData.EMPTY;
+    }
+
+    @Override
+    public @Nullable Object modelData(BakedModel model, BlockState state, BlockAndTintGetter level, BlockPos pos) {
         try {
-            return model.getModelData(level, pos, state, ModelData.EMPTY);
-        } catch (RuntimeException e) {
-            return ModelData.EMPTY;
+            // A modded shape can ask its block entity, whose data the level holds for the chunk renderer
+            ModelData given = state.hasBlockEntity() ? level.getModelData(pos) : null;
+            return model.getModelData(level, pos, state, given == null ? ModelData.EMPTY : given);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
         }
     }
 
     @Override
-    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable BlockAndTintGetter level,
-                                      @Nullable BlockPos pos, @Nullable RenderType type) {
-        return model.getQuads(state, side, random, data(model, state, level, pos), type);
+    public List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable Object data, @Nullable RenderType type) {
+        return model.getQuads(state, side, random, orEmpty(data), type);
     }
 
     @Override
-    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+    public List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable Object data) {
         List<RenderType> types = new ArrayList<>(2);
-        for (RenderType type : model.getRenderTypes(state, random, data(model, state, level, pos))) {
+        for (RenderType type : model.getRenderTypes(state, random, orEmpty(data))) {
             types.add(type);
         }
         return types;
+    }
+
+    @Override
+    public int pixel(TextureAtlasSprite sprite, int x, int y) {
+        return ((SpriteContentsAccessor) sprite.contents()).shaderscompanion$originalImage().getPixelRGBA(x, y);
     }
 
     @Override

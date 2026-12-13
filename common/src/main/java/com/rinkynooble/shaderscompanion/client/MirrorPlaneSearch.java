@@ -8,7 +8,6 @@ import java.util.Map;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
@@ -20,7 +19,6 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -428,7 +426,7 @@ final class MirrorPlaneSearch {
     }
 
     private static void castRays(Minecraft mc, Camera camera, Vec3 cameraPos, Matrix4f view, Matrix4f projection, int rays) {
-        Entity entity = camera.getEntity() != null ? camera.getEntity() : mc.player;
+        Entity entity = ClientCalls.entity(camera) != null ? ClientCalls.entity(camera) : mc.player;
         if (entity == null) {
             return;
         }
@@ -605,19 +603,19 @@ final class MirrorPlaneSearch {
             }
         }
         BlockState state = mc.level.getBlockState(pos);
-        if (!isTranslucent(mc, state)) {
+        if (!isTranslucent(state)) {
             return NO_PLANE;
         }
         Direction.Axis faceAxis = face.getAxis();
         return key(faceAxis, face.getAxisDirection().getStep(), location.get(faceAxis));
     }
 
-    private static boolean isTranslucent(Minecraft mc, BlockState state) {
+    private static boolean isTranslucent(BlockState state) {
         Boolean known = translucent.get(state);
         if (known == null) {
             boolean value;
             try {
-                value = mc.getBlockRenderer().getBlockModel(state).getRenderTypes(state, RANDOM, ModelData.EMPTY).contains(RenderType.translucent());
+                value = BlockModels.translucent(state, RANDOM);
             } catch (RuntimeException | LinkageError e) {
                 value = false;
             }

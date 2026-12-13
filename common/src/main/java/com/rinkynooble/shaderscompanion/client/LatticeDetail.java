@@ -9,17 +9,12 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
@@ -60,7 +55,6 @@ final class LatticeDetail {
     /** Processor time a frame for baking, in nanoseconds. */
     private static final long BAKE_NANOS = 300_000L;
     private static final float EPS = 1e-4F;
-    private static final Direction[] SIDES = {null, Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
 
     private static int atlas;
     private static int layers;
@@ -105,7 +99,7 @@ final class LatticeDetail {
         }
         float[][] quads;
         try {
-            if (state.isSolidRender(level, pos)) {
+            if (LightCalls.solid(state, level, pos)) {
                 return FULL | FIELD_EXACT;
             }
             if (state.hasOffsetFunction()) {
@@ -116,7 +110,7 @@ final class LatticeDetail {
             if (quads == null) {
                 quads = boxQuads(state.getShape(level, pos, CollisionContext.empty()));
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             return state.canOcclude() ? FULL | FIELD_EXACT : NONE;
         }
         if (quads.length == 0) {
@@ -161,39 +155,12 @@ final class LatticeDetail {
     }
 
     /**
-     * The model's quads in block coordinates (each 4 corners, x y z), leaving out translucent parts; null when the model
-     * has no render types (the caller falls back to the block's outline boxes).
+     * The corners of the model's quads, leaving out translucent parts; null when the model has no layer to be drawn in (the
+     * caller falls back to the block's outline boxes).
      */
     private static float[][] modelQuads(BlockState state, ClientLevel level, BlockPos pos) {
-        BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
-        random.setSeed(42L);
-        List<RenderType> types = ClientPlatform.INSTANCE.blockRenderTypes(model, state, random, level, pos);
-        List<float[]> out = new ArrayList<>();
-        boolean any = false;
-        for (RenderType type : types) {
-            any = true;
-            if (type == RenderType.translucent()) {
-                continue;
-            }
-            for (Direction side : SIDES) {
-                random.setSeed(42L);
-                for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, side, random, level, pos, type)) {
-                    int[] vertices = quad.getVertices();
-                    int stride = vertices.length / 4;
-                    float[] corners = new float[12];
-                    for (int v = 0; v < 4; v++) {
-                        for (int a = 0; a < 3; a++) {
-                            corners[v * 3 + a] = Float.intBitsToFloat(vertices[v * stride + a]);
-                        }
-                    }
-                    out.add(corners);
-                }
-            }
-        }
-        if (!any) {
-            return null;
-        }
-        return out.toArray(new float[0][]);
+        List<BlockModels.Quad> quads = BlockModels.opaqueQuads(state, level, pos, random);
+        return quads == null ? null : quads.stream().map(BlockModels.Quad::corners).toArray(float[][]::new);
     }
 
     /** The faces of a shape's boxes as quads. */
@@ -253,11 +220,11 @@ final class LatticeDetail {
     }
 
     /**
-     * The atlas exists with room for this many slots (a larger one is filled again from {@link #baked}); the caller
-     * restores the 3D texture binding.
+     * The atlas exists with room for this many slots and every slot made so far (a new or larger one is filled again
+     * from {@link #baked}); the caller restores the 3D texture binding.
      */
     static void ensureLayers(int slotsNeeded) {
-        int wanted = Math.max(1, (slotsNeeded + LAYER_SLOTS - 1) / LAYER_SLOTS);
+        int wanted = Math.max(1, (Math.max(slotsNeeded, slotCount()) + LAYER_SLOTS - 1) / LAYER_SLOTS);
         if (atlas != 0 && wanted <= layers) {
             return;
         }
@@ -280,6 +247,15 @@ final class LatticeDetail {
             if (baked.get(i) != null) {
                 uploadSlot(i + FIRST_SLOT, baked.get(i));
             }
+        }
+    }
+
+    /** Deletes the atlas (the lattice is unlinked); the shapes are kept, and {@link #ensureLayers} creates it again. */
+    static void release() {
+        if (atlas != 0) {
+            Gl.deleteTexture(atlas);
+            atlas = 0;
+            layers = 0;
         }
     }
 
@@ -408,8 +384,8 @@ final class LatticeDetail {
         final int slot;
         private final List<Rect> rects = new ArrayList<>();
         private final List<float[]> others = new ArrayList<>();
-        /** Squared distance per sample, x fastest, then y, then z. */
-        private final float[] d2 = new float[RES * RES * RES];
+        /** Squared distance per sample, x fastest, then y, then z; made with the first layer, as thousands can wait. */
+        private float[] d2;
         private int layer;
 
         Bake(int slot, float[][] quads) {
@@ -422,7 +398,6 @@ final class LatticeDetail {
                     others.add(q);
                 }
             }
-            Arrays.fill(d2, RANGE * RANGE);
         }
 
         boolean done() {
@@ -431,6 +406,10 @@ final class LatticeDetail {
 
         /** Distances for one z layer. */
         void layer() {
+            if (d2 == null) {
+                d2 = new float[RES * RES * RES];
+                Arrays.fill(d2, RANGE * RANGE);
+            }
             int z = layer++;
             float pz = (z + 0.5F) / RES;
             for (Rect r : rects) {

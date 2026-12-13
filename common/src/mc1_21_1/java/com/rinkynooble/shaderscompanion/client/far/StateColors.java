@@ -297,11 +297,11 @@ public final class StateColors {
         List<BakedQuad> all = new ArrayList<>();
         for (Direction d : DIRECTIONS) {
             random.setSeed(42L);
-            byFace[d.ordinal()] = new ArrayList<>(ClientPlatform.INSTANCE.blockQuads(model, state, d, random, null, null, null));
+            byFace[d.ordinal()] = new ArrayList<>(ClientPlatform.INSTANCE.blockQuads(model, state, d, random, null, null));
             all.addAll(byFace[d.ordinal()]);
         }
         random.setSeed(42L);
-        for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, null, random, null, null, null)) {
+        for (BakedQuad quad : ClientPlatform.INSTANCE.blockQuads(model, state, null, random, null, null)) {
             byFace[quad.getDirection().ordinal()].add(quad);
             all.add(quad);
         }

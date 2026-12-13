@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -177,7 +178,7 @@ final class BlockLooks {
         }
         int emission;
         try {
-            emission = Mth.clamp(state.getLightEmission(this.level, at), 0, 15);
+            emission = Mth.clamp(ClientPlatform.INSTANCE.lightEmission(state, this.level, at), 0, 15);
         } catch (RuntimeException | LinkageError e) {
             emission = Mth.clamp(state.getLightEmission(), 0, 15);
         }
@@ -203,7 +204,7 @@ final class BlockLooks {
     }
 
     /**
-     * Takes the material classes from a pipeline's block state to id map: Oculus builds a new one with every pipeline (a
+     * Takes the material classes from a pipeline's block state to id map: Iris builds a new one with every pipeline (a
      * pack loaded or reloaded, an option changed), and the classes in it change with the pack's options. Whether a look
      * changed.
      */

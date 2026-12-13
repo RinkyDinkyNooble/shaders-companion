@@ -17,6 +17,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3fc;
 
 /** What the shared code asks of the client: its camera, clock, chat and pictures, in the words of Minecraft 1.20.1 to 1.21.1. */
 public final class ClientCalls {
@@ -55,6 +56,26 @@ public final class ClientCalls {
     /** Which way it looks, in degrees, as Minecraft's yaw. */
     public static float yaw(Camera camera) {
         return camera.getYRot();
+    }
+
+    /** How far down it looks, in degrees, as Minecraft's pitch. */
+    public static float pitch(Camera camera) {
+        return camera.getXRot();
+    }
+
+    /** The way to its left. */
+    public static Vector3fc left(Camera camera) {
+        return camera.getLeftVector();
+    }
+
+    /** The way that is up on the screen. */
+    public static Vector3fc up(Camera camera) {
+        return camera.getUpVector();
+    }
+
+    /** The way it looks. */
+    public static Vector3fc look(Camera camera) {
+        return camera.getLookVector();
     }
 
     // The chat

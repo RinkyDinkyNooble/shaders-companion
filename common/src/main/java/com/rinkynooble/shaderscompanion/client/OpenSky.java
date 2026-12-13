@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.util.Arrays;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -60,7 +61,7 @@ final class OpenSky {
             return lowest;
         }
         Heightmap rain = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
-        int bottom = level.getMinBuildHeight();
+        int bottom = LevelCalls.lowestY(level);
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 int top = rain.getFirstAvailable(x, z);

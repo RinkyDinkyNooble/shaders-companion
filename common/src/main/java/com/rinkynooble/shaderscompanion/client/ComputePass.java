@@ -14,8 +14,9 @@ import org.lwjgl.opengl.GL43C;
 
 /**
  * Compute work of the mod's own within a frame (render thread): what it changes of the GL state, put back by {@link #end}
- * (the program, the active unit, the 3D textures of the first units, the first image units), and its GPU time, from
- * timestamps read a few frames later. Needs OpenGL 4.3 ({@link Gl#hasGl43}).
+ * (the program, the active unit, the 3D textures and the sampler objects of the first units, the first image units), and its
+ * GPU time, from timestamps read a few frames later. The units have no sampler object meanwhile: since 1.21.5 Minecraft
+ * leaves one on each it drew with, and an integer texture read through a linear one reads as zero. Needs OpenGL 4.3 ({@link Gl#hasGl43}).
  */
 final class ComputePass {
     private static final int[] IMAGE = {GL42C.GL_IMAGE_BINDING_NAME, GL42C.GL_IMAGE_BINDING_LEVEL, GL42C.GL_IMAGE_BINDING_LAYERED,
@@ -23,6 +24,7 @@ final class ComputePass {
     private static final int TIMERS = 4;
 
     private final int[] textures;
+    private final int[] samplers;
     private final int[][] images;
     private int program;
     private int activeUnit;
@@ -36,6 +38,7 @@ final class ComputePass {
     /** @param units texture units used, from 0 on; @param images image units used, from 0 on */
     ComputePass(int units, int images) {
         this.textures = new int[units];
+        this.samplers = new int[units];
         this.images = new int[images][IMAGE.length];
     }
 
@@ -59,6 +62,10 @@ final class ComputePass {
         for (int unit = 0; unit < this.textures.length; unit++) {
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
             this.textures[unit] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
+            this.samplers[unit] = GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
+            if (this.samplers[unit] != 0) {
+                GL33C.glBindSampler(unit, 0);
+            }
         }
         for (int unit = 0; unit < this.images.length; unit++) {
             for (int i = 0; i < IMAGE.length; i++) {
@@ -69,6 +76,11 @@ final class ComputePass {
 
     void end() {
         textures(this.textures);
+        for (int unit = 0; unit < this.samplers.length; unit++) {
+            if (this.samplers[unit] != 0 && GL33C.glIsSampler(this.samplers[unit])) {
+                GL33C.glBindSampler(unit, this.samplers[unit]);
+            }
+        }
         for (int unit = 0; unit < this.images.length; unit++) {
             int[] was = this.images[unit];
             if (was[0] != 0) {
