@@ -28,7 +28,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
  * Minecraft's own renderers ({@link EntityDraw}) into this capture, which keeps each render type's texture and stores the
  * vertices in the cube's entity layout instead of drawing them: the types entities are drawn with, and the blocks' (falling
  * blocks, what a piston moves, parts of modded machines). Render types without a texture or with another vertex layout (name
- * tags, leads, enchantment glint, shadows) are dropped. Iris only wraps its own buffer sources and Sodium falls back to the
+ * tags, leads, enchantment glint, shadows) are dropped, and so is the shell around a beacon's beam. Iris only wraps its own buffer sources and Sodium falls back to the
  * plain vertex calls for consumers it doesn't know, so neither changes this.
  * <p>
  * Entity LOD (config entityLod): each mob's and block entity's vertices are kept ({@link KeptVertices}), and far ones are
@@ -545,8 +545,12 @@ final class EntityCapture {
                 return SKIP;
             }
         }
-        int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
+        return new Layer(drawn.texture(), kind(name), drawn.triangles());
+    }
+
+    /** Whether a render type of this name glows (spider eyes, a beacon's beam), shows what is behind it, or neither. */
+    static int kind(String name) {
+        return name.contains("eyes") || name.contains("emissive") || name.equals(DrawnType.BEAM) ? KIND_EMISSIVE
                 : name.contains("translucent") ? KIND_TRANSLUCENT : KIND_OPAQUE;
-        return new Layer(drawn.texture(), kind, drawn.triangles());
     }
 }
