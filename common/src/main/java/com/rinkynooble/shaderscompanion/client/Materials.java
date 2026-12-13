@@ -1,33 +1,40 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.TagKey;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
  * The material system: a LabPBR material class for every block that should look smooth or metallic (glass, ice,
- * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json}), the
- * tables in the jar (vanilla blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
+ * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json} and the
+ * {@code .rules} files in {@code config/shaderscompanion}, see {@link MaterialRules}), the tables in the jar (vanilla
+ * blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
  * type, tags and name (sources that disagree give nothing). The classes reach a shader pack that reads {@code shaderscompanion:material_table} through
  * Iris's block ids: when Iris builds a pipeline's block state to id map, each class goes into the free low bits
  * of Sundial's flag range (ids from 16384), so chunk meshes, the main view, the mod's views and the lattice all carry it.
@@ -93,8 +100,8 @@ public final class Materials {
     /** The class a metal sound type gives, and the class a block gets when that sound is its only evidence. */
     private static final Map<Integer, Integer> SOUND_CLASSES = Map.of(METAL, classNumber("sound_metal"), classNumber("copper"), classNumber("sound_copper"),
             classNumber("dark_metal"), classNumber("sound_dark_metal"));
-    /** Storage block tags (c:storage_blocks/<name>, and forge:storage_blocks/<name>) and the class they give. */
-    static final Map<String, String> STORAGE_TAGS = Map.ofEntries(
+    /** Storage block tags (storage_blocks/<name>, {@link LevelCalls#TAG_NAMESPACES}) and the class they give, in this order (the first a block is in wins). */
+    static final Map<String, String> STORAGE_TAGS = ordered(
             Map.entry("iron", "iron"), Map.entry("gold", "gold"), Map.entry("copper", "copper"), Map.entry("netherite", "dark_metal"),
             Map.entry("aluminum", "aluminum"), Map.entry("aluminium", "aluminum"), Map.entry("silver", "silver"), Map.entry("platinum", "silver"),
             Map.entry("steel", "metal"), Map.entry("lead", "metal"), Map.entry("tin", "metal"), Map.entry("bronze", "metal"), Map.entry("brass", "metal"),
@@ -127,10 +134,20 @@ public final class Materials {
     private static final Set<String> ROUGH_WORDS = Set.of("stone", "cobblestone", "cobble", "rock", "brick", "bricks", "plank", "planks", "wood", "log",
             "wool", "carpet", "dirt", "sand", "gravel", "clay", "terracotta", "mud", "moss");
 
-    private static boolean tableWanted;
     static String status = "no shader pack has asked for it";
+    /** The problems in the tables and rules the log has (null: none were looked for yet). */
+    private static List<String> reported;
 
     private Materials() {
+    }
+
+    @SafeVarargs
+    private static Map<String, String> ordered(Map.Entry<String, String>... entries) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : entries) {
+            map.put(entry.getKey(), entry.getValue());
+        }
+        return Collections.unmodifiableMap(map);
     }
 
     /**
@@ -171,16 +188,17 @@ public final class Materials {
                 return FLAG_RANGE | material;
             }
 
+            /** Iris asks whether the pack lists a converting zombie villager. */
+            @Override
+            public boolean containsKey(Object key) {
+                return classes.getInt(key) > 0 || packIds.containsKey(key);
+            }
+
             @Override
             public int defaultReturnValue() {
                 return packIds.defaultReturnValue();
             }
         };
-    }
-
-    /** Iris's id for a registry key (what its entity and item id maps are looked up by). */
-    public static NamespacedId namespacedId(ResourceLocation key) {
-        return new NamespacedId(key.getNamespace(), key.getPath());
     }
 
     static int classNumber(String name) {
@@ -218,56 +236,54 @@ public final class Materials {
         }
     }
 
-    /** Iris is creating the custom textures of the pipeline it is building; the pack names this one. */
-    public static void noteCustomTexture(String location) {
-        if (TABLE.equals(location)) {
-            tableWanted = true;
-        }
-    }
-
-    /** Iris built a pipeline's block state to id map: puts the classes in when that pipeline's pack reads the table. */
-    public static void mergeInto(Object2IntMap<BlockState> ids) {
-        boolean wanted = tableWanted;
-        tableWanted = false;
+    /** No classes for the pipeline in use, and why. */
+    static void none(String why) {
         ItemMaterials.clear();
         EntityMaterials.clear();
-        if (!wanted) {
-            status = "the shader pack doesn't read it";
-            return;
-        }
+        status = why;
+    }
+
+    /** Puts the classes into a pipeline's block ids, and works out the items' and entities' ({@link PipelineIds}). */
+    static void mergeInto(Object2IntMap<BlockState> ids, boolean tagsThere) {
+        none("turned off in the config");
         if (!Config.ENABLED.get() || !Config.MATERIALS.get()) {
-            status = "turned off in the config";
             return;
         }
         try {
-            merge(ids);
+            merge(ids, tagsThere);
         } catch (Throwable t) {
             status = "stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give blocks their material classes", t);
         }
     }
 
-    private static void merge(Object2IntMap<BlockState> ids) {
+    private static void merge(Object2IntMap<BlockState> ids, boolean tagsThere) {
         long start = System.nanoTime();
         Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         List<String> problems = new ArrayList<>();
         List<MaterialRules.Rule> user = MaterialRules.user(problems);
+        // Liquids take no class, whatever a rule says: the fluid table gives modded ones their ids
+        Set<Block> liquids = liquidBlocks();
+        Function<Block, String> refusal = block -> liquids.contains(block) ? "liquids take no class; fluids.txt says how they look" : null;
         MaterialRules.apply(MaterialRules.resource(VANILLA, MaterialRules.Kind.BLOCK, "the vanilla table", problems), MaterialRules.Kind.BLOCK,
-                BuiltInRegistries.BLOCK, fixed, true, problems);
+                BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int fromMods = MaterialRules.apply(MaterialRules.resource(MODS, MaterialRules.Kind.BLOCK, "the mod table", problems), MaterialRules.Kind.BLOCK,
-                BuiltInRegistries.BLOCK, fixed, true, problems);
-        int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, false, problems);
+                BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
+        int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int states = 0;
         int blocksFixed = 0;
         int blocksInferred = 0;
         int skippedIds = 0;
-        // Inferred blocks by class, for the log: the user checks them there and overrides what is wrong
-        Map<String, List<String>> inferred = new java.util.TreeMap<>();
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
+        int soundOnly = 0;
+        InferredMaterials.clear(MaterialRules.Kind.BLOCK);
+        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
-            ResourceLocation key = entry.getKey().location();
+            String key = LevelCalls.id(entry.getKey());
+            if (liquids.contains(block)) {
+                continue;
+            }
             boolean isFixed = fixed.containsKey(block);
-            int material = isFixed ? fixed.getInt(block) : "minecraft".equals(key.getNamespace()) ? 0 : infer(block, key);
+            int material = isFixed ? fixed.getInt(block) : key.startsWith("minecraft:") ? 0 : infer(block, key);
             if (material <= 0) {
                 continue;
             }
@@ -294,7 +310,8 @@ public final class Materials {
                     blocksFixed++;
                 } else {
                     blocksInferred++;
-                    inferred.computeIfAbsent(className(material), k -> new ArrayList<>()).add(key.toString());
+                    soundOnly += SOUND_CLASSES.containsValue(material) ? 1 : 0;
+                    InferredMaterials.add(MaterialRules.Kind.BLOCK, key, material);
                 }
             }
         }
@@ -304,9 +321,9 @@ public final class Materials {
         // cell and has it too. With an id these faces stay unlit by it; real modded lights stay unlisted and glow.
         // Plants stay unlisted for the pack's plant detection.
         int unlit = 0;
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
+        for (Map.Entry<ResourceKey<Block>, Block> entry : BuiltInRegistries.BLOCK.entrySet()) {
             Block block = entry.getValue();
-            if (plantLike(block, entry.getKey().location())) {
+            if (plantLike(block, LevelCalls.id(entry.getKey()))) {
                 continue;
             }
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
@@ -316,41 +333,59 @@ public final class Materials {
                 }
             }
         }
-        int soundOnly = 0;
-        for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
-            soundOnly += entry.getKey().startsWith("sound_") ? entry.getValue().size() : 0;
-        }
         status = String.format("%d blocks (%d block states) given a class: %d from the tables (%d from the mod table%s), %d inferred (%d by their sound alone); %d states kept the pack's own id; %d other unlisted states marked as giving no light; %.0f ms",
                 blocksFixed + blocksInferred, states, blocksFixed, fromMods, overrides > 0 ? ", " + overrides + " overrides" : "", blocksInferred, soundOnly, skippedIds, unlit,
-                (System.nanoTime() - start) / 1.0e6) + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in the tables (see the log)");
-        ShadersCompanion.LOGGER.info("Shaders Companion materials: {}", status);
-        for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
-            ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred {} ({}): {}", entry.getKey(), entry.getValue().size(), String.join(", ", entry.getValue()));
-        }
-        // Entities and items next (Iris set their id maps as it built the pipeline, wrapped by EntityMaterials.wrap and
-        // ItemMaterials.wrap, which read these classes from now on)
+                (System.nanoTime() - start) / 1.0e6);
         try {
-            ItemMaterials.build(problems, user);
+            ItemMaterials.build(problems, user, tagsThere);
             status += "; " + ItemMaterials.status;
         } catch (Throwable t) {
             status += "; items stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give items their material classes", t);
         }
         try {
-            EntityMaterials.build(problems, user);
+            EntityMaterials.build(problems, user, tagsThere);
             status += "; " + EntityMaterials.status;
         } catch (Throwable t) {
             status += "; entities stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give entities their material classes", t);
         }
-        for (String problem : problems) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion materials: {}", problem);
+        status += problems.isEmpty() ? "" : "; " + problems.size() + " problems in the tables and rules (see the log)";
+        // Every new pipeline comes through here (a dimension change, a change in the pack's menu): the log has the numbers
+        // once and when something changed, the lists are in a file of their own
+        boolean news = !problems.equals(reported);
+        if (InferredMaterials.save() || news) {
+            ShadersCompanion.LOGGER.info("Shaders Companion materials: {}; what was inferred is listed in config/{}/{}", status, MaterialRules.RULES_FOLDER, InferredMaterials.FILE);
+        } else {
+            ShadersCompanion.LOGGER.debug("Shaders Companion materials: {}", status);
+        }
+        if (news) {
+            reported = problems;
+            for (String problem : problems) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion materials: {}", problem);
+            }
         }
     }
 
+    /** Every liquid's block (the block its fluid places), as {@link Fluids} finds them. */
+    private static Set<Block> liquidBlocks() {
+        Set<Block> blocks = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Fluid fluid : BuiltInRegistries.FLUID) {
+            try {
+                Block block = fluid.defaultFluidState().createLegacyBlock().getBlock();
+                if (block != Blocks.AIR) {
+                    blocks.add(block);
+                }
+            } catch (RuntimeException | LinkageError t) {
+                // A fluid without a block that can be made here: nothing to leave out
+            }
+        }
+        return blocks;
+    }
+
     /** A modded block's class from its sound type, tags and name, or 0 when they say too little or disagree. */
-    static int infer(Block block, ResourceLocation key) {
-        String[] words = key.getPath().toLowerCase(Locale.ROOT).split("_");
+    static int infer(Block block, String key) {
+        String[] words = words(key);
         for (String word : words) {
             if (EXCLUDED_WORDS.contains(word)) {
                 return 0;
@@ -446,27 +481,37 @@ public final class Materials {
     }
 
     private static int tagClass(BlockState state) {
-        if (state.is(tag("forge", "glass")) || state.is(tag("forge", "glass_panes"))) {
+        if (tagged(state, "glass") || tagged(state, "glass_blocks") || tagged(state, "glass_panes")) {
             return GLASS;
         }
-        if (state.is(tag("minecraft", "ice"))) {
+        if (state.is(BlockTags.ICE)) {
             return ICE;
         }
         for (Map.Entry<String, String> entry : STORAGE_TAGS.entrySet()) {
-            // The conventional tags (c:, both loaders since 1.21) and Forge's older ones, which some mods still add
-            if (state.is(tag("c", "storage_blocks/" + entry.getKey())) || state.is(tag("forge", "storage_blocks/" + entry.getKey()))) {
+            if (tagged(state, "storage_blocks/" + entry.getKey())) {
                 return classNumber(entry.getValue());
             }
         }
         return 0;
     }
 
-    private static TagKey<Block> tag(String namespace, String path) {
-        return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(namespace, path));
+    /** Whether a block is in one of the tags mods share ({@link LevelCalls#TAG_NAMESPACES}). */
+    private static boolean tagged(BlockState state, String path) {
+        for (String namespace : LevelCalls.TAG_NAMESPACES) {
+            if (state.is(LevelCalls.tag(Registries.BLOCK, namespace + ":" + path))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The words of an id's name (without its mod). */
+    private static String[] words(String id) {
+        return id.substring(id.indexOf(':') + 1).toLowerCase(Locale.ROOT).split("_");
     }
 
     /** Plants by sound or name (some have collision, and the pack's plant detection needs them unlisted). */
-    private static boolean plantLike(Block block, ResourceLocation key) {
+    private static boolean plantLike(Block block, String key) {
         SoundType sound = block.defaultBlockState().getSoundType();
         if (sound == SoundType.GRASS || sound == SoundType.CROP || sound == SoundType.SWEET_BERRY_BUSH || sound == SoundType.VINE
                 || sound == SoundType.CAVE_VINES || sound == SoundType.HANGING_ROOTS || sound == SoundType.ROOTS || sound == SoundType.NETHER_SPROUTS
@@ -475,7 +520,7 @@ public final class Materials {
                 || sound == SoundType.WET_GRASS || sound == SoundType.LILY_PAD) {
             return true;
         }
-        for (String word : key.getPath().toLowerCase(Locale.ROOT).split("_")) {
+        for (String word : words(key)) {
             if (word.equals("sapling") || word.equals("crop") || word.equals("crops") || word.equals("flower") || word.equals("bush") || word.equals("leaves")
                     || word.equals("plant") || word.equals("vine") || word.equals("vines") || word.equals("grass")) {
                 return true;

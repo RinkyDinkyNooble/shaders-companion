@@ -16,8 +16,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Puts the mod's ids into the block ids of the pipeline in use: the material classes ({@link Materials}, with the items'
- * and entities') and the modded liquids' ids ({@link Fluids}), each when the pack reads its table. Oculus makes a
- * pipeline's block ids once, as it builds the pipeline ({@link #built}). The mod's go in there when the game has a world
+ * and entities') and the modded liquids' ids ({@link Fluids}), each when the pack reads its table. Iris makes a
+ * pipeline's block ids once, for the pipeline it is building or about to use ({@link #built}). The mod's go in there when the game has a world
  * and its tags; otherwise on the first tick that has both ({@link #clientTick}), as a server sends its tags a moment after
  * the world. They are worked out again, from the pack's own ids, when the tags change or the mod is turned back on, and
  * the terrain is rebuilt only if that changed an id. Main thread, but for {@link #tagsChanged}.
@@ -28,7 +28,7 @@ public final class PipelineIds {
     private static final String WAITS = "waits for a world and its tags";
     private static final String NOT_READ = "the shader pack doesn't read it";
 
-    /** The pack's own block ids, as Oculus made them for the pipeline in use; null when the pack reads neither table. */
+    /** The pack's own block ids, as Iris made them for the pipeline in use; null when the pack reads neither table. */
     private static Object2IntMap<BlockState> packIds;
     private static boolean readsMaterials;
     private static boolean readsFluids;
@@ -43,7 +43,7 @@ public final class PipelineIds {
     private PipelineIds() {
     }
 
-    /** Oculus made the block ids of the pipeline it is building (for the pack in use). */
+    /** Iris made the block ids of a new pipeline (for the pack in use). */
     public static void built(Object2IntMap<BlockState> ids) {
         ShaderPack pack = Iris.getCurrentPack().orElse(null);
         readsMaterials = reads(pack, Materials.TABLE);
@@ -61,11 +61,6 @@ public final class PipelineIds {
         if (packIds != null && ready) {
             make(ids);
         }
-    }
-
-    /** Whether the pack of the pipeline in use reads the material table (its entity and item ids then carry classes). */
-    static boolean readsMaterials() {
-        return readsMaterials;
     }
 
     /** The game's tags were replaced (any thread; in singleplayer the server's). */
@@ -86,12 +81,12 @@ public final class PipelineIds {
         }
         Object2IntMap<BlockState> ids = new Object2IntOpenHashMap<>(packIds);
         make(ids);
-        // As Oculus does for a new pipeline
+        // As Iris does for a new pipeline
         WorldRenderingSettings settings = WorldRenderingSettings.INSTANCE;
         settings.setBlockStateIds(ids);
         if (settings.isReloadRequired()) {
             settings.clearReloadRequired();
-            mc.levelRenderer.allChanged();
+            ClientCalls.rebuildTerrain();
         }
     }
 

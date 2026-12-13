@@ -529,7 +529,7 @@ final class EntityCapture {
         if (entityIds == null) {
             return 0;
         }
-        int id = entityIds.applyAsInt(EntityMaterials.idOf(entity.getType()));
+        int id = entityIds.applyAsInt(EntityMaterials.irisId(entity.getType()));
         return id < 0 ? 0 : Math.min(id + 1, 0x3FFF);
     }
 

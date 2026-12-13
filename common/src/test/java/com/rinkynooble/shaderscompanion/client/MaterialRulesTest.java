@@ -8,7 +8,6 @@ import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.Test;
@@ -84,12 +83,12 @@ class MaterialRulesTest {
 
     @Test
     void theInferredListReadsAsRules() {
-        InferredMaterials.add(MaterialRules.Kind.ENTITY, new ResourceLocation("w", "tank"), Materials.classNumber("paint"));
-        InferredMaterials.add(MaterialRules.Kind.BLOCK, new ResourceLocation("m", "steel"), Materials.classNumber("metal"));
-        InferredMaterials.add(MaterialRules.Kind.BLOCK, new ResourceLocation("m", "pane"), Materials.classNumber("glass"));
+        InferredMaterials.add(MaterialRules.Kind.ENTITY, "w:tank", Materials.classNumber("paint"));
+        InferredMaterials.add(MaterialRules.Kind.BLOCK, "m:steel", Materials.classNumber("metal"));
+        InferredMaterials.add(MaterialRules.Kind.BLOCK, "m:pane", Materials.classNumber("glass"));
         assertEquals(read("block glass m:pane", "block metal m:steel", "entity paint w:tank"), read(InferredMaterials.text().split("\n")));
         assertTrue(problems.isEmpty());
-        InferredMaterials.remove(MaterialRules.Kind.ENTITY, new ResourceLocation("w", "tank"));
+        InferredMaterials.remove(MaterialRules.Kind.ENTITY, "w:tank");
         InferredMaterials.clear(MaterialRules.Kind.BLOCK);
         assertEquals(List.of(), read(InferredMaterials.text().split("\n")));
     }

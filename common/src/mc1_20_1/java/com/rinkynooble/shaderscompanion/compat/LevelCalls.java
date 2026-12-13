@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.compat;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
@@ -139,4 +140,20 @@ public final class LevelCalls {
     public static boolean isBush(BlockState state) {
         return state.getBlock() instanceof BushBlock;
     }
+
+    // Names and the tags mods share
+
+    /** What an id names in a registry; null for nothing there. One that isn't an id throws. */
+    public static <T> T named(Registry<T> registry, String id) {
+        ResourceLocation location = ResourceLocation.tryParse(id);
+        if (location == null) {
+            throw new IllegalArgumentException("letters an id can't have");
+        }
+        return registry.getOptional(location).orElse(null);
+    }
+
+    /** The namespaces of the tags mods share with each other (ingots/iron, storage_blocks/iron ...). Forge has its own. */
+    public static final List<String> TAG_NAMESPACES = List.of("forge");
+    /** The tag every glass block is in, for examples players read. */
+    public static final String GLASS_TAG = "forge:glass";
 }

@@ -10,7 +10,6 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import net.minecraft.resources.ResourceLocation;
 
 /**
  * What the mod's inference gave a class, listed in {@code config/shaderscompanion/inferred-materials.txt} as rules
@@ -47,14 +46,14 @@ final class InferredMaterials {
         changed = true;
     }
 
-    static void add(MaterialRules.Kind kind, ResourceLocation id, int material) {
-        found.get(kind).put(id.toString(), Materials.className(material));
+    static void add(MaterialRules.Kind kind, String id, int material) {
+        found.get(kind).put(id, Materials.className(material));
         changed = true;
     }
 
     /** A table or rule names it now. */
-    static void remove(MaterialRules.Kind kind, ResourceLocation id) {
-        found.get(kind).remove(id.toString());
+    static void remove(MaterialRules.Kind kind, String id) {
+        found.get(kind).remove(id);
         changed = true;
     }
 

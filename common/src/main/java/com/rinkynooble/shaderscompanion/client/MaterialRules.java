@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.io.IOException;
@@ -22,7 +23,6 @@ import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 
 /**
@@ -33,7 +33,7 @@ import net.minecraft.tags.TagKey;
  * order, line by line, in the style of Scalpel's and Lathe's rules:
  * <pre>
  * metal betterblockz:ironslate_*
- * none #forge:glass
+ * none #minecraft:ice
  * item gem minecraft:diamond_horse_armor
  * entity paint superbwarfare:*
  * </pre>
@@ -105,7 +105,7 @@ final class MaterialRules {
                 found = files.filter(f -> f.getFileName().toString().endsWith(".rules")).sorted().toList();
             }
             if (found.isEmpty()) {
-                Files.writeString(folder.resolve("example.rules"), EXAMPLE, StandardCharsets.UTF_8);
+                Files.writeString(folder.resolve("example.rules"), EXAMPLE.replace("#glass", "#" + LevelCalls.GLASS_TAG), StandardCharsets.UTF_8);
             }
             for (Path file : found) {
                 try {
@@ -250,18 +250,25 @@ final class MaterialRules {
     private static <T> List<T> entries(String target, Registry<T> registry) {
         List<T> entries = new ArrayList<>();
         if (target.startsWith("#")) {
-            for (Holder<T> holder : registry.getTagOrEmpty(TagKey.create(registry.key(), new ResourceLocation(target.substring(1))))) {
+            TagKey<T> tag = LevelCalls.tag(registry.key(), target.substring(1));
+            if (tag == null) {
+                throw new IllegalArgumentException("letters an id can't have");
+            }
+            for (Holder<T> holder : registry.getTagOrEmpty(tag)) {
                 entries.add(holder.value());
             }
         } else if (target.contains("*")) {
             Pattern pattern = pattern(target);
             for (Map.Entry<ResourceKey<T>, T> entry : registry.entrySet()) {
-                if (pattern.matcher(entry.getKey().location().toString()).matches()) {
+                if (pattern.matcher(LevelCalls.id(entry.getKey())).matches()) {
                     entries.add(entry.getValue());
                 }
             }
         } else {
-            registry.getOptional(new ResourceLocation(target)).ifPresent(entries::add);
+            T named = LevelCalls.named(registry, target);
+            if (named != null) {
+                entries.add(named);
+            }
         }
         return entries;
     }
@@ -291,7 +298,7 @@ final class MaterialRules {
             #
             # A rule: [block|item|entity] <class> <target> [more targets]
             #   block is the default. A target is an id (minecraft:iron_block), an id with * wildcards (mekanism:*_tank;
-            #   * never crosses the :), or a #tag (#forge:glass). A block entity takes its block's class; armour, tools
+            #   * never crosses the :), or a #tag (#glass). A block entity takes its block's class; armour, tools
             #   and other items are items; mobs and vehicles are entities (with "Entity materials" on in the shader pack).
             #   A # on its own starts a comment. A rule that names nothing, though its mod is installed, is reported in the
             #   game's log.
@@ -303,7 +310,7 @@ final class MaterialRules {
             # Examples (remove the # in front to use one):
             # metal betterblockz:ironslate_*
             # none mdm:white_bathtub
-            # glass #forge:glass
+            # glass #glass
             # item metal tacz:modern_kinetic_gun
             # entity paint superbwarfare:*
             """;

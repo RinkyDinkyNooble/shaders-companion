@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
@@ -8,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,10 +26,12 @@ public final class EntityMaterials {
     private static final String TABLE = "/assets/shaderscompanion/materials/entities.json";
     private static final int PAINT = Materials.classNumber("paint");
 
-    /** Classes by entity id. Main thread: built with the block merge, grown as entities are first drawn. */
+    /** Classes by entity id. Main thread: built with the blocks' classes, grown as entities are first drawn. */
     private static final Object2IntOpenHashMap<NamespacedId> classes = new Object2IntOpenHashMap<>();
     /** Entity types whose class is settled (from a table or rule, or inferred from a drawn entity). */
     private static final Set<EntityType<?>> settled = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** {@link #irisId}, made once per type: every entity the views draw is looked up. */
+    private static final Map<EntityType<?>, NamespacedId> irisIds = new IdentityHashMap<>();
     private static boolean active;
     private static int fromTables;
     private static int inferred;
@@ -39,7 +41,7 @@ public final class EntityMaterials {
     private EntityMaterials() {
     }
 
-    /** The block merge didn't run for this pipeline: entities get no classes. */
+    /** Entities get no classes. */
     static void clear() {
         active = false;
         classes.clear();
@@ -47,23 +49,20 @@ public final class EntityMaterials {
         status = "";
     }
 
-    /** Iris is setting a pipeline's entity id map: returns it with the entity classes in when the merge ran. */
+    /**
+     * Iris is setting a pipeline's entity id map: returns it with the entity classes in, as they are when an entity is
+     * looked up (there are none while the pipeline's pack doesn't read the material table).
+     */
     public static Object2IntFunction<NamespacedId> wrap(Object2IntFunction<NamespacedId> packIds) {
-        if (packIds == null) {
-            return null;
-        }
-        // The live map: entity types inferred as they are first drawn reach the pipeline's map too. Read at each lookup,
-        // as Iris 1.8 sets a pipeline's entity ids before it builds its block map (the block merge), Oculus 1.8.0 after
-        Object2IntFunction<NamespacedId> live = key -> active ? classes.getInt(key) : 0;
-        return Materials.withClasses(packIds, live);
+        return packIds == null ? null : Materials.withClasses(packIds, classes);
     }
 
-    /** The tables' and the user's classes (called from the block merge, before Iris sets the entity id map). */
-    static void build(List<String> problems, List<MaterialRules.Rule> user) {
+    /** The tables' and the user's classes (after the blocks'). */
+    static void build(List<String> problems, List<MaterialRules.Rule> user, boolean tagsThere) {
         Reference2IntOpenHashMap<EntityType<?>> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(TABLE, MaterialRules.Kind.ENTITY, "the entity table", problems), MaterialRules.Kind.ENTITY,
-                BuiltInRegistries.ENTITY_TYPE, fixed, true, problems);
-        overrides = MaterialRules.apply(user, MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE, fixed, false, problems);
+                BuiltInRegistries.ENTITY_TYPE, fixed, type -> null, tagsThere, problems);
+        overrides = MaterialRules.apply(user, MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE, fixed, type -> null, tagsThere, problems);
         classes.clear();
         settled.clear();
         classes.defaultReturnValue(0);
@@ -71,8 +70,9 @@ public final class EntityMaterials {
         inferred = 0;
         for (Reference2IntMap.Entry<EntityType<?>> entry : fixed.reference2IntEntrySet()) {
             settled.add(entry.getKey());
+            InferredMaterials.remove(MaterialRules.Kind.ENTITY, id(entry.getKey()));
             if (entry.getIntValue() > 0) {
-                classes.put(id(entry.getKey()), entry.getIntValue());
+                classes.put(irisId(entry.getKey()), entry.getIntValue());
                 fromTables++;
             }
         }
@@ -91,11 +91,10 @@ public final class EntityMaterials {
         }
         int material = infer(entity);
         if (material > 0) {
-            classes.put(id(type), material);
+            classes.put(irisId(type), material);
             inferred++;
             status = entityStatus();
-            ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred entity {} as {} ({})", BuiltInRegistries.ENTITY_TYPE.getKey(type),
-                    Materials.className(material), entity.getClass().getName());
+            InferredMaterials.add(MaterialRules.Kind.ENTITY, id(type), material);
         }
     }
 
@@ -109,8 +108,13 @@ public final class EntityMaterials {
         return 0;
     }
 
-    private static NamespacedId id(EntityType<?> type) {
-        return Materials.namespacedId(BuiltInRegistries.ENTITY_TYPE.getKey(type));
+    private static String id(EntityType<?> type) {
+        return BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+    }
+
+    /** What Iris's entity id map is looked up by. */
+    static NamespacedId irisId(EntityType<?> type) {
+        return irisIds.computeIfAbsent(type, t -> new NamespacedId(id(t)));
     }
 
     private static String entityStatus() {
