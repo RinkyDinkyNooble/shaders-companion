@@ -4,6 +4,7 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -21,6 +22,7 @@ public final class ClientInit {
     }
 
     public static void init() {
+        Feature.chat = line -> ClientCalls.chat(Component.literal(line));
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
     }
@@ -68,6 +70,14 @@ public final class ClientInit {
         LightLeaks.tick(mc);
         DoorLight.tick(mc);
         com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
+        PipelineIds.clientTick();
+        Clouds.clientTick();
+        Fog.clientTick();
+    }
+
+    /** The game's tags were replaced: by the server's, or in singleplayer by a reload (any thread). */
+    public static void tagsChanged() {
+        PipelineIds.tagsChanged();
     }
 
     /** A level is unloaded (either side; only the client's counts). */

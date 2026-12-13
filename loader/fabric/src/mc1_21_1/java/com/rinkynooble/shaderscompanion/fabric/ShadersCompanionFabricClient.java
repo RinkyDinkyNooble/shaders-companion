@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.VersionParsingException;
@@ -35,6 +36,7 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ClientCommands.register(dispatcher,
                 FabricClientCommandSource::sendFeedback));
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientInit.clientTick());
+        CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> ClientInit.tagsChanged());
         ClientChunkEvents.CHUNK_LOAD.register(ClientInit::chunkLoaded);
         ClientChunkEvents.CHUNK_UNLOAD.register(ClientInit::chunkUnloaded);
     }

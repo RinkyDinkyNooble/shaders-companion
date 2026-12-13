@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.HandlerThread;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
@@ -34,6 +35,11 @@ final class NeoForgeClient {
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> ClientCommands.register(event.getDispatcher(),
                 (source, message) -> source.sendSuccess(() -> message, false)));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> ClientInit.clientTick());
+        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> {
+            if (event.shouldUpdateStaticData()) {
+                ClientInit.tagsChanged();
+            }
+        });
         NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> ClientInit.levelUnloaded(event.getLevel()));
         NeoForge.EVENT_BUS.addListener((ChunkEvent.Load event) -> {
             if (event.getLevel() instanceof Level level) {

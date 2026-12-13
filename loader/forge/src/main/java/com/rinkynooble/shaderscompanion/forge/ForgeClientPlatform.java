@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.forge;
 
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
+import com.rinkynooble.shaderscompanion.platform.Liquid;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.RenderType;
@@ -60,5 +61,10 @@ public final class ForgeClientPlatform implements ClientPlatform {
     @Override
     public int lightEmission(BlockState state, BlockGetter level, BlockPos pos) {
         return state.getLightEmission(level, pos);
+    }
+
+    @Override
+    public List<Liquid> liquids() {
+        return ForgeLiquid.all();
     }
 }

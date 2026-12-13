@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.neoforge.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.rinkynooble.shaderscompanion.client.Materials;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
@@ -31,7 +30,7 @@ public abstract class TaczFirstPersonMixin {
                                         MultiBufferSource buffers, int light, float partialTick, CallbackInfo ci) {
         Object2IntFunction<NamespacedId> itemIds = WorldRenderingSettings.INSTANCE.getItemIds();
         if (itemIds != null && !stack.isEmpty()) {
-            CapturedRenderingState.INSTANCE.setCurrentRenderedItem(itemIds.applyAsInt(Materials.namespacedId(BuiltInRegistries.ITEM.getKey(stack.getItem()))));
+            CapturedRenderingState.INSTANCE.setCurrentRenderedItem(itemIds.applyAsInt(new NamespacedId(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())));
         }
     }
 

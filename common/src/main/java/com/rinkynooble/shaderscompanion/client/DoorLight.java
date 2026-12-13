@@ -491,6 +491,31 @@ public final class DoorLight {
         return passDoors.contains(side) ? door : side;
     }
 
+    /**
+     * The corrected light for one chunk mesh build, which reads a section's cells in a row: remembers whether the last section
+     * asked for has any. Not shared between threads.
+     */
+    public static final class Lookup {
+        private long section = Long.MIN_VALUE;
+        private Object snapshot;
+        private boolean corrected;
+
+        /** Whether the cell's section holds corrected cells ({@link DoorLight#light} says which). */
+        public boolean covers(int x, int y, int z) {
+            if (!any()) {
+                return false;
+            }
+            long asked = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
+            Object now = DoorLight.snapshot();
+            if (asked != this.section || now != this.snapshot) {
+                this.section = asked;
+                this.snapshot = now;
+                this.corrected = hasSection(asked);
+            }
+            return this.corrected;
+        }
+    }
+
     /** The client's level and one layer of its light, for {@link DoorFlood} (while {@link #raw} is set). */
     private record LevelLight(ClientLevel level, LightLayer layer, BlockPos.MutableBlockPos from, BlockPos.MutableBlockPos to) implements DoorFlood.World {
         LevelLight(ClientLevel level, LightLayer layer) {

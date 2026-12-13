@@ -16,9 +16,6 @@ public final class LightLeaks {
     /** Light samples left out since the game started, counted on the chunk build threads. */
     public static final LongAdder closedSamples = new LongAdder();
 
-    /** Left-out samples still to log (dev checks set it). */
-    public static final java.util.concurrent.atomic.AtomicInteger logBudget = new java.util.concurrent.atomic.AtomicInteger();
-
     private LightLeaks() {
     }
 

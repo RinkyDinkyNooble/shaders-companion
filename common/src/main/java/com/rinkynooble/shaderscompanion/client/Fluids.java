@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
+import com.rinkynooble.shaderscompanion.platform.Liquid;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.io.IOException;
 import java.nio.FloatBuffer;
@@ -13,41 +15,32 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.FogRenderer;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
-import net.minecraftforge.common.ForgeMod;
-import net.minecraftforge.fluids.FluidType;
-import net.minecraftforge.fml.loading.FMLPaths;
-import net.minecraftforge.registries.ForgeRegistries;
-import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
  * Liquids for shader packs (API.md, "Fluid table"): every liquid gets a slot, and the table texture holds each slot's
  * look (colour, fog seen from inside, glow, heat, thickness, waves, drops on the screen) and which liquid the camera is
- * in or last left. The values come from the liquid itself (its fluid type's viscosity, density, temperature and light,
- * its texture's colour and tint, the fog colour and distance it gives the game) and from the user's
- * {@code config/shaderscompanion/fluids.txt}. When Oculus builds a pipeline's block state to id map and its pack reads
+ * in or last left. The values come from the liquid itself (its viscosity, density, temperature and light,
+ * its texture's colour and tint, the fog colour and distance it gives the game: {@link Liquid}) and from the user's
+ * {@code config/shaderscompanion/fluids.txt}. When Iris makes a pipeline's block state to id map and its pack reads
  * the table, the liquid blocks the pack doesn't list get {@link #ID_BASE} plus their slot, so a pack can tell modded
- * liquids apart, where Oculus would give them all -1 and its {@code isEyeInWater} 0 (air).
+ * liquids apart, where Iris would give them all -1 and its {@code isEyeInWater} 0 (air).
  */
 public final class Fluids {
     static final int PROTOCOL = 1;
@@ -61,6 +54,8 @@ public final class Fluids {
     public static final int ID_BASE = 9472;
     static final int WATER = 1;
     static final int LAVA = 2;
+    private static final Fluid WATER_FLUID = net.minecraft.world.level.material.Fluids.WATER;
+    private static final Fluid LAVA_FLUID = net.minecraft.world.level.material.Fluids.LAVA;
     /** Looks: clear like water, molten (a glowing crust), thick (opaque and glossy). */
     static final int LOOK_WATER = 0;
     static final int LOOK_MOLTEN = 1;
@@ -99,7 +94,10 @@ public final class Fluids {
     private static boolean buildFailed;
     /** The liquids' own fog couldn't be read when the table was built. */
     private static boolean fogsUnread;
-    private static final Map<FluidType, Integer> slots = new IdentityHashMap<>();
+    /** The liquids the mod loader knows (none where it doesn't say), and which one each fluid belongs to; null before they are first asked for. */
+    private static List<Liquid> liquids;
+    private static final Map<Fluid, Liquid> byFluid = new LinkedHashMap<>();
+    private static final Map<Liquid, Integer> slots = new IdentityHashMap<>();
     private static final List<Entry> entries = new ArrayList<>();
     private static FloatBuffer cameraRow;
     private static int frame;
@@ -111,7 +109,7 @@ public final class Fluids {
     static String status = "no shader pack has asked for it";
     /** What the log has (null: nothing yet), and the liquids it names as unreadable. */
     private static String reported;
-    private static final Set<ResourceLocation> unreadable = new HashSet<>();
+    private static final Set<String> unreadable = new HashSet<>();
 
     private Fluids() {
     }
@@ -119,7 +117,7 @@ public final class Fluids {
     /** One liquid's slot and look. Colours are linear. */
     static final class Entry {
         final int slot;
-        final ResourceLocation id;
+        final String id;
         final float[] tint = new float[3];
         float opacity;
         final float[] fog = new float[3];
@@ -133,7 +131,7 @@ public final class Fluids {
         /** -1: decided by heat and opacity. */
         int look = -1;
 
-        Entry(int slot, ResourceLocation id) {
+        Entry(int slot, String id) {
             this.slot = slot;
             this.id = id;
         }
@@ -142,7 +140,7 @@ public final class Fluids {
             if (this.look >= 0) {
                 return this.look;
             }
-            boolean molten = this.heat >= MOLTEN_HEAT && (this.glow > 0.0F || MOLTEN_NAMES.stream().anyMatch(this.id.getPath()::contains));
+            boolean molten = this.heat >= MOLTEN_HEAT && (this.glow > 0.0F || MOLTEN_NAMES.stream().anyMatch(name(this.id)::contains));
             return molten ? LOOK_MOLTEN : this.opacity < 0.95F ? LOOK_WATER : LOOK_THICK;
         }
 
@@ -166,6 +164,10 @@ public final class Fluids {
     static void mergeInto(Object2IntMap<BlockState> ids) {
         if (!Config.ENABLED.get() || !Config.FLUIDS.get()) {
             none("turned off in the config");
+            return;
+        }
+        if (liquids().isEmpty()) {
+            none("liquids aren't read on this version of Minecraft yet");
             return;
         }
         if (!feature.run(() -> build(ids))) {
@@ -196,40 +198,35 @@ public final class Fluids {
         buildFailed = false;
         slots.clear();
         entries.clear();
-        // Water and lava first, then the other liquids by id, so slots stay put between runs with the same mods; those that
+        // Water and lava first, then the other liquids by name, so slots stay put between runs with the same mods; those that
         // can lie in the world before those that are only ever in tanks, in case there are more than slots
-        Set<ResourceLocation> placeable = placeable();
-        Map<ResourceLocation, FluidType> types = new TreeMap<>(Comparator.comparing((ResourceLocation id) -> !placeable.contains(id)).thenComparing(Comparator.naturalOrder()));
-        for (Map.Entry<net.minecraft.resources.ResourceKey<FluidType>, FluidType> e : ForgeRegistries.FLUID_TYPES.get().getEntries()) {
-            FluidType type = e.getValue();
-            if (type != ForgeMod.EMPTY_TYPE.get() && type != ForgeMod.WATER_TYPE.get() && type != ForgeMod.LAVA_TYPE.get()) {
-                types.put(e.getKey().location(), type);
-            }
-        }
-        Map<FluidType, Fluid> sources = new IdentityHashMap<>();
-        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
-            try {
-                if (fluid.isSource(fluid.defaultFluidState()) || !sources.containsKey(fluid.getFluidType())) {
-                    sources.put(fluid.getFluidType(), fluid);
+        Liquid water = liquid(WATER_FLUID);
+        Liquid lava = liquid(LAVA_FLUID);
+        Set<Liquid> placeable = new HashSet<>();
+        List<Liquid> others = new ArrayList<>();
+        for (Liquid liquid : liquids()) {
+            if (liquid != water && liquid != lava) {
+                others.add(liquid);
+                if (placeable(liquid)) {
+                    placeable.add(liquid);
                 }
-            } catch (RuntimeException | LinkageError t) {
-                warn("can't read the fluid", ForgeRegistries.FLUIDS.getKey(fluid), t);
             }
         }
-        add(new ResourceLocation("minecraft", "water"), ForgeMod.WATER_TYPE.get(), sources);
-        add(new ResourceLocation("minecraft", "lava"), ForgeMod.LAVA_TYPE.get(), sources);
+        others.sort(Comparator.comparing((Liquid liquid) -> !placeable.contains(liquid)).thenComparing(liquid -> name(liquid.id())).thenComparing(Liquid::id));
+        add(water);
+        add(lava);
         int skipped = 0;
         int broken = 0;
-        for (Map.Entry<ResourceLocation, FluidType> e : types.entrySet()) {
+        for (Liquid liquid : others) {
             if (entries.size() >= SLOTS - 1) {
                 skipped++;
                 continue;
             }
             try {
-                add(e.getKey(), e.getValue(), sources);
+                add(liquid);
             } catch (RuntimeException | LinkageError t) {
                 broken++;
-                warn("left out of the table after an error:", e.getKey(), t);
+                warn("left out of the table after an error:", liquid.id(), t);
             }
         }
         List<String> problems = new ArrayList<>();
@@ -239,8 +236,9 @@ public final class Fluids {
         int blocks = 0;
         int states = 0;
         Set<Block> done = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
-            Integer slot = slots.get(fluid.getFluidType());
+        for (Map.Entry<Fluid, Liquid> e : byFluid.entrySet()) {
+            Fluid fluid = e.getKey();
+            Integer slot = slots.get(e.getValue());
             if (slot == null || slot == WATER || slot == LAVA) {
                 continue;
             }
@@ -248,7 +246,7 @@ public final class Fluids {
             try {
                 block = fluid.defaultFluidState().createLegacyBlock().getBlock();
             } catch (RuntimeException | LinkageError t) {
-                warn("no block for the fluid", ForgeRegistries.FLUIDS.getKey(fluid), t);
+                warn("no block for the fluid", fluidId(fluid), t);
                 continue;
             }
             if (block == Blocks.AIR || !done.add(block)) {
@@ -285,26 +283,67 @@ public final class Fluids {
         status += String.format("; %.0f ms", (System.nanoTime() - start) / 1.0e6);
     }
 
+    private static List<Liquid> liquids() {
+        if (liquids == null) {
+            liquids = ClientPlatform.INSTANCE.liquids();
+            for (Liquid liquid : liquids) {
+                for (Fluid fluid : liquid.fluids()) {
+                    byFluid.put(fluid, liquid);
+                }
+            }
+        }
+        return liquids;
+    }
+
+    /** The liquid a fluid belongs to, or null. */
+    private static Liquid liquid(Fluid fluid) {
+        liquids();
+        return byFluid.get(fluid);
+    }
+
+    private static String fluidId(Fluid fluid) {
+        return BuiltInRegistries.FLUID.getKey(fluid).toString();
+    }
+
+    /** An id without its mod. */
+    private static String name(String id) {
+        return id.substring(id.indexOf(':') + 1);
+    }
+
     /** A liquid that can't be read: logged once, though every new pipeline tries again. */
-    private static void warn(String what, ResourceLocation id, Throwable error) {
+    private static void warn(String what, String id, Throwable error) {
         if (unreadable.add(id)) {
             ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {} {}", what, id, error);
         }
     }
 
-    /** The fluid types one of whose fluids has a block. */
-    private static Set<ResourceLocation> placeable() {
-        Set<ResourceLocation> types = new HashSet<>();
-        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
+    /** Whether one of a liquid's fluids has a block. */
+    private static boolean placeable(Liquid liquid) {
+        for (Fluid fluid : liquid.fluids()) {
             try {
                 if (fluid.defaultFluidState().createLegacyBlock().getBlock() != Blocks.AIR) {
-                    types.add(ForgeRegistries.FLUID_TYPES.get().getKey(fluid.getFluidType()));
+                    return true;
                 }
             } catch (RuntimeException | LinkageError t) {
                 // Said where its block gets its ids
             }
         }
-        return types;
+        return false;
+    }
+
+    /** Whether a liquid is drawn see-through (in the translucent layer): its still fluid is. */
+    private static boolean clear(Liquid liquid) {
+        Fluid still = null;
+        for (Fluid fluid : liquid.fluids()) {
+            try {
+                if (still == null || fluid.isSource(fluid.defaultFluidState())) {
+                    still = fluid;
+                }
+            } catch (RuntimeException | LinkageError t) {
+                warn("can't read the fluid", fluidId(fluid), t);
+            }
+        }
+        return still != null && ClientCalls.isTranslucent(still.defaultFluidState());
     }
 
     /** The table's rows 1 to 4. */
@@ -328,84 +367,77 @@ public final class Fluids {
     }
 
     /** A liquid's slot, with the values the game gives it; nothing is added when reading them throws. */
-    private static void add(ResourceLocation id, FluidType type, Map<FluidType, Fluid> sources) {
-        Entry entry = new Entry(entries.size() + 1, id);
-        entry.viscosity = Math.max(0.0F, type.getViscosity() / 1000.0F);
-        entry.density = type.getDensity() / 1000.0F;
-        entry.heat = type.getTemperature();
-        entry.glow = Math.min(1.0F, type.getLightLevel() / 15.0F);
-        entry.drops = type.getDensity() >= 0;
-        Fluid source = sources.get(type);
-        IClientFluidTypeExtensions client = IClientFluidTypeExtensions.of(type);
+    private static void add(Liquid liquid) {
+        Entry entry = new Entry(entries.size() + 1, liquid.id());
+        entry.viscosity = Math.max(0.0F, liquid.viscosity());
+        entry.density = liquid.density();
+        entry.heat = liquid.temperature();
+        entry.glow = Math.min(1.0F, liquid.light());
+        entry.drops = entry.density >= 0.0F;
         float[] colour = {0.5F, 0.5F, 0.5F, 1.0F};
         try {
-            colour = spriteColour(client.getStillTexture());
+            colour = spriteColour(liquid.texture());
         } catch (Throwable t) {
-            ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no texture colour for {}", id, t);
+            ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no texture colour for {}", entry.id, t);
         }
-        int tint = client.getTintColor();
-        for (int c = 0; c < 3; c++) {
-            entry.tint[c] = Math.min(1.0F, colour[c] * linear((tint >> (16 - 8 * c) & 0xFF) / 255.0F));
-        }
-        boolean translucent = source != null && ItemBlockRenderTypes.getRenderLayer(source.defaultFluidState()) == RenderType.translucent();
-        entry.opacity = translucent ? Math.min(colour[3] * ((tint >>> 24) / 255.0F), 0.94F) : 1.0F;
+        boolean translucent = clear(liquid);
+        float[] look = look(colour, liquid.tint(), translucent);
+        System.arraycopy(look, 0, entry.tint, 0, 3);
+        entry.opacity = look[3];
         float dim = entry.molten() || entry.glow > 0.0F ? 1.0F : 0.6F;
         for (int c = 0; c < 3; c++) {
             entry.fog[c] = entry.tint[c] * dim;
         }
         entry.sight = entry.molten() ? 1.5F : translucent ? 12.0F : 3.0F;
-        readFog(entry, client);
+        readFog(entry, liquid);
         entries.add(entry);
-        slots.put(type, entry.slot);
+        slots.put(liquid, entry.slot);
+    }
+
+    /** A liquid's colour (linear) and opacity from its texture's and its tint. */
+    private static float[] look(float[] texture, int tint, boolean translucent) {
+        float[] look = new float[4];
+        for (int c = 0; c < 3; c++) {
+            look[c] = Math.min(1.0F, texture[c] * linear((tint >> (16 - 8 * c) & 0xFF) / 255.0F));
+        }
+        look[3] = translucent ? Math.min(texture[3] * ((tint >>> 24) / 255.0F), 0.94F) : 1.0F;
+        return look;
     }
 
     /**
      * Takes the fog the liquid gives the game, where it sets its own. Many liquids ask the camera for its entity; a
      * pipeline can be built before there is one, and then this is done again ({@link #readFogsAgain}).
      */
-    private static void readFog(Entry entry, IClientFluidTypeExtensions client) {
-        ResourceLocation id = entry.id;
-        Minecraft mc = Minecraft.getInstance();
-        Camera camera = mc.gameRenderer.getMainCamera();
-        fogsUnread = mc.level == null || camera.getEntity() == null;
-        if (!fogsUnread) {
-            try {
-                Vector3f given = client.modifyFogColor(camera, 0.0F, mc.level, mc.options.getEffectiveRenderDistance(), 0.0F, new Vector3f(-1.0F));
-                if (given != null && given.x >= 0.0F && given.y >= 0.0F && given.z >= 0.0F) {
-                    entry.fog[0] = linear(given.x);
-                    entry.fog[1] = linear(given.y);
-                    entry.fog[2] = linear(given.z);
+    private static void readFog(Entry entry, Liquid liquid) {
+        Camera camera = ClientCalls.camera();
+        fogsUnread = Minecraft.getInstance().level == null || ClientCalls.entity(camera) == null;
+        if (fogsUnread) {
+            return;
+        }
+        try {
+            float[] given = liquid.fogColour(camera);
+            if (given != null) {
+                for (int c = 0; c < 3; c++) {
+                    entry.fog[c] = linear(given[c]);
                 }
-            } catch (Throwable t) {
-                ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog colour from {}", id, t);
             }
-            float oldStart = RenderSystem.getShaderFogStart();
-            float oldEnd = RenderSystem.getShaderFogEnd();
-            com.mojang.blaze3d.shaders.FogShape oldShape = RenderSystem.getShaderFogShape();
-            float[] oldColour = RenderSystem.getShaderFogColor().clone();
-            try {
-                float far = mc.options.getEffectiveRenderDistance() * 16.0F;
-                RenderSystem.setShaderFogEnd(far);
-                client.modifyFogRender(camera, FogRenderer.FogMode.FOG_TERRAIN, far, 0.0F, 0.0F, far, oldShape);
-                float end = RenderSystem.getShaderFogEnd();
-                if (end > 0.0F && end < far * 0.5F) {
-                    entry.sight = end;
-                }
-            } catch (Throwable t) {
-                ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog distance from {}", id, t);
-            } finally {
-                RenderSystem.setShaderFogStart(oldStart);
-                RenderSystem.setShaderFogEnd(oldEnd);
-                RenderSystem.setShaderFogShape(oldShape);
-                RenderSystem.setShaderFogColor(oldColour[0], oldColour[1], oldColour[2], oldColour[3]);
+        } catch (Throwable t) {
+            ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog colour from {}", entry.id, t);
+        }
+        try {
+            float sight = liquid.sight(camera);
+            if (sight > 0.0F) {
+                entry.sight = sight;
             }
+        } catch (Throwable t) {
+            ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog distance from {}", entry.id, t);
         }
     }
 
     /** The camera has its entity now: the liquids' fog as they give it, the user's file over it, and the table once more. */
     private static void readFogsAgain() {
-        for (Map.Entry<FluidType, Integer> slot : slots.entrySet()) {
-            readFog(entries.get(slot.getValue() - 1), IClientFluidTypeExtensions.of(slot.getKey()));
+        for (Map.Entry<Liquid, Integer> slot : slots.entrySet()) {
+            readFog(entries.get(slot.getValue() - 1), slot.getKey());
         }
         // What is wrong in the file was said when the table was built
         readUserFile(new ArrayList<>());
@@ -418,44 +450,24 @@ public final class Fluids {
      * else worked out from the liquid as the table would. Null for water and lava, which keep their own (render thread).
      */
     public static float[] liquidColour(FluidState fluid) {
-        FluidType type = fluid.getFluidType();
-        if (type == ForgeMod.WATER_TYPE.get() || type == ForgeMod.LAVA_TYPE.get() || type == ForgeMod.EMPTY_TYPE.get()) {
+        Liquid liquid = liquid(fluid.getType());
+        if (liquid == null || liquid == liquid(WATER_FLUID) || liquid == liquid(LAVA_FLUID)) {
             return null;
         }
-        Integer slot = slots.get(type);
+        Integer slot = slots.get(liquid);
         if (slot != null && slot <= entries.size()) {
             Entry entry = entries.get(slot - 1);
             return new float[]{entry.tint[0], entry.tint[1], entry.tint[2], entry.opacity};
         }
-        IClientFluidTypeExtensions client = IClientFluidTypeExtensions.of(type);
-        float[] colour;
         try {
-            colour = spriteColour(client.getStillTexture());
+            return look(spriteColour(liquid.texture()), liquid.tint(), clear(liquid));
         } catch (Throwable t) {
             return null;
         }
-        int tint = client.getTintColor();
-        float[] out = new float[4];
-        for (int c = 0; c < 3; c++) {
-            out[c] = Math.min(1.0F, colour[c] * linear((tint >> (16 - 8 * c) & 0xFF) / 255.0F));
-        }
-        out[3] = clear(type) ? Math.min(colour[3] * ((tint >>> 24) / 255.0F), 0.94F) : 1.0F;
-        return out;
-    }
-
-    /** Whether a liquid is drawn see-through (in the translucent layer), as the table's opacity says. Any thread. */
-    public static boolean clear(FluidType type) {
-        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
-            if (fluid.getFluidType() == type && fluid.isSource(fluid.defaultFluidState())) {
-                return ItemBlockRenderTypes.getRenderLayer(fluid.defaultFluidState()) == RenderType.translucent();
-            }
-        }
-        return false;
     }
 
     /** Mean colour (linear) and alpha of a block atlas sprite's first frame. */
-    private static float[] spriteColour(ResourceLocation texture) {
-        TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(texture);
+    private static float[] spriteColour(TextureAtlasSprite sprite) {
         int width = sprite.contents().width();
         int height = sprite.contents().height();
         double r = 0;
@@ -465,7 +477,7 @@ public final class Fluids {
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 // ABGR: red in the low byte
-                int c = sprite.getPixelRGBA(0, x, y);
+                int c = BlockModels.pixel(sprite, x, y);
                 double alpha = (c >>> 24) / 255.0;
                 r += linear((c & 0xFF) / 255.0F) * alpha;
                 g += linear((c >> 8 & 0xFF) / 255.0F) * alpha;
@@ -481,18 +493,17 @@ public final class Fluids {
 
     /** Reads the user's file over the entries, and adds a commented line for each liquid the file doesn't name yet. */
     private static void readUserFile(List<String> problems) {
-        Path file = FMLPaths.CONFIGDIR.get().resolve("shaderscompanion").resolve(FILE);
+        Path file = Platform.INSTANCE.configDir().resolve("shaderscompanion").resolve(FILE);
         Map<String, Entry> byId = new HashMap<>();
         for (Entry entry : entries) {
-            byId.put(entry.id.toString(), entry);
+            byId.put(entry.id, entry);
         }
         // A liquid's fluid ids name it too (the_flesh_that_hates:pus and :flowing_pus for its fluid type)
-        Map<String, Entry> byFluid = new HashMap<>();
-        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
-            Integer slot = slots.get(fluid.getFluidType());
-            ResourceLocation key = ForgeRegistries.FLUIDS.getKey(fluid);
-            if (slot != null && key != null) {
-                byFluid.put(key.toString(), entries.get(slot - 1));
+        Map<String, Entry> byFluidId = new HashMap<>();
+        for (Map.Entry<Fluid, Liquid> e : byFluid.entrySet()) {
+            Integer slot = slots.get(e.getValue());
+            if (slot != null) {
+                byFluidId.put(fluidId(e.getKey()), entries.get(slot - 1));
             }
         }
         List<String> lines = new ArrayList<>();
@@ -515,7 +526,7 @@ public final class Fluids {
                 continue;
             }
             String[] parts = body.split("\\s+");
-            Entry entry = byId.containsKey(parts[0]) ? byId.get(parts[0]) : byFluid.get(parts[0]);
+            Entry entry = byId.containsKey(parts[0]) ? byId.get(parts[0]) : byFluidId.get(parts[0]);
             if (entry == null) {
                 if (!comment && parts[0].contains(":")) {
                     problems.add(FILE + " line " + number + ": no liquid " + parts[0] + " is installed");
@@ -601,7 +612,7 @@ public final class Fluids {
             feature.stop("no table");
             return;
         }
-        if (fogsUnread && camera.getEntity() != null) {
+        if (fogsUnread && ClientCalls.entity(camera) != null) {
             readFogsAgain();
         }
         if (uploadPending) {
@@ -610,8 +621,8 @@ public final class Fluids {
             try {
                 rows.put(tableRows).flip();
                 try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-                    org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, org.lwjgl.opengl.GL11C.GL_RGBA,
-                            org.lwjgl.opengl.GL11C.GL_FLOAT, rows);
+                    GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, GL11C.GL_RGBA,
+                            GL11C.GL_FLOAT, rows);
                 }
             } finally {
                 MemoryUtil.memFree(rows);
@@ -620,24 +631,26 @@ public final class Fluids {
         long now = System.nanoTime();
         float depth = 0.0F;
         int slot = 0;
-        BlockPos pos = camera.getBlockPosition();
+        BlockPos pos = ClientCalls.block(camera);
         FluidState fluid = mc.level.getFluidState(pos);
         if (!fluid.isEmpty()) {
-            Integer found = slots.get(fluid.getFluidType());
+            Liquid liquid = liquid(fluid.getType());
+            Integer found = slots.get(liquid);
+            double eye = ClientCalls.position(camera).y;
             double surface = pos.getY() + fluid.getHeight(mc.level, pos);
-            if (found != null && camera.getPosition().y < surface) {
+            if (found != null && eye < surface) {
                 slot = found;
                 // The surface: up through the same liquid, at most 16 blocks
                 BlockPos.MutableBlockPos above = pos.mutable();
                 for (int i = 0; i < 16; i++) {
                     above.move(0, 1, 0);
                     FluidState up = mc.level.getFluidState(above);
-                    if (up.isEmpty() || up.getFluidType() != fluid.getFluidType()) {
+                    if (up.isEmpty() || liquid(up.getType()) != liquid) {
                         break;
                     }
                     surface = above.getY() + up.getHeight(mc.level, above);
                 }
-                depth = (float) (surface - camera.getPosition().y);
+                depth = (float) (surface - eye);
             }
         }
         boolean drawsDrops = PackOptions.on(DROPS_OPTION);
@@ -671,8 +684,8 @@ public final class Fluids {
         cameraRow.put(LensDrops.drops()).put(LensDrops.trails()).put(drawsDrops ? 1.0F : 0.0F).put(0.0F);
         cameraRow.flip();
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-            org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
-                    org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA,
+                    GL11C.GL_FLOAT, cameraRow);
         }
         feature.link();
         LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
@@ -693,8 +706,8 @@ public final class Fluids {
         }
         cameraRow.flip();
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
-            org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
-                    org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA,
+                    GL11C.GL_FLOAT, cameraRow);
         }
     }
 

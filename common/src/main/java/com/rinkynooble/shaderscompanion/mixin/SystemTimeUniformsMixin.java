@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Gives shader packs two uniforms beside Oculus's own {@code frameTimeCounter}: the world's clock, {@code uniform float
+ * Gives shader packs two uniforms beside Iris's own {@code frameTimeCounter}: the world's clock, {@code uniform float
  * scWorldClock} (API.md, "World clock"), and how much of the rain falls at the camera, {@code uniform float scRainHere}
  * (API.md, "Fog"). A uniform needs no texture unit, and a pack running without the mod reads 0 from it.
  */

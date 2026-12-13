@@ -11,23 +11,26 @@
   "client": [
     "AoFaceDataMixin",
     "BiomeManagerAccessor",
+    "CaptureBuffersMixin",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
+    "CustomTextureMixin",
     "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
+    "ExplosionPacketMixin",
+    "ExplosionParticleMixin",
     "FogRendererMixin",
     "GameRendererMixin",
     "IrisVertexFormatMixin",
-    "CustomTextureMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "ModelManagerMixin",
-    "CaptureBuffersMixin",
-    "SpriteContentsAccessor",
     "ShadowCullingMixin",
-    "SodiumChunkUpdateMixin"
+    "SodiumChunkUpdateMixin",
+    "SpriteContentsAccessor",
+    "SystemTimeUniformsMixin"
   ],
   "injectors": {
     "defaultRequire": 0

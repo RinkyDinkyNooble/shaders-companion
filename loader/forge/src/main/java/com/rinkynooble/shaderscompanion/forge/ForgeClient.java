@@ -5,17 +5,12 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
-import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.Feature;
-import com.rinkynooble.shaderscompanion.client.Fog;
 import com.rinkynooble.shaderscompanion.client.HudCanvas;
-import com.rinkynooble.shaderscompanion.client.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -38,7 +33,6 @@ final class ForgeClient {
     }
 
     static void init(IEventBus modBus) {
-        Feature.chat = line -> Minecraft.getInstance().gui.getChat().addMessage(Component.literal(line));
         modBus.addListener(ForgeClient::onClientSetup);
         modBus.addListener(ForgeClient::onRegisterOverlays);
         modBus.addListener(ForgeClient::onModelsBaked);
@@ -114,16 +108,13 @@ final class ForgeClient {
 
     private static void onTagsUpdated(TagsUpdatedEvent event) {
         if (event.shouldUpdateStaticData()) {
-            PipelineIds.tagsChanged();
+            ClientInit.tagsChanged();
         }
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
-            PipelineIds.clientTick();
-            Clouds.clientTick();
-            Fog.clientTick();
         }
     }
 }

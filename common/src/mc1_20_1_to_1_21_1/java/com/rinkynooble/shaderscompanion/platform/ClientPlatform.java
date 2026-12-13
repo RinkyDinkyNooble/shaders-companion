@@ -44,4 +44,9 @@ public interface ClientPlatform {
 
     /** The light a block gives at a position (NeoForge lets a block's light depend on where it is; Fabric's is the state's). */
     int lightEmission(BlockState state, BlockGetter level, BlockPos pos);
+
+    /** Every liquid, water and lava included; none where this loader's liquids aren't read yet (packs then have no fluid table). */
+    default List<Liquid> liquids() {
+        return List.of();
+    }
 }
