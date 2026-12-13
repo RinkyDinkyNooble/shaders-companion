@@ -20,7 +20,7 @@ public abstract class ProfileModMixin {
         PassProfiler.mark("mod cube faces");
     }
 
-    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/MirrorView;draw(Lnet/minecraft/world/phys/Vec3;Lme/jellysquid/mods/sodium/client/render/chunk/region/RenderRegionManager;Z)V"))
+    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/MirrorView;draw(Lnet/minecraft/world/phys/Vec3;Lcom/rinkynooble/shaderscompanion/client/SodiumTerrain;Z)V"))
     private static void shaderscompanion$mirror(CallbackInfo ci) {
         PassProfiler.mark("mod mirror planes");
     }

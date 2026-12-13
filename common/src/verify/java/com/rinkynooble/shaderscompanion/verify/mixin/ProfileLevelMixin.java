@@ -21,10 +21,4 @@ public abstract class ProfileLevelMixin {
         PassProfiler.section(name);
         return name;
     }
-
-    @ModifyArg(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/profiling/ProfilerFiller;push(Ljava/lang/String;)V"))
-    private String shaderscompanion$push(String name) {
-        PassProfiler.section(name);
-        return name;
-    }
 }
