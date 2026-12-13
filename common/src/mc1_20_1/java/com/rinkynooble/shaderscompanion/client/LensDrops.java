@@ -119,8 +119,6 @@ final class LensDrops {
     private static int lastLevel;
     /** How fast the camera moves through the world (blocks a second), whatever moves it: walking, falling, a vehicle. */
     private static Vec3 speed = Vec3.ZERO;
-    /** Dev checks: each frame's {seconds, blocks the camera moved, its measured speed along the view, the air's speed on the drops}. */
-    static java.util.function.Consumer<float[]> frameProbeForChecks;
     private static long lastNanos;
     private static long lastLeap;
     private static float airX;
@@ -270,9 +268,6 @@ final class LensDrops {
             float right = (float) -(speed.x * left.x() + speed.y * left.y() + speed.z * left.z()) * gain;
             float upward = (float) (speed.x * up.x() + speed.y * up.y() + speed.z * up.z()) * gain;
             forward = (float) (speed.x * look.x() + speed.y * look.y() + speed.z * look.z()) * gain;
-            if (frameProbeForChecks != null) {
-                frameProbeForChecks.accept(new float[]{seconds, (float) moved, forward / gain, forward});
-            }
             targetX = -Mth.clamp(turnX, -40.0F, 40.0F) * toScreen - Mth.clamp(right, -60.0F, 60.0F) * AIR_MOVE;
             targetY = -Mth.clamp(turnY, -40.0F, 40.0F) * toScreen - Mth.clamp(upward, -60.0F, 60.0F) * AIR_MOVE;
         }

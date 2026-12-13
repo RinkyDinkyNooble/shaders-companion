@@ -71,7 +71,7 @@ final class EntityCapture implements MultiBufferSource {
     private static final TypeInfo SKIP = new TypeInfo(null, -1, false);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
-    /** Failures of one entity or block entity type after which it is left out for the session. */
+    /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
     private static final int MAX_FAILURES = 3;
     private static final String[] SKIPPED_NAMES = {"glint", "shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
     /** Entity LOD: one more collection between redraws for every this many blocks away, up to MAX_REFRESH_INTERVAL. */
@@ -314,10 +314,11 @@ final class EntityCapture implements MultiBufferSource {
 
     /**
      * Lets go of every entity, block entity and world this capture refers to (no world loaded), and frees the sinks'
-     * vertex memory (the next collection makes its sinks again).
+     * vertex memory (the next collection makes its sinks again). Types that failed get another chance.
      */
     void forget() {
         this.releaseSinks();
+        this.failures.clear();
         this.keptLevel = null;
         this.candidates.clear();
         this.blockCandidates.clear();
