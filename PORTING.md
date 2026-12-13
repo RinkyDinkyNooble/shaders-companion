@@ -65,7 +65,7 @@ When `copies.py check` says two copies are equal, move the file to the folder th
 1. `settings.gradle`: the line at the end of `mcLines` with its loaders and Java. The `...up` folders serve it from then on.
 2. `versions/<version>/gradle.properties`, copied from the newest line's: versions of Minecraft, NeoForge, Fabric API, Iris and Sodium, and the ranges the jar accepts. `versions/<version>/<loader>/build.gradle` likewise.
 3. A JDK for it, if it needs a newer one: `JDK<version>` in the environment, and its name in `gradle.properties`.
-4. `gradlew :mc<version>:neoforge:compileJava`. Each error is a call that changed. If a seam has that call, give the seam a variant for the new line: rename the `...up` folder's file into a `_to_<last old line>` folder and put the new variant into `mc<new>up`. If no seam has it, see "Where code goes".
+4. `gradlew :mc<version>:neoforge:compileJava`. Each error is a call that changed. If a seam has that call, give the seam a variant for the new line: move its newest file from the `...up` folder into one that ends at the line before (`mc26_1up` becomes `mc26_1_to_26_3`), and put the new variant into `mc<new>up`. If no seam has it, see "Where code goes".
 5. `compileVerifyJava` and `test`, then the Fabric project.
 6. Mixins name Minecraft's methods in texts that no compiler checks. Look up every target in `shaderscompanion.mixins.json` and the loader's own mixin file. In the game, `/shaderscompanion status` ends with a "Patches:" line that names the ones that found nothing.
 7. The dev check (README, "Dev check") films a world on the new line. Check at least: the cube and a mirror, far terrain after joining and after a dimension change, `/shaderscompanion status`, and a server with one client.
@@ -75,7 +75,16 @@ A line that is dropped goes the other way: its entry, its `versions/` folder, it
 
 ## What the lines lack
 
-@LACKS@
+Everything that is shared code runs on every line: the far terrain, its store and its sharing between server and players, the views, the lattice, the fog and the clouds. `python tools/copies.py lacks` lists the files of 1.20.1 that the other lines have nothing for. Today they are:
+
+| What | Classes | Where it hooks in on 1.20.1 |
+|---|---|---|
+| Liquids: the fluid table, modded liquids' colours | `Fluids` | Forge's fluid types and their client extensions; NeoForge has both, Fabric has its own |
+| The world's clock and the local rain as uniforms for packs | `mixin/SystemTimeUniformsMixin` | Oculus's `SystemTimeUniforms`; Iris has the same class |
+| Explosions that push the fog | `mixin/ExplosionPacketMixin`, `mixin/ExplosionParticleMixin` | the packet, and the particle engine |
+| Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | only needed where Flerovium exists |
+
+A feature is missing on a line until a person has seen it there: the far terrain drawing, the fog, the clouds and the sharing have so far been looked at on 1.20.1 only since they became shared code.
 
 ## Checks before a release
 
