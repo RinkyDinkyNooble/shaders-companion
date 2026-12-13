@@ -103,6 +103,11 @@ public final class StagingRing {
         }
     }
 
+    /** Whether the GPU has passed all there was, as far as {@link #endFrame} has looked. */
+    public boolean idle() {
+        return this.batches.isEmpty();
+    }
+
     public long bytes() {
         return this.space.size * 4L;
     }

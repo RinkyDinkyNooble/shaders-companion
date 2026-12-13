@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.client.GarbageTime;
 import com.rinkynooble.shaderscompanion.client.Gl;
 import com.rinkynooble.shaderscompanion.client.GpuMemory;
 import com.rinkynooble.shaderscompanion.client.StagingRing;
@@ -260,6 +261,9 @@ final class FarGpuBuffers {
         for (long key : places.retry(key -> FarRings.distance(camera, Node.keyLevel(key), Node.keyX(key), Node.keyY(key), Node.keyZ(key)))) {
             dirty.add(key);
         }
+        if (dirty.isEmpty() && StateColors.table().version() == coloursVersion && staging.idle()) {
+            return;
+        }
         int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
         int savedRead = GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
         try {
@@ -277,6 +281,7 @@ final class FarGpuBuffers {
             return;
         }
         long now = System.nanoTime();
+        long collecting = GarbageTime.millis();
         long bytes = 0;
         int uploaded = 0;
         int recordsBefore = recordCapacity;
@@ -302,8 +307,8 @@ final class FarGpuBuffers {
         secondBytes += bytes;
         long nanos = System.nanoTime() - now;
         if (nanos > SLOW_UPLOAD_NANOS) {
-            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB){}{}{}",
-                    nanos / 1000, uploaded, bytes >> 10, recordCapacity != recordsBefore ? ", records grown to " + recordCapacity : "",
+            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB), {} ms of garbage collection meanwhile{}{}{}",
+                    nanos / 1000, uploaded, bytes >> 10, GarbageTime.millis() - collecting, recordCapacity != recordsBefore ? ", records grown to " + recordCapacity : "",
                     geometryBytes != geometryBefore ? ", geometry grown" : "", places.moves() != movesBefore ? ", " + (places.moves() - movesBefore) + " meshes moved" : "");
         }
     }
