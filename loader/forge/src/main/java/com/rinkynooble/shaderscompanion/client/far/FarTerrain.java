@@ -22,7 +22,7 @@ import net.minecraftforge.fml.ModList;
  * The far terrain's drawing state, worked out each frame by the render thread while the far store runs
  * ({@link FarStore#frame} calls {@link #frame}): what it is drawn for ({@link #drawMode}: for the shader pack, which
  * binds its textures, or for the debug view {@code farTerrainDebug}; research/lod/M3-PLAN.md, "Coexistence"), the camera
- * posted to the worker's resident set ({@link FarResidency}) at most 4 times a second, the colour table
+ * posted to the worker's resident set ({@link FarResidency}) as it moves, the colour table
  * ({@link StateColors}), and the finished meshes taken from the residency's outbox and, while the far terrain is drawn,
  * sent to the GPU ({@link FarGpuBuffers}, within a byte budget a frame) for {@link FarRenderer} and {@link FarViews}.
  * With meshing alone ({@code far mesh on}, the dev checks) the meshes are only held and counted (M2a). Also the commands
@@ -36,11 +36,11 @@ public final class FarTerrain {
     /** The far terrain on the GPU and the meshes for it. */
     static final Feature feature = new Feature("Horizon Terrain", FarTerrain::unlink);
 
-    // Far terrain meshing (M2a): the switch (not saved), the last view posted, and the meshes the render thread holds
+    // Far terrain meshing (M2a): the switch (not saved), the last camera posted, and the meshes the render thread holds
     static boolean meshing;
     static int forcedFarRange;
-    private static FarResidency.View postedView;
-    private static long postedAt;
+    private static final CameraLead lead = new CameraLead();
+    private static FarCamera posted;
     private static FarResidency outboxOf;
     private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<NodeMesh> meshes = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private static long meshQuads;
@@ -53,7 +53,7 @@ public final class FarTerrain {
     // Far terrain on the GPU (M2b): far terrain forced on by the dev checks, whether meshes go to the GPU, the frame's view
     static boolean forcedDebug;
     private static boolean gpuOn;
-    private static FarResidency.View frameView;
+    private static FarCamera frameView;
 
     // What the far terrain is drawn for this frame (M3), worked out by the frame hook (render thread)
     /** Not drawn. */
@@ -200,7 +200,7 @@ public final class FarTerrain {
     }
 
     /** This frame's camera and ring settings (render thread; null while nothing meshes). */
-    static FarResidency.View frameView() {
+    static FarCamera frameView() {
         return frameView;
     }
 
@@ -260,18 +260,20 @@ public final class FarTerrain {
         FarWorker w = FarStore.worker;
         if (!w.meshingWanted) {
             w.meshingWanted = true;
-            postedView = null;
+            posted = null;
         }
         // While the pack binds the far shadow map, the nodes inside the chunk terrain stay resident as its shadow casters
         boolean keepInside = FarTextures.shadowWanted() && (drawMode == MODE_PACK || drawMode == MODE_PACK_STILL);
-        FarResidency.View view = new FarResidency.View(camera.getPosition().x, camera.getPosition().y, camera.getPosition().z, mc.options.getEffectiveRenderDistance(),
-                mc.getWindow().getHeight(), mc.options.fov().get(), Config.FAR_PIXELS_PER_VOXEL.get(), farRange(), keepInside);
+        var at = camera.getPosition();
+        FarCamera view = new FarCamera(at.x, at.y, at.z, FarCamera.k(mc.getWindow().getHeight(), mc.options.fov().get(), Config.FAR_PIXELS_PER_VOXEL.get()), farRange(),
+                mc.options.getEffectiveRenderDistance(), keepInside, 0, FarRenderer.room());
         frameView = view;
-        if (postedView == null || !view.sameRings(postedView) || view.distance(postedView) >= 32
-                || start - postedAt >= 250_000_000L && view.distance(postedView) >= 1) {
-            postedView = view;
-            postedAt = start;
-            w.postView(view);
+        lead.moved(at.x, at.y, at.z, start);
+        FarCamera ahead = lead.ahead(view);
+        if (posted == null || !ahead.sameRings(posted) || ahead.room() != posted.room()
+                || ahead.distance(posted) + Math.abs(ahead.slack() - posted.slack()) >= FarResidency.MOVE_BLOCKS) {
+            posted = ahead;
+            w.post(ahead);
         }
         StateIds states = w.publishedStates;
         BiomeIds biomes = w.publishedBiomes;
@@ -286,7 +288,7 @@ public final class FarTerrain {
         if (gpuOn) {
             FarGpuBuffers b = FarRenderer.buffers();
             b.syncColours();
-            b.upload(meshes);
+            b.upload(meshes, view);
         }
         long nanos = System.nanoTime() - start;
         lastTerrainNanos = nanos;

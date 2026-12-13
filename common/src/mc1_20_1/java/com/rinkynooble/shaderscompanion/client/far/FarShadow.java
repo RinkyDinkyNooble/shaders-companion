@@ -124,7 +124,7 @@ final class FarShadow {
      * shadow map; then redraws a cascade if one is due and returns the info texture's texels 4 to 11 for this frame, or
      * null while a cascade has nothing yet (or the light is unknown: no shadow pass has run).
      */
-    static float[] frame(Vec3 camera, FarResidency.View v, FarGpuBuffers b, int top) {
+    static float[] frame(Vec3 camera, FarCamera v, FarGpuBuffers b, int top) {
         frame++;
         if (!FarTextures.shadowWanted()) {
             feature.stop("the shader pack doesn't read it");
@@ -135,7 +135,7 @@ final class FarShadow {
         return info[0];
     }
 
-    private static float[] update(Vec3 camera, FarResidency.View v, FarGpuBuffers b, int top) {
+    private static float[] update(Vec3 camera, FarCamera v, FarGpuBuffers b, int top) {
         feature.link();
         Matrix4f modelView = ShadowRenderer.MODELVIEW;
         if (modelView == null) {
@@ -254,7 +254,7 @@ final class FarShadow {
     }
 
     /** Draws one cascade: the selection with the cascade's box and the light's back faces, then the depth-only draw. */
-    private static void draw(int c, Vec3 camera, double[] light, FarResidency.View v, FarGpuBuffers b, int top, int size, int range) {
+    private static void draw(int c, Vec3 camera, double[] light, FarCamera v, FarGpuBuffers b, int top, int size, int range) {
         double reach = reach(c, range);
         double e = reach * (1.0 + MOVE_SHARE);
         double texel = 2.0 * e / size;
@@ -332,15 +332,15 @@ final class FarShadow {
 
         // The depth-only draw into the cascade's square
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
-        GlStateManager._viewport(c * size, 0, size, size);
-        GlStateManager._enableScissorTest();
-        GlStateManager._scissorBox(c * size, 0, size, size);
-        GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GlStateManager._disableBlend();
-        GlStateManager._disableCull();
-        GlStateManager._depthMask(true);
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(GL11C.GL_LESS);
+        Gl.viewport(c * size, 0, size, size);
+        Gl.enableScissorTest();
+        Gl.scissorBox(c * size, 0, size, size);
+        Gl.disableStencilTest();
+        Gl.disableBlend();
+        Gl.disableCull();
+        Gl.depthMask(true);
+        Gl.enableDepthTest();
+        Gl.depthFunc(GL11C.GL_LESS);
         if (FarRenderer.clipControl) {
             FarRenderer.clipControl(GL20C.GL_LOWER_LEFT, GL45C.GL_NEGATIVE_ONE_TO_ONE);
         }

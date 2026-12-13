@@ -121,6 +121,11 @@ public final class NodeMesh {
         return quadCount * 8L + palette.length * 4L;
     }
 
+    /** The room it takes in the GPU's geometry buffer, in {@link GeometryRuns} units. */
+    int units() {
+        return GeometryRuns.units(quadCount * 2 + palette.length);
+    }
+
     public int translucentQuads() {
         int n = caves[1] - caves[2];
         for (int r = 0; r < RANGES; r++) {

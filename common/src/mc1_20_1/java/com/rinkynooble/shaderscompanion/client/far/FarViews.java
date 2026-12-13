@@ -90,7 +90,7 @@ public final class FarViews {
     private static boolean clipBefore;
     private static boolean stampThisFrame;
     private static int used;
-    private static FarResidency.View view;
+    private static FarCamera view;
     private static int bx;
     private static int by;
     private static int bz;
@@ -137,7 +137,7 @@ public final class FarViews {
 
     /** How far the far terrain reaches from the camera (blocks) while {@link #wanted}, 0 otherwise. */
     public static int range() {
-        FarResidency.View v = FarTerrain.frameView();
+        FarCamera v = FarTerrain.frameView();
         return wanted() && v != null ? v.farRange() : 0;
     }
 
@@ -150,7 +150,7 @@ public final class FarViews {
         active = false;
         drewThisFrame = false;
         used = 0;
-        FarResidency.View v = FarTerrain.frameView();
+        FarCamera v = FarTerrain.frameView();
         if (!wanted() || v == null || maxViews <= 0) {
             return false;
         }
@@ -227,8 +227,8 @@ public final class FarViews {
         GL20C.glUniform3f(u[1], fx, fy, fz);
         GL20C.glUniform1f(u[2], (float) view.k());
         GL20C.glUniform1f(u[3], view.farRange());
-        GL20C.glUniform1i(u[4], FarRenderer.topLevel(view));
-        GL20C.glUniform1f(u[5], FarRenderer.chunkRadius(view.renderDistance()));
+        GL20C.glUniform1i(u[4], view.topLevel());
+        GL20C.glUniform1f(u[5], view.chunkRadius());
         GL20C.glUniform4fv(u[6], FarRenderer.frustumPlanes(cull, cut));
         GL20C.glUniform1i(u[7], b.recordHigh);
         GL20C.glUniform1i(u[8], capacity);
@@ -283,7 +283,7 @@ public final class FarViews {
         }
         GL20C.glUniform1i(t[9], StateColors.waterState());
         GL20C.glUniform1f(t[10], waterCuts[s]);
-        GL20C.glUniform1f(t[11], FarRenderer.chunkRadius(view.renderDistance()));
+        GL20C.glUniform1f(t[11], view.chunkRadius());
         GL20C.glUniform3f(t[12], eyes[s][0], eyes[s][1], eyes[s][2]);
         GL20C.glUniform1f(t[13], logDepth);
         GL20C.glUniform1f(t[14], near);

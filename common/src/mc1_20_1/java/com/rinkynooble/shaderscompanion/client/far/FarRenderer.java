@@ -272,6 +272,11 @@ public final class FarRenderer {
         return buffers != null;
     }
 
+    /** The geometry the GPU has room for, in {@link GeometryRuns} units. */
+    static long room() {
+        return (buffers != null ? buffers.mostGeometryBytes() : (long) Config.FAR_GPU_MB.get() << 20) / GeometryRuns.UNIT_BYTES;
+    }
+
     /** Frees every buffer and texture (the far terrain went off). */
     static void release() {
         if (buffers != null) {
@@ -371,7 +376,7 @@ public final class FarRenderer {
             startProbe.run();
         }
         int mode = FarTerrain.drawMode();
-        FarResidency.View v = FarTerrain.frameView();
+        FarCamera v = FarTerrain.frameView();
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (mode == FarTerrain.MODE_NONE || !FarTerrain.gpuOn() || buffers == null || paused || v == null || main.width <= 0 || main.height <= 0) {
             notDrawn();
@@ -384,7 +389,7 @@ public final class FarRenderer {
         FarTerrain.feature.run(() -> drawFrame(camera, view, v, mode, main));
     }
 
-    private static void drawFrame(Camera camera, Matrix4f view, FarResidency.View v, int mode, RenderTarget main) {
+    private static void drawFrame(Camera camera, Matrix4f view, FarCamera v, int mode, RenderTarget main) {
         long start = System.nanoTime();
         glFrames++;
         Saved saved = Saved.capture();
@@ -407,8 +412,8 @@ public final class FarRenderer {
             draw(camera, view, v, jitterX, jitterY, fade ? v.farRange() * FADE_FROM : 0.0F, index);
             if (forPack) {
                 // The far shadow map while the pack binds it (a cascade redrawn when due), then the info with its texels
-                float[] shadow = FarShadow.frame(camera.getPosition(), v, buffers, topLevel(v));
-                FarTextures.writeDrawn(frameCounter, farNear, farFar, v.farRange(), chunkRadius(v.renderDistance()), projection.m00(), projection.m11(),
+                float[] shadow = FarShadow.frame(camera.getPosition(), v, buffers, v.topLevel());
+                FarTextures.writeDrawn(frameCounter, farNear, farFar, v.farRange(), v.chunkRadius(), projection.m00(), projection.m11(),
                         jitterX, jitterY, layerWidth, layerHeight, shadow);
             } else {
                 FarShadow.feature.stop("the shader pack doesn't draw the far terrain");
@@ -466,7 +471,7 @@ public final class FarRenderer {
         return Math.max(1024.0F, farRange * 4.0F);
     }
 
-    private static void draw(Camera camera, Matrix4f view, FarResidency.View v, float jitterX, float jitterY, float fadeStart, int frameIndex) {
+    private static void draw(Camera camera, Matrix4f view, FarCamera v, float jitterX, float jitterY, float fadeStart, int frameIndex) {
         Vec3 position = camera.getPosition();
         int bx = Mth.floor(position.x);
         int by = Mth.floor(position.y);
@@ -486,8 +491,8 @@ public final class FarRenderer {
         }
         Matrix4f layerViewProjection = layerProjection.mul(view);
         double k = v.k();
-        int top = topLevel(v);
-        float chunkRadius = chunkRadius(v.renderDistance());
+        int top = v.topLevel();
+        float chunkRadius = v.chunkRadius();
         farNear = farNear(chunkRadius);
         farFar = farFar(v.farRange());
         overlayRange = v.farRange();
@@ -537,12 +542,12 @@ public final class FarRenderer {
         // The draw into the far layers: the opaque one first (albedo, data, far depth's r), cleared to nothing and the
         // far depth to 1 in both channels
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, opaqueFramebuffer);
-        GlStateManager._viewport(0, 0, layerWidth, layerHeight);
-        GlStateManager._disableScissorTest();
-        GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-        GlStateManager._disableBlend();
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._depthMask(true);
+        Gl.viewport(0, 0, layerWidth, layerHeight);
+        Gl.disableScissorTest();
+        Gl.disableStencilTest();
+        Gl.disableBlend();
+        Gl.colorMask(true, true, true, true);
+        Gl.depthMask(true);
         if (clipControl) {
             clipControl(GL20C.GL_LOWER_LEFT, GL45C.GL_ZERO_TO_ONE);
         }
@@ -551,9 +556,9 @@ public final class FarRenderer {
         GL30C.glClearBufferfv(GL11C.GL_COLOR, 1, zero);
         GL30C.glClearBufferfv(GL11C.GL_COLOR, 2, new float[]{1.0F, 1.0F, 0.0F, 0.0F});
         GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{clipControl ? 0.0F : 1.0F});
-        GlStateManager._enableDepthTest();
-        GlStateManager._depthFunc(clipControl ? GL11C.GL_GREATER : GL11C.GL_LESS);
-        GlStateManager._enableCull();
+        Gl.enableDepthTest();
+        Gl.depthFunc(clipControl ? GL11C.GL_GREATER : GL11C.GL_LESS);
+        Gl.enableCull();
         GL11C.glCullFace(GL11C.GL_BACK);
         GL11C.glFrontFace(GL11C.GL_CCW);
         ensureVao();
@@ -675,27 +680,6 @@ public final class FarRenderer {
         } else {
             GL45C.glClipControl(origin, mode);
         }
-    }
-
-    /**
-     * The chunk terrain the far terrain leaves out: Embeddium draws the sections whose nearest point is within the render
-     * distance of the camera, horizontally (a cylinder) and vertically (RenderSectionDistanceFilter.DEFAULT, with
-     * shaders on); the outermost ring of loaded chunks isn't built, so one chunk less.
-     */
-    static float chunkRadius(int renderDistance) {
-        return Math.max(0, renderDistance - 1) * 16.0F;
-    }
-
-    /** The coarsest level drawn: the last whose inner edge (K * 2^L) is within the far range (as FarResidency). */
-    static int topLevel(FarResidency.View v) {
-        double k = v.k();
-        int top = 0;
-        for (int level = 1; level < Node.LEVELS; level++) {
-            if (k * (1 << level) < v.farRange()) {
-                top = level;
-            }
-        }
-        return top;
     }
 
     /**
@@ -916,15 +900,15 @@ public final class FarRenderer {
             }
             Gl.activeTexture(GL13C.GL_TEXTURE0);
             Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, sceneDepth != 0 ? overlayFramebuffer(main) : main.frameBufferId);
-            GlStateManager._viewport(0, 0, main.width, main.height);
-            GlStateManager._disableScissorTest();
-            GlStateManager._disableDepthTest();
-            GlStateManager._depthMask(false);
-            GlStateManager._disableCull();
+            Gl.viewport(0, 0, main.width, main.height);
+            Gl.disableScissorTest();
+            Gl.disableDepthTest();
+            Gl.depthMask(false);
+            Gl.disableCull();
             // The overlay writes the far terrain with its haze already mixed in: no blending
-            GlStateManager._disableBlend();
-            GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-            GlStateManager._colorMask(true, true, true, true);
+            Gl.disableBlend();
+            Gl.disableStencilTest();
+            Gl.colorMask(true, true, true, true);
             Gl.useProgram(overlayProgram);
             int[] u = overlayUniforms;
             // The protocol's inverse projection (API.md): the frame's, with [2].w and [3].w from the far depth's N and F
@@ -1012,7 +996,7 @@ public final class FarRenderer {
                         + "uploads %.1f MB a second%s, render thread %.0f us a frame for the draw%s%s%s%s", b.meshesOnGpu(),
                 b.geometryBytesUsed() / 1048576.0, b.geometryBytes / 1048576.0, b.dirtyCount() > 0 ? ", " + b.dirtyCount() + " waiting to upload" : "",
                 nodesDrawn, quadsDrawn, commandsDrawn, ms(selectNanos < 0 ? -1 : selectNanos + drawNanos), ms(selectNanos), ms(drawNanos), overlay,
-                b.lastSecondBytes / 1048576.0, b.noRoom > 0 ? ", " + b.noRoom + " meshes waiting for room in farGpuMb" : "", cpuNanos / 1.0e3,
+                b.lastSecondBytes / 1048576.0, b.waiting() > 0 ? ", " + b.waiting() + " meshes waiting for a place in the geometry buffer" : "", cpuNanos / 1.0e3,
                 forPack ? "" : String.format(", %.0f for the overlay", overlayCpuNanos / 1.0e3), jitter, alone ? "; shown alone" : "", FarShadow.status());
     }
 
@@ -1150,7 +1134,7 @@ public final class FarRenderer {
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, alive(copyWrite));
             // The draw's per draw buffer colour masks: every buffer to all on, in Minecraft's record and in GL, so GlState
             // puts the saved mask back on all of them (also after an error between the two)
-            GlStateManager._colorMask(true, true, true, true);
+            Gl.colorMask(true, true, true, true);
             GL11C.glColorMask(true, true, true, true);
             // GlState unbinds the vertex array (and tells Minecraft's buffer uploader); the real one goes back after it
             state.restore();

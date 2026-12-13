@@ -73,7 +73,7 @@ final class FarWorker {
     /** The mesher thread, made the first time something meshes. */
     volatile FarMesher mesher;
     /** The last camera the main thread posted (a new residency starts from it). */
-    private FarResidency.View lastView;
+    private FarCamera lastCamera;
     /** The residency's status line part, published with the statistics. */
     volatile String meshStatus;
     /** The store's ids, for the render thread's colour table ({@link StateColors}); null without a store. */
@@ -320,12 +320,12 @@ final class FarWorker {
         }
     }
 
-    /** The camera and ring settings from the main thread (at most 4 times a second, and on a jump). */
-    void postView(FarResidency.View view) {
+    /** The camera and ring settings from the main thread, as it moves. */
+    void post(FarCamera camera) {
         post(w -> {
-            w.lastView = view;
+            w.lastCamera = camera;
             if (w.residency != null) {
-                w.residency.camera(view);
+                w.residency.camera(camera);
             }
         });
     }
@@ -357,8 +357,8 @@ final class FarWorker {
             r = new FarResidency(store, mesher, () -> post(w -> {
             }));
             residency = r;
-            if (lastView != null) {
-                r.camera(lastView);
+            if (lastCamera != null) {
+                r.camera(lastCamera);
             }
         }
     }
