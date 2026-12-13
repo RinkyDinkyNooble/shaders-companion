@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -22,7 +24,7 @@ import org.lwjgl.system.MemoryUtil;
  * The fog's flow (API.md, "Fog", {@code fog_flow}): air simulated as an incompressible fluid in a window of up to
  * {@link #MAX_WIDTH} x {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, a cell per block, by compute shaders
  * ({@code fog_flow.csh}): the wind and its gusts drive it, walls, glass and closed doors stop it, what moves pushes it,
- * explosions blow it apart ({@link #blast}). It carries the
+ * explosions blow it apart ({@link FogBlasts}). It carries the
  * near field's outside air ({@link FogNear}) and is drawn back to it, so fog blows in through an open door, parts behind a
  * car and closes again, and is the world's plain fog where nothing disturbs it. {@link #STEPS_PER_SECOND} steps a second,
  * each a whole solve; only while the pack binds the texture. It is this player's own: nothing in it is synced or saved.
@@ -38,6 +40,12 @@ final class FogFlow {
     /** The window moves in steps of this many blocks. */
     private static final int SNAP = 4;
     private static final int MOST_MOVERS = 16;
+    /**
+     * The fastest wind the flow runs with, in blocks a second. The air in it goes no faster than 8 along an axis (MOST in
+     * fog_flow.csh), which leaves room for the gusts and eddies of this one; a faster wind blows as this one near the
+     * camera, and only the fog's drift, which the pack adds, goes with all of it.
+     */
+    private static final double FASTEST_WIND = 5.0;
     /** Slower things don't count, and faster ones have been teleported (blocks a second). */
     private static final double SLOWEST = 1.0;
     private static final double FASTEST = 400.0;
@@ -46,20 +54,6 @@ final class FogFlow {
     private static final float PARTS_MOST = 14.0F;
     /** How many blocks behind the player, past the end of its wake, the fog is parted while seen through its own eyes. */
     private static final double BEHIND_EYES = 3.0;
-    /** Explosions at once, how many steps the air rushes out of one, and how fast at first (blocks a second). */
-    private static final int MOST_BLASTS = 4;
-    private static final int BLAST_STEPS = 10;
-    private static final float BLAST_SPEED = 8.0F;
-    /** Steps within which an explosion close by one still blowing is taken for the same; a later one blows anew. */
-    private static final int SAME_STEPS = 3;
-    /** Explosions remembered, for how long and how far around: the game draws each with some 48 particles over 8 ticks. */
-    private static final int MOST_HEARD = 16;
-    private static final long HEARD_NANOS = 1_000_000_000L;
-    private static final double HEARD_REACH = 8.0;
-    /** The same for the large particle, which comes with its explosion. */
-    private static final long EMITTER_NANOS = 100_000_000L;
-    private static final double EMITTER_REACH = 1.0;
-
     private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
     private static final int MOVE = 1;
@@ -98,20 +92,7 @@ final class FogFlow {
     private static final float[] moverHalf = new float[MOST_MOVERS * 4];
     private static final float[] moverSpeed = new float[MOST_MOVERS * 4];
 
-    // The blasts still blowing: where in the world, how many blocks their ball is in radius, steps so far
-    private static int blasts;
-    private static long blastsSeen;
-    private static float lastBall;
-    private static final double[] blastX = new double[MOST_BLASTS];
-    private static final double[] blastY = new double[MOST_BLASTS];
-    private static final double[] blastZ = new double[MOST_BLASTS];
-    private static final float[] blastBall = new float[MOST_BLASTS];
-    private static final int[] blastSteps = new int[MOST_BLASTS];
-    private static final double[] heardAt = new double[MOST_HEARD * 3];
-    private static final long[] heardNanos = new long[MOST_HEARD];
-    private static int heard;
-    private static final float[] blastAt = new float[MOST_BLASTS * 4];
-    private static final float[] blastSpeed = new float[MOST_BLASTS];
+    private static final FogBlasts blasts = new FogBlasts();
 
     /** The picture of {@code /shaderscompanion fog flow} ({@link #view}): a level slice, under it an upright one. */
     static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
@@ -225,95 +206,21 @@ final class FogFlow {
     /** Starts over from the near field (another world). */
     static void reset() {
         first = true;
-        blasts = 0;
+        blasts.clear();
     }
 
-    /** An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. */
+    /** An explosion on the client (render thread). */
     static void blast(double x, double y, double z, float power) {
         if (width != 0) {
-            int i = heard++ % MOST_HEARD;
-            heardNanos[i] = System.nanoTime();
-            heardAt[i * 3] = x;
-            heardAt[i * 3 + 1] = y;
-            heardAt[i * 3 + 2] = z;
-            blow(x, y, z, power, false);
+            blasts.explosion(x, y, z, power, window());
         }
     }
 
-    /**
-     * One of the game's explosion particles (render thread), {@code puff} a small one: an explosion already known draws it,
-     * or it is a mod's own and counts as one.
-     */
+    /** One of the game's explosion particles (render thread), {@code puff} a small one. */
     static void blastParticle(double x, double y, double z, boolean puff) {
-        long now = System.nanoTime();
-        for (int i = 0; i < Math.min(heard, MOST_HEARD); i++) {
-            if (now - heardNanos[i] < (puff ? HEARD_NANOS : EMITTER_NANOS)
-                    && Mth.square(heardAt[i * 3] - x) + Mth.square(heardAt[i * 3 + 1] - y) + Mth.square(heardAt[i * 3 + 2] - z) < Mth.square(puff ? HEARD_REACH : EMITTER_REACH)) {
-                return;
-            }
+        if (width != 0) {
+            blasts.particle(x, y, z, puff, window());
         }
-        if (puff) {
-            blow(x, y, z, 2.0F, true);
-        } else {
-            blast(x, y, z, 4.0F);
-        }
-    }
-
-    private static void blow(double x, double y, double z, float power, boolean puff) {
-        float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
-        if (width == 0 || !window().inflate(ball).contains(x, y, z)) {
-            return;
-        }
-        int at = blasts;
-        for (int i = 0; i < blasts; i++) {
-            double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
-            if (apart < blastBall[i] + 2.0) {
-                if (puff || blastSteps[i] <= SAME_STEPS) {
-                    // Several at once (a mod's many particles, a cluster): one blast, a little larger
-                    blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (puff && apart > 1.0 ? 0.15F : 0.0F), ball));
-                    return;
-                }
-                at = i;
-                break;
-            }
-        }
-        if (at < MOST_BLASTS) {
-            blastX[at] = x;
-            blastY[at] = y;
-            blastZ[at] = z;
-            blastBall[at] = ball;
-            blastSteps[at] = 0;
-            blasts = Math.max(blasts, at + 1);
-            blastsSeen++;
-        }
-    }
-
-    /** The blasts for this step, in the window's cells; those that have blown are dropped. */
-    private static void gatherBlasts() {
-        int kept = 0;
-        for (int i = 0; i < blasts; i++) {
-            if (blastSteps[i] >= BLAST_STEPS) {
-                continue;
-            }
-            blastX[kept] = blastX[i];
-            blastY[kept] = blastY[i];
-            blastZ[kept] = blastZ[i];
-            blastBall[kept] = blastBall[i];
-            blastSteps[kept] = blastSteps[i] + 1;
-            blastAt[kept * 4] = (float) (blastX[kept] - minX);
-            blastAt[kept * 4 + 1] = (float) (blastY[kept] - minY);
-            blastAt[kept * 4 + 2] = (float) (blastZ[kept] - minZ);
-            blastAt[kept * 4 + 3] = lastBall = blastBall[kept];
-            blastSpeed[kept] = BLAST_SPEED * (1.0F - (blastSteps[kept] - 1) / (float) BLAST_STEPS);
-            kept++;
-        }
-        blasts = kept;
-    }
-
-    private static void blastUniforms(ComputePass.Program program) {
-        GL20C.glUniform1i(program.at("u_Blasts"), blasts);
-        GL20C.glUniform4fv(program.at("u_BlastAt"), blastAt);
-        GL20C.glUniform1fv(program.at("u_BlastSpeed"), blastSpeed);
     }
 
     /**
@@ -336,8 +243,9 @@ final class FogFlow {
         if (!first && owed < STEP && !viewShown) {
             return;
         }
-        windX = (float) wind[0];
-        windZ = (float) wind[1];
+        double slowed = Math.min(1.0, FASTEST_WIND / Math.max(Math.hypot(wind[0], wind[1]), 1.0E-3));
+        windX = (float) (wind[0] * slowed);
+        windZ = (float) (wind[1] * slowed);
         pass.begin();
         try {
             if (first) {
@@ -368,8 +276,8 @@ final class FogFlow {
         minX = x;
         minY = y;
         minZ = z;
-        gatherMovers(level, partialTick);
-        gatherBlasts();
+        gatherMovers(level, camera, partialTick);
+        blasts.step(minX, minY, minZ);
         pass.startTimer();
 
         ComputePass.Program program = use(MASK);
@@ -388,7 +296,7 @@ final class FogFlow {
         GL20C.glUniform4fv(program.at("u_MoverAt"), moverAt);
         GL20C.glUniform4fv(program.at("u_MoverHalf"), moverHalf);
         GL20C.glUniform4fv(program.at("u_MoverSpeed"), moverSpeed);
-        blastUniforms(program);
+        blasts.uniforms(program);
         ComputePass.textures(mask, velocity, 0);
         ComputePass.image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
@@ -396,7 +304,7 @@ final class FogFlow {
         program = use(DIVERGE);
         GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
         GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
-        blastUniforms(program);
+        blasts.uniforms(program);
         ComputePass.textures(mask, moved, pressures[pressure]);
         pressure ^= 1;
         ComputePass.image(0, divergence, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
@@ -424,54 +332,57 @@ final class FogFlow {
         steps++;
     }
 
-    /** What moves through the window, nearest the middle first as the level lists them, riders left to what they ride. */
-    private static void gatherMovers(ClientLevel level, float partialTick) {
+    /** What moves through the window, riders left to what they ride: in a crowd those that push the air most from where the camera is. */
+    private static void gatherMovers(ClientLevel level, Vec3 camera, float partialTick) {
         movers = 0;
         Arrays.fill(moverAt, 0.0F);
         AABB window = window();
-        Minecraft mc = Minecraft.getInstance();
-        Entity viewer = mc.getCameraEntity();
-        Entity own = viewer == null || mc.gameRenderer.getMainCamera().isDetached() ? null : viewer.getRootVehicle();
+        List<Entity> moving = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (movers == MOST_MOVERS) {
-                break;
-            }
-            if (entity.isPassenger() || entity.isSpectator()) {
-                continue;
-            }
-            double vx = (entity.getX() - entity.xo) * 20.0;
-            double vy = (entity.getY() - entity.yo) * 20.0;
-            double vz = (entity.getZ() - entity.zo) * 20.0;
-            double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-            AABB box = entity.getBoundingBox();
-            if (speed < SLOWEST || speed > FASTEST || !box.intersects(window)) {
-                continue;
-            }
-            int i = movers++ * 4;
-            // Where it is drawn this frame: its box is the tick's
-            double behind = partialTick - 1.0;
-            moverAt[i] = (float) ((box.minX + box.maxX) * 0.5 + vx * 0.05 * behind - minX);
-            moverAt[i + 1] = (float) ((box.minY + box.maxY) * 0.5 + vy * 0.05 * behind - minY);
-            moverAt[i + 2] = (float) ((box.minZ + box.maxZ) * 0.5 + vz * 0.05 * behind - minZ);
-            float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
-            moverAt[i + 3] = 0.5F * parts * parts;
-            // The faster it goes, the wider the air it takes along
-            float wide = (float) Math.min(1.5, speed * 0.05);
-            moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
-            moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
-            moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
-            moverSpeed[i] = (float) vx;
-            moverSpeed[i + 1] = (float) vy;
-            moverSpeed[i + 2] = (float) vz;
-            if (entity == own) {
-                // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
-                // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
-                double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
-                moverAt[i] -= (float) (vx / speed * reach);
-                moverAt[i + 1] -= (float) (vy / speed * reach);
-                moverAt[i + 2] -= (float) (vz / speed * reach);
+            double speed = velocity(entity).length();
+            if (!entity.isPassenger() && !entity.isSpectator() && speed >= SLOWEST && speed <= FASTEST && entity.getBoundingBox().intersects(window)) {
+                moving.add(entity);
             }
         }
+        Minecraft mc = Minecraft.getInstance();
+        Entity viewer = mc.getCameraEntity();
+        Entity seenFrom = viewer == null || LevelCalls.camera().isDetached() ? null : viewer.getRootVehicle();
+        for (Entity entity : Movers.strongest(moving, MOST_MOVERS, viewer, camera)) {
+            addMover(entity, entity == seenFrom, partialTick);
+        }
+    }
+
+    /** Blocks a second over the last tick. */
+    private static Vec3 velocity(Entity entity) {
+        return new Vec3((entity.getX() - entity.xo) * 20.0, (entity.getY() - entity.yo) * 20.0, (entity.getZ() - entity.zo) * 20.0);
+    }
+
+    private static void addMover(Entity entity, boolean seenFrom, float partialTick) {
+        int i = movers++ * 4;
+        Vec3 velocity = velocity(entity);
+        double speed = velocity.length();
+        AABB box = entity.getBoundingBox();
+        // The faster it goes, the wider the air it takes along
+        float wide = (float) Math.min(1.5, speed * 0.05);
+        moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
+        moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
+        moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
+        moverSpeed[i] = (float) velocity.x;
+        moverSpeed[i + 1] = (float) velocity.y;
+        moverSpeed[i + 2] = (float) velocity.z;
+        // Where it is drawn this frame: its box is the tick's
+        Vec3 at = box.getCenter().add(velocity.scale(0.05 * (partialTick - 1.0)));
+        if (seenFrom) {
+            // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
+            // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
+            double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
+            at = at.subtract(velocity.scale(reach / speed));
+        }
+        float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
+        moverAt[i] = (float) (at.x - minX);
+        moverAt[i + 1] = (float) (at.y - minY);
+        moverAt[i + 2] = (float) (at.z - minZ);
+        moverAt[i + 3] = 0.5F * parts * parts;
     }
 
     // The debug view
@@ -500,7 +411,7 @@ final class FogFlow {
 
     /** The axis the upright slice runs along: the one the camera looks along most, 0 for x, 2 for z. */
     private static int viewAcross() {
-        float yaw = Minecraft.getInstance().gameRenderer.getMainCamera().getYRot();
+        float yaw = LevelCalls.yaw(LevelCalls.camera());
         return Math.abs(Mth.sin(yaw * Mth.DEG_TO_RAD)) > Math.abs(Mth.cos(yaw * Mth.DEG_TO_RAD)) ? 0 : 2;
     }
 
@@ -513,8 +424,8 @@ final class FogFlow {
                 viewAcross() == 0 ? "west to east" : "north to south", Math.hypot(windX, windZ));
     }
 
-    /** Dev checks and the status command: the air's movement apart from the wind (blocks a second) and the fog it carries at a block, or null. */
-    static float[] valueForChecks(int x, int y, int z) {
+    /** For the status command: the air's movement apart from the wind (blocks a second) and the fog it carries at a block, or null. */
+    static float[] valuesAt(int x, int y, int z) {
         if (width() == 0 || x < minX || y < minY || z < minZ || x >= minX + width || y >= minY + HEIGHT || z >= minZ + width) {
             return null;
         }
@@ -548,7 +459,7 @@ final class FogFlow {
         if (checked && !available) {
             return "flow off (" + problem + ")";
         }
-        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (the last a ball of %.1f blocks; last step %.2f ms GPU, %d a second)",
-                width, HEIGHT, width, steps, movers, blastsSeen, lastBall, pass.millis(), STEPS_PER_SECOND);
+        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %s; last step %.2f ms GPU, %d a second",
+                width, HEIGHT, width, steps, movers, blasts.status(), pass.millis(), STEPS_PER_SECOND);
     }
 }

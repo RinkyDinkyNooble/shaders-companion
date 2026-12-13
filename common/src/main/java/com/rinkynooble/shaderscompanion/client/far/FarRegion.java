@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * One region file of the far store ({@code L<level>/r.<rx>.<rz>.scf}): the nodes of 8 x 8 node columns at one level,
- * every node height of the dimension (M1-PLAN "Disk"). Front: a fixed header, then a table of 16-byte slots (sector,
+ * every node height of the dimension. Front: a fixed header, then a table of 16-byte slots (sector,
  * length, and the three values of a uniform node, which needs no blob), then at level 0 the section hashes of every
  * slot (8 longs). Body: sectors of {@link #sectorBytes} bytes, each blob in whole sectors.
  * <p>

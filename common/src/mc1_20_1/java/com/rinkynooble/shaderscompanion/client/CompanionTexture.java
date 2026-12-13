@@ -1,9 +1,12 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
@@ -81,6 +84,11 @@ final class CompanionTexture extends AbstractTexture {
     CompanionTexture repeating() {
         this.repeat = true;
         return this;
+    }
+
+    /** Makes the texture bindable by packs under this name in the mod's namespace. */
+    void publish(String name) {
+        Minecraft.getInstance().getTextureManager().register(new ResourceLocation(ShadersCompanion.MOD_ID, name), this);
     }
 
     @Override

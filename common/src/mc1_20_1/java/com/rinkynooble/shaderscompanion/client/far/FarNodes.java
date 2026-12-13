@@ -90,22 +90,19 @@ final class FarNodes {
     /**
      * Coarser nodes to rebuild from stored children, and from which (bit = octant), the finest first: what an earlier
      * session left undone ({@link StoreJournal}), and nodes whose stored copy turned out to be lost. Done in the
-     * background, and kept in the journal until then.
+     * background while the disk works, and kept in the journal until then.
      */
     private final Long2ByteRBTreeMap unfinished = new Long2ByteRBTreeMap();
     /** Children of such nodes that couldn't be read. */
     private final LongOpenHashSet unreadChildren = new LongOpenHashSet();
     /** Chunk columns with at least one section stored. */
     final LongOpenHashSet explored = new LongOpenHashSet();
+    /** Chunk columns the client showed this session. */
+    final SeenColumns seen = new SeenColumns();
     /**
-     * Chunk columns the client showed this session (copied live): the import leaves them alone, since the server's
-     * saved copy can be older than what the client saw (changes not saved yet).
-     */
-    final LongOpenHashSet liveColumns = new LongOpenHashSet();
-    /**
-     * Per chunk column, when an import last read its saved copy or found it shown live (seconds since 1970; 0:
-     * never): the auto import reads a saved chunk again only when its region file says it was written later
-     * ({@link FarImport#planSaved}). Kept in the store's folder ({@link FarDisk#readStamps}).
+     * Per chunk column, the time (seconds since 1970; 0: never) up to which the store holds whatever was saved of it: when
+     * an import last read it or found it shown. The auto import reads a saved chunk again only when its region file says
+     * it was written later ({@link FarImport#planSaved}). Kept in the store's folder ({@link FarDisk#readStamps}).
      */
     final Long2IntOpenHashMap importedAt;
     private boolean importedChanged;
@@ -138,6 +135,8 @@ final class FarNodes {
     static final byte OPAQUE = 16;
     /** Air, or a decoration with no collision ({@link #THIN}): sky light spreads through it as through air ({@link SkyRepair}). */
     static final byte CLEAR = 32;
+    /** A block that is gone with its mod ({@link StateIds}): as good as air everywhere. */
+    private static final byte GONE = OPEN | THIN | CLEAR;
     private byte[] flags = new byte[256];
     private int flagsKnown = 2;
     /**
@@ -221,6 +220,7 @@ final class FarNodes {
             } catch (IOException | RuntimeException e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion far store: opening {} failed; keeping the store in memory only", place.folder(), e);
                 messages.accept("Far terrain: its files can't be opened (" + e.getMessage() + "). It is kept in memory only until you join this world again");
+                disk.close();
                 disk = null;
                 error = e.toString();
             }
@@ -245,8 +245,8 @@ final class FarNodes {
         ShadersCompanion.LOGGER.info("Shaders Companion far store: opened {} in {} ms: {} sections stored in {} chunk columns, {} region files ({} MB), {} block states, {} biomes",
                 disk.folder, (System.nanoTime() - start) / 1_000_000, sectionsStored, explored.size(), disk.regionFiles, disk.fileBytes >> 20,
                 states.size() - 2, biomes.size() - 1);
-        if (states.unparsed > 0) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} block states of states.txt no longer exist (kept as unknown blocks)", states.unparsed);
+        if (states.gone > 0) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion far store: the blocks of {} stored block states are gone with their mods; they count as air, as in the game", states.gone);
         }
     }
 
@@ -266,26 +266,28 @@ final class FarNodes {
         }
     }
 
-    /**
-     * Nodes whose stored content is gone ({@link FarDisk#lost}): a coarser one is built again from its children; the chunk
-     * columns of a level-0 one count as never read or sent, so they come again.
-     */
+    /** Deals with the nodes whose stored content turned out to be gone ({@link FarDisk#lost}). */
     private void takeLosses() {
-        if (stored.disk == null || stored.disk.lost.isEmpty()) {
+        if (stored.disk != null && !stored.disk.lost.isEmpty()) {
+            stored.disk.lost.forEach(this::lose);
+            stored.disk.lost.clear();
+        }
+    }
+
+    /**
+     * What a node held is gone: a coarser one is built again from its children; the chunk columns of a level-0 one count
+     * as never read or sent, so they come again.
+     */
+    private void lose(long key) {
+        if (Node.keyLevel(key) > 0) {
+            unfinished.put(key, (byte) 0xFF);
             return;
         }
-        for (long key : stored.disk.lost) {
-            if (Node.keyLevel(key) > 0) {
-                unfinished.put(key, (byte) 0xFF);
-                continue;
-            }
-            for (int i = 0; i < 4; i++) {
-                long column = Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1));
-                importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
-                servedChanged |= servedAt.remove(column) != servedAt.defaultReturnValue();
-            }
+        for (int i = 0; i < 4; i++) {
+            long column = Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1));
+            importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
+            servedChanged |= servedAt.remove(column) != servedAt.defaultReturnValue();
         }
-        stored.disk.lost.clear();
     }
 
     /** The mesher couldn't decode a node's stored copy: it is looked at here, and given up when it is damaged. */
@@ -323,7 +325,10 @@ final class FarNodes {
         @Override
         public void dropped(long key, EncodedNode node) {
             dropped[Node.keyLevel(key)]++;
-            if (stored.disk == null && node.hashes() != null) {
+            if (stored.disk != null) {
+                // The disk has an older copy, if any
+                lose(key);
+            } else if (node.hashes() != null) {
                 for (long hash : node.hashes()) {
                     sectionsStored -= hash != 0 ? 1 : 0;
                 }
@@ -478,8 +483,9 @@ final class FarNodes {
     void trim(long now) {
         while (cache.size() > Node.LEVELS && bytes > maxBytes) {
             Node node = cache.get(cache.firstLongKey());
+            // It may wait for a rebuild although its children have folded themselves in: only nodes in the cache wait
+            rebuildsDue.remove(node.key);
             if (node.dirtyOctants != 0) {
-                rebuildsDue.remove(node.key);
                 rebuild(node, now);
             }
             // Then its changes into its parent, which can't read it from the cache after this
@@ -528,7 +534,7 @@ final class FarNodes {
         }
         for (int i = flagsKnown; i < size; i++) {
             BlockState state = states.state(i);
-            flags[i] = state == null ? 0 : StateFlags.of(state);
+            flags[i] = state == null ? GONE : StateFlags.of(state);
         }
         flagsKnown = size;
         return flags[id];
@@ -580,7 +586,7 @@ final class FarNodes {
         long hash = section.hash();
         sectionsIngested++;
         if (captured.live) {
-            liveColumns.add(Node.columnKey(captured.x, captured.z));
+            seen.show(Node.columnKey(captured.x, captured.z));
         }
         int nx = captured.x >> 1;
         int ny = captured.y >> 1;
@@ -728,7 +734,7 @@ final class FarNodes {
             rebuildNext(now);
         }
         takeLosses();
-        while (!unfinished.isEmpty() && System.nanoTime() - start < budgetNanos) {
+        while (!unfinished.isEmpty() && !stored.failing() && System.nanoTime() - start < budgetNanos) {
             finishNext(now);
             trim(now);
         }
@@ -774,6 +780,8 @@ final class FarNodes {
                 child = child != null ? child : stored.load(key);
                 if (child != null) {
                     fold(child, node, octant);
+                } else if (stored.lastUnread()) {
+                    unreadChildren.add(key);
                 }
             }
         }
@@ -805,7 +813,7 @@ final class FarNodes {
      * trying again what failed (0 if now, Long.MAX_VALUE if nothing is waiting).
      */
     long nanosUntilWork(long now) {
-        if (!unfinished.isEmpty()) {
+        if (!unfinished.isEmpty() && !stored.failing()) {
             return 0;
         }
         long wait = stored.nanosUntilWork(now);
@@ -830,10 +838,21 @@ final class FarNodes {
         }
     }
 
-    /** An import read a chunk column's saved copy, or found it shown live, at this time (seconds since 1970). */
+    /** The store holds whatever was saved of a chunk column until this time (seconds since 1970). */
     void markImported(long column, int seconds) {
-        importedAt.put(column, seconds);
-        importedChanged = true;
+        if (seconds > importedAt.get(column)) {
+            importedAt.put(column, seconds);
+            importedChanged = true;
+        }
+    }
+
+    /** A column the client showed isn't loaded any more ({@link SeenColumns#left}). */
+    void columnLeft(long column, int seconds, boolean whole) {
+        seen.left(column, seconds, whole);
+        if (!whole) {
+            // Stamped while it was shown, perhaps: its saved copy may hold what wasn't copied
+            importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
+        }
     }
 
     /** A server sent a column saved at this time (its clock, seconds). */

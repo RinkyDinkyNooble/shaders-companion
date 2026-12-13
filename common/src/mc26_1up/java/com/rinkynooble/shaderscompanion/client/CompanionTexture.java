@@ -42,9 +42,15 @@ final class CompanionTexture implements IntSupplier {
     static final int FAR_INFO_STILL = FAR + 2;
     /** The far terrain's shadow map ({@code far_shadow}). */
     static final int FAR_SHADOW = FAR + 3;
+    /** The clouds' textures ({@link Clouds}). */
+    static final int CLOUDS = FAR_SHADOW + 1;
+    /** The fog's textures ({@link Fog}). */
+    static final int FOG = CLOUDS + 1;
+    /** The fog's flow ({@link FogFlow}), simulated only for a pack that reads it. */
+    static final int FOG_FLOW = FOG + 1;
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[FAR_SHADOW + 1];
+    private static final long[] requests = new long[FOG_FLOW + 1];
     /** The textures packs bind, by their path in the mod's namespace (render thread only). */
     private static final java.util.Map<String, IntSupplier> published = new java.util.HashMap<>();
 
@@ -69,6 +75,8 @@ final class CompanionTexture implements IntSupplier {
     private final int filter;
     /** A depth texture read through a shadow sampler: compared (less or equal) against the lookup's reference. */
     private final boolean compare;
+    /** Wraps around (GL_REPEAT) instead of clamping to its edges. */
+    private boolean repeat;
     private int width;
     private int height;
     /** The GL name, -1 before it is first needed. */
@@ -87,6 +95,17 @@ final class CompanionTexture implements IntSupplier {
         this.type = type;
         this.filter = filter;
         this.compare = compare;
+    }
+
+    /** Makes the texture wrap around (GL_REPEAT on both axes) from its next allocation on; returns it. */
+    CompanionTexture repeating() {
+        this.repeat = true;
+        return this;
+    }
+
+    /** Makes the texture bindable by packs under this name in the mod's namespace. */
+    void publish(String name) {
+        publish(net.minecraft.resources.Identifier.fromNamespaceAndPath(com.rinkynooble.shaderscompanion.ShadersCompanion.MOD_ID, name), this);
     }
 
     /** The GL name for a pack (Iris asks on every bind), counted as a request of this texture's group. */
@@ -214,8 +233,9 @@ final class CompanionTexture implements IntSupplier {
             }
             Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, this.filter);
             Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, this.filter);
-            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, GL12C.GL_CLAMP_TO_EDGE);
-            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_CLAMP_TO_EDGE);
+            int wrap = this.repeat ? GL11C.GL_REPEAT : GL12C.GL_CLAMP_TO_EDGE;
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, wrap);
+            Gl.texParameter(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, wrap);
             Gl.texParameter(GL11C.GL_TEXTURE_2D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
             if (this.compare) {
                 Gl.texParameter(GL11C.GL_TEXTURE_2D, GL14C.GL_TEXTURE_COMPARE_MODE, GL30C.GL_COMPARE_REF_TO_TEXTURE);

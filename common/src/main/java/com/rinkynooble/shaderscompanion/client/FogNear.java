@@ -4,7 +4,6 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Locale;
-import net.minecraft.core.SectionPos;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
@@ -33,7 +32,6 @@ final class FogNear {
     private static final int PASSES = 24;
     private static final int FIRST_PER_FRAME = 64;
     private static final int PASSES_PER_FRAME = 48;
-    private static final long NONE = Long.MIN_VALUE;
 
     private static boolean checked;
     private static boolean available;
@@ -48,21 +46,23 @@ final class FogNear {
     /** How wide the way through each block is and how far its lower faces are open (fog_near.csh, STAGE_PASSAGE; R32UI). */
     private static int passage;
     private static int width;
+    /** The window's sections, null while the field isn't kept. */
+    private static RingWindow window;
     private static int sections;
     private static int minX;
     private static int minY;
     private static int minZ;
     private static final int SECTIONS_Y = HEIGHT / 16;
-    private static long[] slotSection = new long[0];
-    private static int[] slotPasses = new int[0];
-    /** Per section: its passages are to be worked out again before its next pass. */
-    private static boolean[] slotStale = new boolean[0];
-    private static int[] offsets = new int[0];
+    /** Per slot of the window: how many passes its section still gets. */
+    private static int[] passesLeft;
+    /** Per slot: its passages are to be worked out again before its next pass. */
+    private static boolean[] stale;
     private static int cursor;
-    /** The sections new in this frame (x, y, z each). */
-    private static final int[] newSlots = new int[FIRST_PER_FRAME * 3];
+    /** The sections new in this frame (x, y, z each), and whether any of it has reached OpenGL. */
+    private static final int[] arrivals = new int[FIRST_PER_FRAME * 3];
+    private static boolean began;
 
-    private static int ready;
+    private static int settled;
     private static int dispatched;
 
     private FogNear() {
@@ -111,17 +111,17 @@ final class FogNear {
 
     /** The lattice starts over (a new world, another size): so does the field. */
     static void reset() {
-        Arrays.fill(slotSection, NONE);
-        Arrays.fill(slotPasses, 0);
+        if (window != null) {
+            window.clear();
+            Arrays.fill(passesLeft, 0);
+        }
     }
 
     /** Not read any more: the window goes, its video memory with it. */
     static void release() {
         if (width != 0) {
             width = 0;
-            slotSection = new long[0];
-            slotPasses = new int[0];
-            slotStale = new boolean[0];
+            window = null;
             Gl.deleteTexture(texture);
             Gl.deleteTexture(passage);
             passage = 0;
@@ -134,35 +134,29 @@ final class FogNear {
      * made from the blocks up to 2 away along one axis, so only those of the section and its six face neighbours change.
      */
     static void sectionChanged(int x, int y, int z) {
-        if (width == 0) {
+        if (window == null) {
             return;
         }
         for (int dy = -1; dy <= 1; dy++) {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
-                    int slot = slot(x + dx, y + dy, z + dz);
-                    if (slotSection[slot] == SectionPos.asLong(x + dx, y + dy, z + dz)) {
-                        slotPasses[slot] = PASSES;
-                        slotStale[slot] |= Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1;
+                    int slot = window.find(x + dx, y + dy, z + dz);
+                    if (slot >= 0) {
+                        passesLeft[slot] = PASSES;
+                        stale[slot] |= Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1;
                     }
                 }
             }
         }
     }
 
-    private static int slot(int x, int y, int z) {
-        return (Math.floorMod(y, SECTIONS_Y) * sections + Math.floorMod(z, sections)) * sections + Math.floorMod(x, sections);
-    }
-
     private static void allocate(int newWidth) {
         width = newWidth;
         sections = width / 16;
-        slotSection = new long[sections * sections * SECTIONS_Y];
-        slotPasses = new int[slotSection.length];
-        slotStale = new boolean[slotSection.length];
-        offsets = RingWindow.nearestFirst(sections, SECTIONS_Y, sections);
+        window = new RingWindow(sections, SECTIONS_Y, sections);
+        passesLeft = new int[window.cells()];
+        stale = new boolean[window.cells()];
         cursor = 0;
-        reset();
         Gl.deleteTexture(texture);
         Gl.deleteTexture(passage);
         texture = Texture3D.storage(GL11C.GL_RGBA8, width, HEIGHT, width, GL11C.GL_LINEAR, GL11C.GL_REPEAT);
@@ -193,100 +187,103 @@ final class FogNear {
         minX = (cameraX - sections / 2) * 16;
         minY = (cameraY - SECTIONS_Y / 2) * 16;
         minZ = (cameraZ - sections / 2) * 16;
-        boolean began = false;
-        int count = offsets.length / 3;
-        ready = 0;
-        // Sections new in the window, and the passages of those and of the changed ones, before any pass reads them
-        int first = 0;
+        began = false;
+        try {
+            dispatched = passages(cameraX, cameraY, cameraZ) + settle(cameraX, cameraY, cameraZ);
+        } finally {
+            if (began) {
+                GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+                pass.stopTimer();
+                pass.end();
+            }
+        }
+    }
+
+    /**
+     * The passages of the sections new in the window and of the changed ones, before any pass reads them, then the new ones'
+     * first pass. How many of both.
+     */
+    private static int passages(int cameraX, int cameraY, int cameraZ) {
+        int arrived = 0;
         int passages = 0;
-        for (int i = 0; i < count; i++) {
-            int x = cameraX + offsets[i * 3];
-            int y = cameraY + offsets[i * 3 + 1];
-            int z = cameraZ + offsets[i * 3 + 2];
-            int slot = slot(x, y, z);
-            long key = SectionPos.asLong(x, y, z);
-            boolean known = slotSection[slot] == key;
-            if (known) {
-                ready += slotPasses[slot] == 0 ? 1 : 0;
-                if (!slotStale[slot]) {
-                    continue;
-                }
+        settled = 0;
+        for (int i = 0; i < window.cells(); i++) {
+            int x = cameraX + window.x(i);
+            int y = cameraY + window.y(i);
+            int z = cameraZ + window.z(i);
+            int slot = window.find(x, y, z);
+            boolean known = slot >= 0;
+            if (known && !stale[slot]) {
+                settled += passesLeft[slot] == 0 ? 1 : 0;
+                continue;
             }
             if (passages >= FIRST_PER_FRAME || !known && !Lattice.holds(x, y, z)) {
                 continue;
             }
-            if (!began) {
-                began = true;
-                bind();
-            }
+            begin();
             dispatch(PASSAGE, x, y, z);
-            slotStale[slot] = false;
             passages++;
             if (!known) {
-                slotSection[slot] = key;
-                slotPasses[slot] = PASSES;
-                newSlots[first * 3] = x;
-                newSlots[first * 3 + 1] = y;
-                newSlots[first * 3 + 2] = z;
-                first++;
+                slot = window.take(x, y, z);
+                passesLeft[slot] = PASSES;
+                arrivals[arrived * 3] = x;
+                arrivals[arrived * 3 + 1] = y;
+                arrivals[arrived * 3 + 2] = z;
+                arrived++;
             }
+            stale[slot] = false;
         }
         if (passages > 0) {
             GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
         }
-        if (first > 0) {
+        if (arrived > 0) {
             stage(SPREAD);
             GL20C.glUniform1i(programs[SPREAD].at("u_First"), 1);
-            for (int i = 0; i < first; i++) {
-                dispatch(SPREAD, newSlots[i * 3], newSlots[i * 3 + 1], newSlots[i * 3 + 2]);
+            for (int i = 0; i < arrived; i++) {
+                dispatch(SPREAD, arrivals[i * 3], arrivals[i * 3 + 1], arrivals[i * 3 + 2]);
                 if (Lattice.width() > width) {
                     // (The lattice had it already, so nothing tells the sections beside it)
-                    settleBeside(newSlots[i * 3], newSlots[i * 3 + 1], newSlots[i * 3 + 2]);
+                    settleBeside(arrivals[i * 3], arrivals[i * 3 + 1], arrivals[i * 3 + 2]);
                 }
             }
             GL42C.glMemoryBarrier(GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
         }
+        return passages + arrived;
+    }
+
+    /** A pass for the sections that still settle, in turn, within the frame's budget. How many. */
+    private static int settle(int cameraX, int cameraY, int cameraZ) {
+        int count = window.cells();
         int passes = 0;
         int start = cursor;
         for (int k = 0; k < count && passes < PASSES_PER_FRAME; k++) {
             int i = (start + k) % count;
-            int x = cameraX + offsets[i * 3];
-            int y = cameraY + offsets[i * 3 + 1];
-            int z = cameraZ + offsets[i * 3 + 2];
-            int slot = slot(x, y, z);
-            if (slotPasses[slot] == 0 || slotStale[slot] || slotSection[slot] != SectionPos.asLong(x, y, z)) {
+            int x = cameraX + window.x(i);
+            int y = cameraY + window.y(i);
+            int z = cameraZ + window.z(i);
+            int slot = window.find(x, y, z);
+            if (slot < 0 || passesLeft[slot] == 0 || stale[slot]) {
                 continue;
             }
-            if (!began) {
-                began = true;
-                bind();
-            }
+            begin();
             if (passes == 0) {
                 stage(SPREAD);
                 GL20C.glUniform1i(programs[SPREAD].at("u_First"), 0);
             }
             dispatch(SPREAD, x, y, z);
-            slotPasses[slot]--;
+            passesLeft[slot]--;
             passes++;
             cursor = (i + 1) % count;
         }
-        if (began) {
-            GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-            pass.stopTimer();
-            pass.end();
-        }
-        dispatched = passages + first + passes;
+        return passes;
     }
 
     private static void settleBeside(int x, int y, int z) {
         for (int axis = 0; axis < 3; axis++) {
             for (int way = -1; way <= 1; way += 2) {
-                int nx = x + (axis == 0 ? way : 0);
-                int ny = y + (axis == 1 ? way : 0);
-                int nz = z + (axis == 2 ? way : 0);
-                int slot = slot(nx, ny, nz);
-                if (slotSection[slot] == SectionPos.asLong(nx, ny, nz)) {
-                    slotPasses[slot] = PASSES;
+                int slot = window.find(x + (axis == 0 ? way : 0), y + (axis == 1 ? way : 0), z + (axis == 2 ? way : 0));
+                if (slot >= 0) {
+                    passesLeft[slot] = PASSES;
                 }
             }
         }
@@ -318,10 +315,14 @@ final class FogNear {
         GL20C.glUniform3i(program.at("u_NearSize"), width, HEIGHT, width);
     }
 
-    private static void bind() {
-        pass.begin();
-        stage(PASSAGE);
-        pass.startTimer();
+    /** Before the frame's first work; {@link #update} ends it. */
+    private static void begin() {
+        if (!began) {
+            began = true;
+            pass.begin();
+            stage(PASSAGE);
+            pass.startTimer();
+        }
     }
 
     static String status() {
@@ -329,11 +330,11 @@ final class FogNear {
             return "near field off (" + problem + ")";
         }
         return width == 0 ? "near field not started" : String.format(Locale.ROOT, "near field %d x %d x %d, %d of %d sections settled, %d passes last frame (last %.2f ms GPU, most %.2f)",
-                width, HEIGHT, width, ready, offsets.length / 3, dispatched, pass.millis(), pass.millisMost());
+                width, HEIGHT, width, settled, window.cells(), dispatched, pass.millis(), pass.millisMost());
     }
 
-    /** Dev checks: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
-    static int[] texelForChecks(int x, int y, int z) {
+    /** For the status command: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
+    static int[] valuesAt(int x, int y, int z) {
         if (width == 0 || !Gl.hasClearTexImage()) {
             return null;
         }

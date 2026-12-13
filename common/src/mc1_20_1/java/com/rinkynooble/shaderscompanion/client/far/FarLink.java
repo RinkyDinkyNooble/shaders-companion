@@ -182,7 +182,7 @@ public final class FarLink implements FarNet.ClientSide {
             replied = false;
         } else if (w != null && now - diskCheckedAt > DISK_CHECK) {
             diskCheckedAt = now;
-            w.post(worker -> diskFreed = worker.feed != null && worker.store() != null && worker.feed.capReason(worker.store(), System.nanoTime()) == null);
+            w.post(worker -> diskFreed = worker.feed != null && worker.store() != null && worker.feed.full(worker.store(), System.nanoTime()) == null);
         }
     }
 
@@ -214,6 +214,9 @@ public final class FarLink implements FarNet.ClientSide {
             declined = null;
             outbox.clear();
         }
+        if (mc.level == null) {
+            seenLevel = null;
+        }
         if (mc.getConnection() == null) {
             return;
         }
@@ -238,7 +241,7 @@ public final class FarLink implements FarNet.ClientSide {
                     accepted = false;
                     stoppedAt = now;
                     declined = "stopped: " + stop.reason();
-                    if (stop.reason().equals(FarFeed.DISK_FULL)) {
+                    if (stop.reason().equals(DiskRoom.NEARLY_FULL)) {
                         diskFull = true;
                         diskFreed = false;
                         diskCheckedAt = now;

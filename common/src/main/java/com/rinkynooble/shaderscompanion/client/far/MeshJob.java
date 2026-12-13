@@ -3,14 +3,13 @@ package com.rinkynooble.shaderscompanion.client.far;
 import java.util.function.LongUnaryOperator;
 
 /**
- * A mesh job (research/lod/M2-PLAN.md, "Threads and data flow"): what {@link FarMesher} needs to mesh one node, made on
- * the store's worker ({@link #make}) so the mesher never touches nodes. The node itself is either a copy of its arrays
+ * A mesh job: what {@link FarMesher} needs to mesh one node, made on the store's worker ({@link #make}) so the mesher never touches nodes. The node itself is either a copy of its arrays
  * (a node in the store's memory, which may be newer than its disk copy), its stored blob for the mesher to decode, or
  * its uniform values; each of the six neighbours at the same level is either its face layer (read here from a node in
  * memory, or a uniform one: {@link FarMesher#layerValue} values, one short a voxel or one for the whole layer), its blob
  * (the mesher decodes it, or finds its layers in its cache by {@link #stamp}), or unknown. Reading a blob from the
- * region file is cheap; decoding it (155 us, M1c) is left to the mesher, since the worker already takes 14 to 35% of a
- * core (M1c) and most resident nodes are on disk, not in its 64 MB cache.
+ * region file is cheap; decoding it (some 150 us) is left to the mesher, since the worker has enough to do and most
+ * resident nodes are on disk, not in its cache.
  */
 final class MeshJob {
     /** {@link #make}'s answer for a node that isn't stored (nothing to mesh yet). */

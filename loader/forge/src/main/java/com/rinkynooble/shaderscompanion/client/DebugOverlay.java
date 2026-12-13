@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
@@ -16,6 +17,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 
 /**
@@ -308,7 +310,7 @@ public final class DebugOverlay {
         int w = shown * width / height;
         int x = screenWidth - w - 4;
         graphics.fill(x - 2, 2, x + w + 2, shown + 6, 0xC0101010);
-        graphics.blit(Fog.FLOW_VIEW, x, 4, w, shown, 0.0F, 0.0F, width, height, width, height);
+        graphics.blit(new ResourceLocation(ShadersCompanion.MOD_ID, Fog.FLOW_VIEW), x, 4, w, shown, 0.0F, 0.0F, width, height, width, height);
         int y = shown + 8;
         for (net.minecraft.util.FormattedCharSequence line : lines) {
             graphics.drawString(font, line, screenWidth - textWidth - 4, y, 0xFFFFFFFF, true);

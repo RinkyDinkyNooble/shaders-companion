@@ -1,0 +1,7 @@
+// The built-in settings
+{
+  "format": 2,
+  "density": 1.5,
+  "wind": { "heading": 60, "speed": 4 },
+  "rules": [ { "name": "desert" }, { "name": "ocean" } ]
+}

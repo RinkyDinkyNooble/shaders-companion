@@ -190,6 +190,21 @@ public final class Lattice {
         return shapeTexture;
     }
 
+    // For the fog's near field and flow (FogNear, FogFlow): they need the air flags, which this version's lattice doesn't
+    // make yet. Until it does, it never counts as kept for them
+
+    static boolean kept() {
+        return false;
+    }
+
+    static boolean holds(int x, int y, int z) {
+        return false;
+    }
+
+    static int airTexture() {
+        return 0;
+    }
+
     static int width() {
         return size;
     }

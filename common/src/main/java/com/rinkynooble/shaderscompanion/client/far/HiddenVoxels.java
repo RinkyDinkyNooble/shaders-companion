@@ -3,12 +3,12 @@ package com.rinkynooble.shaderscompanion.client.far;
 import java.util.Arrays;
 
 /**
- * Hidden voxels (M1c, research/lod/M1.md): an opaque voxel whose six neighbours are all opaque full blocks
+ * Hidden voxels: an opaque voxel whose six neighbours are all opaque full blocks
  * ({@link FarNodes#OPAQUE}) can never be seen and touches no air, so neither drawing nor lighting needs its exact state
  * or light. When a section is stored, its hidden voxels all take one state, the most common of them in the section,
  * and light 0. Only opaque voxels are replaced (a shut-in pocket of air or lava stays as it is), so the store is opaque
- * exactly where the capture was, and a neighbour's test never rests on a replaced pocket. The variety underground (ores, granite, diorite, tuff, deepslate's) is most of a level-0 blob
- * on disk, and it goes. The section's stored hash stays the hash of what was captured, so a rejoin or an import still
+ * exactly where the capture was, and a neighbour's test never rests on a replaced pocket. The variety underground (ores,
+ * granite, diorite, tuff, deepslate's) is most of a level-0 blob on disk, and it goes. The section's stored hash stays the hash of what was captured, so a rejoin or an import still
  * skips what is unchanged.
  * <p>
  * A voxel counts as hidden only when all six neighbours are known to be opaque: inside the section from the capture

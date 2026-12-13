@@ -4,10 +4,10 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -16,18 +16,18 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.ChunkPos;
 
 /**
- * The singleplayer import ({@code /shaderscompanion lod import [radius]}, M1-PLAN "Import"): the chunks the integrated
+ * The singleplayer import ({@code /shaderscompanion lod import [radius]}): the chunks the integrated
  * server has saved for the player's dimension, in a square of the given radius in chunks around the player, read
  * through the server's own chunk storage ({@link SavedChunks}: its IO worker, which also answers from writes still
  * waiting; no chunk is read from a region file here), complete chunks only ({@code minecraft:full}, lit), decoded with
  * vanilla's codecs on the far store's worker ({@link SavedChunks#decode}) and stored like captured sections, so
- * the hash skips what is already stored; chunk columns the client has shown this session are left out (what the client
- * saw is newer than the save, or the same). Nearest first, in groups of 4 x 4 chunks (a level-1 node column; each group
+ * the hash skips what is already stored; a chunk the client showed since it was saved is left out ({@link
+ * SeenColumns}). Nearest first, in groups of 4 x 4 chunks (a level-1 node column; each group
  * 2 x 2 at a time, a level-0 node column), so a node gets all its sections while it is in memory; at most
  * {@link #IN_FLIGHT} chunks are read ahead, so memory stays flat. The region folder is listed, to skip chunks of
  * region files that don't exist. Owned by the worker; the main thread makes it and reads its published progress.
  * <p>
- * The auto import ({@code farAutoImport}, fix round 2; {@link #auto}) is the same reading at low priority, fed two ways
+ * The auto import ({@code farAutoImport}; {@link #auto}) is the same reading at low priority, fed two ways
  * while the store runs in singleplayer: on joining, the saved chunks within the far range that are new or changed since
  * the store last read them ({@link #planSaved}: the region files' own timestamp tables against the store's stamps,
  * {@link FarNodes#importedAt}; the region files' first 8 KiB are read for that, nothing else of them), and every chunk the
@@ -40,11 +40,14 @@ final class FarImport {
     static final int IN_FLIGHT = 16;
     /** Chunks the auto import reads ahead (it runs only while the worker has little else to do). */
     static final int AUTO_IN_FLIGHT = 4;
+    /** Chunks the auto import lets wait: those past it are left for the next join, which finds them by their region files' times. */
+    private static final int MAX_WAITING = 1 << 18;
+    private static final int NOT_QUEUED = Integer.MIN_VALUE;
     /** The largest radius, in chunks (32,768 blocks). */
     static final int MAX_RADIUS = 2048;
 
-    /** A chunk the server's IO worker answered (null tag: none saved). */
-    record Loaded(FarImport owner, long pos, CompoundTag tag, Throwable error) {
+    /** A chunk the server's IO worker answered (null tag: none saved); it was saved at this time (or later). */
+    record Loaded(FarImport owner, long pos, int savedAt, CompoundTag tag, Throwable error) {
     }
 
     /** What the main thread shows: the status line's part and, once the import has ended, the line for the chat. */
@@ -58,13 +61,14 @@ final class FarImport {
     private final ChunkSource saved;
     /** The auto import: fed by planSaved and add, never finished while the store runs. */
     final boolean auto;
-    /** Chunks to read, in order. */
-    private final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
-    /** The auto import: chunks in the queue (a chunk saved again while it waits is read once). */
-    private final LongOpenHashSet queued = new LongOpenHashSet();
+    /** Chunks to read, in order, with the time each was saved (seconds since 1970; 0: not known). One saved again while it waits is read once. */
+    private final Long2IntLinkedOpenHashMap queue = new Long2IntLinkedOpenHashMap();
     private int total;
     private int inFlight;
     boolean stopped;
+    /** The room left for the store on the disk (null: no limit), and why there is none, or null. */
+    private final DiskRoom room;
+    private String full;
     long startNanos;
 
     // Counts
@@ -92,13 +96,15 @@ final class FarImport {
     private long missesAtStart;
     private long loadsAtStart;
 
-    FarImport(ChunkSource saved, int centerX, int centerZ, int radius, int generation, boolean auto) {
+    FarImport(ChunkSource saved, DiskRoom room, int centerX, int centerZ, int radius, int generation, boolean auto) {
         this.auto = auto;
         this.saved = saved;
+        this.room = room;
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = Math.max(0, Math.min(MAX_RADIUS, radius));
         this.generation = generation;
+        queue.defaultReturnValue(NOT_QUEUED);
     }
 
     /**
@@ -118,9 +124,8 @@ final class FarImport {
             }
         }
         for (long pos : SavedChunks.nearestFirst(chunks, n, centerX, centerZ, radius)) {
-            queue.enqueue(pos);
+            add(pos, 0);
         }
-        total = queue.size();
         started(store);
     }
 
@@ -130,26 +135,24 @@ final class FarImport {
      * file's first 8 KiB are its tables: 1,024 sector offsets (0: no chunk), then 1,024 timestamps in seconds.
      */
     void planSaved(FarNodes store) throws IOException {
-        long[][] chunks = {new long[1024]};
-        int[] n = {0};
+        Long2IntOpenHashMap changed = new Long2IntOpenHashMap();
         saved.stamps(centerX, centerZ, radius, (pos, written) -> {
             if (written > store.importedAt.get(pos)) {
-                if (n[0] == chunks[0].length) {
-                    chunks[0] = Arrays.copyOf(chunks[0], n[0] * 2);
-                }
-                chunks[0][n[0]++] = pos;
+                changed.put(pos, written);
             }
         });
-        for (long pos : SavedChunks.nearestFirst(chunks[0], n[0], centerX, centerZ, radius)) {
-            add(pos);
+        for (long pos : SavedChunks.nearestFirst(changed.keySet().toLongArray(), changed.size(), centerX, centerZ, radius)) {
+            add(pos, changed.get(pos));
         }
         started(store);
     }
 
-    /** The auto import: a chunk to read (once, however often it is added while it waits). */
-    void add(long pos) {
-        if (queued.add(pos)) {
-            queue.enqueue(pos);
+    /** A chunk to read, saved at this time (seconds since 1970; 0: not known). */
+    void add(long pos, int savedAt) {
+        if (auto && queue.size() >= MAX_WAITING) {
+            return;
+        }
+        if (queue.put(pos, savedAt) == NOT_QUEUED) {
             total++;
         }
     }
@@ -170,12 +173,35 @@ final class FarImport {
         return queue.size() + inFlight;
     }
 
+    /**
+     * Whether the store has room for more ({@link DiskRoom}); without it the command's import stops, and the auto import
+     * lets go of what waits: none of it was stamped, so a join that finds room reads it.
+     */
+    boolean hasRoom(FarNodes store, long now) {
+        String reason = room == null || store.stored.disk == null ? null : room.full(store.stored.disk.fileBytes, now);
+        if (reason != null) {
+            if (full == null) {
+                ShadersCompanion.LOGGER.info("Shaders Companion far store: the {} stops reading saved chunks: {}", auto ? "auto import" : "import", reason);
+            }
+            total -= queue.size();
+            queue.clear();
+            stopped |= !auto;
+        }
+        full = reason;
+        return reason == null;
+    }
+
+    /** Why nothing is read at the moment, or null. */
+    String full() {
+        return full;
+    }
+
     /** Asks the server's IO worker for chunks until {@link #IN_FLIGHT} ({@link #AUTO_IN_FLIGHT}) are on their way (worker thread); {@code sink} takes them as they come, on whichever thread that is. */
     void pump(Consumer<Loaded> sink) {
         int most = auto ? AUTO_IN_FLIGHT : IN_FLIGHT;
         while (!stopped && inFlight < most && !queue.isEmpty()) {
-            long pos = queue.dequeueLong();
-            queued.remove(pos);
+            long pos = queue.firstLongKey();
+            int savedAt = queue.removeFirstInt();
             CompletableFuture<Optional<CompoundTag>> read;
             try {
                 read = saved.read(pos);
@@ -185,7 +211,7 @@ final class FarImport {
                 continue;
             }
             inFlight++;
-            read.whenComplete((tag, error) -> sink.accept(new Loaded(this, pos, tag == null ? null : tag.orElse(null), error)));
+            read.whenComplete((tag, error) -> sink.accept(new Loaded(this, pos, savedAt, tag == null ? null : tag.orElse(null), error)));
         }
     }
 
@@ -203,20 +229,21 @@ final class FarImport {
         }
         // Stamped when read: a save after this time is read again (the read answers with the newest save, written or not)
         int readAt = (int) (System.currentTimeMillis() / 1000L);
-        if (store.liveColumns.contains(loaded.pos())) {
-            // What the client showed is as new as this save, and stored
+        if (!store.seen.canDiffer(loaded.pos(), loaded.savedAt())) {
+            // The client showed it after it was saved, and what it showed is stored
             live++;
-        } else {
-            try {
-                read(loaded.tag(), loaded.pos(), store, now);
-            } catch (RuntimeException | LinkageError e) {
-                // A broken chunk, or another mod's hand in bringing it up to date: left out until it is saved again
-                failed++;
-                if (!failureLogged) {
-                    failureLogged = true;
-                    ShadersCompanion.LOGGER.warn("Shaders Companion far store: the saved chunk {}, {} can't be read and is left out (logged once for this import)",
-                            ChunkPos.getX(loaded.pos()), ChunkPos.getZ(loaded.pos()), e);
-                }
+            store.markImported(loaded.pos(), store.seen.isShowing(loaded.pos()) ? readAt : loaded.savedAt());
+            return;
+        }
+        try {
+            read(loaded.tag(), loaded.pos(), store, now);
+        } catch (RuntimeException | LinkageError e) {
+            // A broken chunk, or another mod's hand in bringing it up to date: left out until it is saved again
+            failed++;
+            if (!failureLogged) {
+                failureLogged = true;
+                ShadersCompanion.LOGGER.warn("Shaders Companion far store: the saved chunk {}, {} can't be read and is left out (logged once for this import)",
+                        ChunkPos.getX(loaded.pos()), ChunkPos.getZ(loaded.pos()), e);
             }
         }
         // Also when it isn't complete or lit yet: it is saved again when that changes
@@ -280,11 +307,11 @@ final class FarImport {
     String summary(FarNodes store) {
         double seconds = (System.nanoTime() - startNanos) / 1.0e9;
         long lookups = store.hits - hitsAtStart + store.misses - missesAtStart;
-        return String.format("Far store %s %s: %d of %d chunks in %.1f s (%.0f a second): %d complete, %d sections (%d new, %d changed, %d unchanged, %d of them "
+        return String.format("Far store %s %s%s: %d of %d chunks in %.1f s (%.0f a second): %d complete, %d sections (%d new, %d changed, %d unchanged, %d of them "
                         + "by their stored hash alone); %d not saved, %d shown live this session, %d not complete, %d not lit, %d failed, %d upgraded, "
                         + "%d section decode errors; "
                         + "worker %.2f ms a chunk decoding, %.2f storing; cache hit rate %.1f%% (%d lookups, %d read from disk)",
-                auto ? "auto import" : "import", stopped ? "stopped" : "done", done, total, seconds, done / Math.max(1.0e-9, seconds), complete, sections, sectionsNew,
+                auto ? "auto import" : "import", stopped ? "stopped" : "done", full == null ? "" : " (" + full + ")", done, total, seconds, done / Math.max(1.0e-9, seconds), complete, sections, sectionsNew,
                 sectionsChanged, sectionsUnchanged, sectionsOnDisk, missing, live, notFull, notLit,
                 failed, upgraded, decodeErrors[0], complete == 0 ? 0.0 : decodeNanos / 1.0e6 / complete, complete == 0 ? 0.0 : storeNanos / 1.0e6 / complete,
                 lookups == 0 ? 0.0 : 100.0 * (store.hits - hitsAtStart) / lookups, lookups, store.loads - loadsAtStart);

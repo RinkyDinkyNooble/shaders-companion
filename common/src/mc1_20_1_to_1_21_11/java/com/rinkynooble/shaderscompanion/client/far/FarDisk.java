@@ -50,6 +50,8 @@ final class FarDisk {
     private final int maxY;
     private final IdFile stateLines;
     private final IdFile biomeLines;
+    /** Held from opening to closing, so no second game opens the folder. */
+    private StoreLock lock;
     private final Long2ObjectLinkedOpenHashMap<FarRegion> open = new Long2ObjectLinkedOpenHashMap<>();
     /** Region files on disk, by {@link FarRegion#key}. */
     private final LongOpenHashSet existing = new LongOpenHashSet();
@@ -102,6 +104,7 @@ final class FarDisk {
      */
     void open() throws IOException {
         Files.createDirectories(folder);
+        lock = StoreLock.take(folder);
         checkFormat();
         states.load(stateLines.read());
         biomes.load(biomeLines.read());
@@ -142,7 +145,7 @@ final class FarDisk {
         if (!wanted.equals(found)) {
             boolean anything;
             try (Stream<Path> list = Files.list(folder)) {
-                anything = list.anyMatch(path -> !path.equals(format));
+                anything = list.anyMatch(path -> !path.equals(format) && !path.endsWith(StoreLock.FILE));
             }
             if (anything) {
                 ShadersCompanion.LOGGER.info("Shaders Companion far store: {} has format {} (this version writes {}); starting it over", folder, found, wanted);
@@ -238,10 +241,16 @@ final class FarDisk {
         }
     }
 
-    /** What a region file that was there before no longer holds: its damaged slots, or all of them when it was started over. */
-    private void noteLosses(FarRegion region) {
-        damaged += region.damaged.cardinality();
+    /**
+     * What a region file that was there before no longer holds: its damaged slots, which are emptied so that they are found
+     * once, or all of them when it was started over.
+     */
+    private void noteLosses(FarRegion region) throws IOException {
         for (int s = 0; s < region.slots; s++) {
+            if (region.damaged.get(s)) {
+                damaged++;
+                region.clear(s);
+            }
             if (region.startedOver || region.damaged.get(s)) {
                 lost.add(region.nodeKey(s));
             }
@@ -301,10 +310,12 @@ final class FarDisk {
         }
     }
 
-    private static void closeQuietly(FarRegion region) {
+    private static void closeQuietly(AutoCloseable file) {
         try {
-            region.close();
-        } catch (IOException e) {
+            if (file != null) {
+                file.close();
+            }
+        } catch (Exception e) {
             // Everything written was forced to the disk when it was written
         }
     }
@@ -404,10 +415,11 @@ final class FarDisk {
         levelFileBytes[level] += grown;
     }
 
-    /** Closes the region files. Nothing is written: what was written before is on the disk already. */
+    /** Closes the files. Nothing is written: what was written before is on the disk already. */
     void close() {
         open.values().forEach(FarDisk::closeQuietly);
         open.clear();
+        closeQuietly(lock);
     }
 
     /**

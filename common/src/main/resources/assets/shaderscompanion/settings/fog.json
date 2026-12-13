@@ -1,0 +1,95 @@
+// The built-in fog settings of this version of Shaders Companion, and what each does.
+// Changing this file does nothing: it is written again at every start. Copy what you want to change, with the groups it
+// is in, into config/shaderscompanion-fog.json and change it there.
+{
+  "format": 3,
+
+  // A style is a stack of up to 6 layers of fog. "none" stands for no fog. A style of the same name in your file takes the
+  // place of the one here.
+  //   from: what the layer's height counts from: land (the ground below it), altitude (the world's Y 0, so it lies level and
+  //     hills stand out of it) or hollows (it fills valleys and lies over water, and needs no height).
+  //   height: how high its middle lies, in blocks. thickness: from its underside to its top, in blocks (1 to 512; 12 is
+  //     normal for hollows).
+  //   density: 1 hides what is about 100 blocks away (0 to 16). color: its colour.
+  //   patches: 0 an even sheet to 1 scattered banks. swell: how many blocks it rises and falls over the land (0 to 128).
+  //   size: how many blocks its billows are across (4 to 256). soft: how gradually it ends at its top and underside (0.05 to 1).
+  //   gathers: 0 lies everywhere, 1 only where the land collects fog.
+  //   wind: how many times as fast as the dimension's wind it drifts (0 to 8). turn: how many degrees off that wind.
+  //   times, rain, afterRain: its own hours, as for a dimension (below). A layer without any has the dimension's.
+  "styles": {
+    // Hollows, lakes and rivers collect it
+    "mist": {
+      "layers": [
+        { "from": "hollows", "thickness": 12, "density": 1.0, "color": "#FFFFFF", "patches": 0.35, "swell": 5, "size": 32, "soft": 0.8, "gathers": 1.0, "wind": 1.0, "turn": 0 },
+        { "from": "land", "height": 24, "thickness": 12, "density": 0.35, "color": "#FFFFFF", "patches": 0.7, "swell": 9, "size": 48, "soft": 0.9, "gathers": 0.8, "wind": 1.8, "turn": 12 }
+      ]
+    },
+    // Three dry layers at different heights
+    "dust": {
+      "layers": [
+        { "from": "land", "height": 3, "thickness": 12, "density": 0.7, "color": "#E2BC8C", "patches": 0.3, "swell": 3, "size": 24, "soft": 0.7, "gathers": 0.0, "wind": 1.5, "turn": 0,
+          "times": { "dawn": 0.7, "noon": 0.6, "dusk": 1.0, "night": 0.6 }, "rain": 0.1, "afterRain": 0.0 },
+        { "from": "land", "height": 27, "thickness": 14, "density": 0.5, "color": "#E8C69C", "patches": 0.55, "swell": 9, "size": 44, "soft": 0.8, "gathers": 0.0, "wind": 2.5, "turn": 10,
+          "times": { "dawn": 0.6, "noon": 0.8, "dusk": 1.0, "night": 0.4 }, "rain": 0.05, "afterRain": 0.0 },
+        { "from": "land", "height": 62, "thickness": 22, "density": 0.3, "color": "#EED4B2", "patches": 0.65, "swell": 14, "size": 80, "soft": 0.9, "gathers": 0.0, "wind": 4.0, "turn": 22,
+          "times": { "dawn": 0.4, "noon": 0.9, "dusk": 1.0, "night": 0.3 }, "rain": 0.0, "afterRain": 0.0 }
+      ]
+    },
+    // Two thin, even layers
+    "haze": {
+      "layers": [
+        { "from": "land", "height": 8, "thickness": 28, "density": 0.25, "color": "#FFFFFF", "patches": 0.1, "swell": 4, "size": 64, "soft": 1.0, "gathers": 0.0, "wind": 1.0, "turn": 0 },
+        { "from": "land", "height": 48, "thickness": 24, "density": 0.15, "color": "#FFFFFF", "patches": 0.4, "swell": 10, "size": 96, "soft": 1.0, "gathers": 0.0, "wind": 2.0, "turn": 15 }
+      ]
+    }
+  },
+
+  "dimensions": {
+    // Every dimension starts from the overworld's settings, without its biome rules.
+    "minecraft:overworld": {
+      // The fog of biomes without a rule.
+      "style": "mist",
+      // Times every layer's density, 0 to 8.
+      "density": 1.0,
+      // How high the layers on the land and in hollows reach, 0.1 to 8 times.
+      "height": 1.0,
+      // How much of its fog a place has at each hour, 0 to 1.
+      "times": { "dawn": 1.0, "noon": 0.08, "dusk": 0.35, "night": 0.6 },
+      // The least it has while rain or snow falls there, and just after, 0 to 1. Where it never rains (a desert) the hour
+      // alone counts.
+      "rain": 0.55,
+      "afterRain": 0.6,
+      // Where the fog drifts to, in degrees (0 north, 90 east, 180 south, 270 west), and how fast, in blocks a second. It
+      // follows the world's time, so it is the same for every player.
+      "wind": { "heading": 60, "speed": 0.8 },
+      // A colour over all of it.
+      "color": "#FFFFFF",
+      // How strongly lamps light the fog around them, 0 to 8.
+      "lampGlow": 1.0,
+      // How much mist hollows collect where the game doesn't know the biome, 0 to 1. Elsewhere it is the biome's rainfall.
+      "moisture": 0.5,
+      // Rules for biomes, the first that matches wins. match: a list of biome ids, #tags and namespace:* (every biome of a
+      // mod). Each may set style, density (times its layers', 0 to 4), color (over its fog) and moisture. Biomes blend into
+      // each other. A dimension can use 8 styles.
+      "biomes": [
+        { "match": ["minecraft:desert", "#minecraft:is_badlands"], "style": "dust" }
+      ]
+    },
+    // Its mist lies all day
+    "abza:eden": {
+      "density": 1.4,
+      "times": { "noon": 0.45, "dusk": 0.7, "night": 0.8 },
+      "wind": { "heading": 200 },
+      "moisture": 0.8
+    },
+    // Worlds with a fog of ABZA Shader's own: the mod only gives it the light in caves
+    "abza:interloper": { "style": "none" },
+    "abza:cinder": { "style": "none" },
+    "abza:umbra": { "style": "none" }
+  },
+
+  // Closed vehicles, which keep the fog out: the first rule that matches wins. match: a list of entity ids and namespace:*.
+  // clear: how far from a rider's eyes there is no fog, in blocks to each side, one number or [width, height, length]; 0 for
+  // an open vehicle.
+  "vehicles": []
+}

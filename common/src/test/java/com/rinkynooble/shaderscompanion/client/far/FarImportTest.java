@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -101,7 +102,7 @@ class FarImportTest {
     /** Runs an import until nothing is left of it, and returns it. */
     private FarImport run(FarImport auto) {
         Queue<FarImport.Loaded> arrived = new ArrayDeque<>();
-        while (auto.waiting() > 0) {
+        while (auto.hasRoom(store.nodes, store.now) && auto.waiting() > 0) {
             auto.pump(arrived::add);
             while (!arrived.isEmpty()) {
                 auto.accept(arrived.remove(), store.nodes, store.now);
@@ -111,7 +112,11 @@ class FarImportTest {
     }
 
     private FarImport join() throws IOException {
-        FarImport auto = new FarImport(world, 0, 0, 64, 1, true);
+        return join(null);
+    }
+
+    private FarImport join(DiskRoom room) throws IOException {
+        FarImport auto = new FarImport(world, room, 0, 0, 64, 1, true);
         auto.planSaved(store.nodes);
         return run(auto);
     }
@@ -149,6 +154,63 @@ class FarImportTest {
         // The good half of a chunk with a broken section is there, and neither is read again before it is saved again
         store.assertStored(TestStore.section(2, 3, 0, null, 0));
         assertEquals(0, join().total());
+    }
+
+    /** The server saves a chunk while the world runs, and the auto import reads it. */
+    private FarImport saved(FarImport auto, int x, int z, Block block, int seconds) {
+        world.save(x, z, block, seconds);
+        auto.add(Node.columnKey(x, z), seconds);
+        return run(auto);
+    }
+
+    @Test
+    void whatHappensAfterYouLeaveIsRead() throws IOException {
+        int now = (int) (System.currentTimeMillis() / 1000);
+        long column = Node.columnKey(4, 4);
+        FarImport auto = join();
+        // Shown, with a change the world hasn't saved yet
+        store.ingest(TestStore.section(4, 2, 4, Blocks.DIRT, 1, true));
+        saved(auto, 4, 4, Blocks.STONE, now);
+        assertEquals(Blocks.DIRT.defaultBlockState(), at(4, 4));
+        store.nodes.columnLeft(column, now + 100, true);
+        // A save from before you left, read late
+        saved(auto, 4, 4, Blocks.STONE, now + 50);
+        assertEquals(Blocks.DIRT.defaultBlockState(), at(4, 4));
+        assertEquals(now + 50, store.nodes.importedAt.get(column), "what is saved after that isn't marked as read");
+        // Someone else builds there
+        saved(auto, 4, 4, Blocks.GRANITE, now + 200);
+        assertEquals(Blocks.GRANITE.defaultBlockState(), at(4, 4));
+        assertEquals(2, auto.live);
+    }
+
+    @Test
+    void aColumnThatLeftBeforeItWasCopiedWholeIsRead() throws IOException {
+        int now = (int) (System.currentTimeMillis() / 1000);
+        FarImport auto = join();
+        store.ingest(TestStore.section(4, 2, 4, Blocks.DIRT, 1, true));
+        saved(auto, 4, 4, Blocks.STONE, now);
+        store.nodes.columnLeft(Node.columnKey(4, 4), now + 100, false);
+        assertEquals(0, store.nodes.importedAt.get(Node.columnKey(4, 4)));
+        saved(auto, 4, 4, Blocks.STONE, now);
+        assertEquals(Blocks.STONE.defaultBlockState(), at(4, 4));
+    }
+
+    @Test
+    void readingStopsAtTheCapAndGoesOnWhenThereIsRoom() throws IOException {
+        for (int x = 0; x < 40; x++) {
+            world.save(x, 0, Blocks.STONE, 100);
+        }
+        long cap = store.nodes.stored.disk.fileBytes + 1;
+        FarImport auto = join(new DiskRoom(folder, cap, 0, "the test's cap"));
+        assertEquals(40, auto.complete, "nothing is written yet");
+        store.pass(20);
+        world.save(50, 0, Blocks.STONE, 100);
+        auto.add(Node.columnKey(50, 0), 100);
+        assertFalse(auto.hasRoom(store.nodes, store.now));
+        assertEquals("the test's cap (0 MB)", auto.full());
+        assertEquals(0, auto.waiting());
+        assertNull(at(50, 0));
+        assertEquals(1, join().complete, "found again by the next join");
     }
 
     @Test

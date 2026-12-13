@@ -1,0 +1,2 @@
+{ "format": 1, "dimensions": { "minecraft:overworld": { "density": 1.0, "wind": { "heading": 60.0, "speed": 4.0 }, "biomes": [ { "match": ["a"] }, { "match": ["b"] } ] },
+  "abza:eden": { "density": 1.4, "wind": { "heading": 200.0, "speed": 3.0 }, "biomes": [] } }, "styles": { "mist": { "layers": [ { "size": 32 } ] } }, "vehicles": [] }

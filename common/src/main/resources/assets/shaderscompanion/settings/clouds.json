@@ -1,0 +1,57 @@
+// The built-in cloud settings of this version of Shaders Companion, and what each does.
+// Changing this file does nothing: it is written again at every start. Copy what you want to change, with the groups it
+// is in, into config/shaderscompanion-clouds.json and change it there.
+{
+  "format": 2,
+  "dimensions": {
+    // Every dimension starts from the overworld's settings, without its biome rules.
+    "minecraft:overworld": {
+      // The underside and the top of the cloud layer, as world height (Y).
+      "base": 200,
+      "top": 520,
+      // Added to how cloudy it is everywhere, -1 (clear) to 1 (overcast).
+      "coverage": 0.0,
+      // How dense the clouds are, 0 to 8.
+      "density": 1.0,
+      // How big the cloud shapes are, 0.125 to 8: 2 is twice as big as 1.
+      "size": 2.0,
+      // How ragged their edges are, 0 to 4.
+      "detail": 1.0,
+      // Where the clouds drift to, in degrees (0 north, 90 east, 180 south, 270 west), and how fast, in blocks a second.
+      // They follow the world's time, so they are at the same place for every player.
+      "wind": { "heading": 60, "speed": 4.0 },
+      // The clouds' own colour.
+      "color": "#FFFFFF",
+      // How much light of the sky reaches into them, 0 to 4.
+      "ambient": 1.0,
+      // How strongly they glow toward the sun (forward, 0 to 0.99) and away from it (back, 0 to -0.99), and how much of the
+      // second there is (blend, 0 to 1).
+      "phase": { "forward": 0.8, "back": -0.3, "blend": 0.5 },
+      // How dark the edges facing the sun are, 0 to 4.
+      "powder": 1.0,
+      // Over how many blocks the clouds of two biomes blend into each other, 0 to 2048.
+      "blend": 384,
+      // After how many seconds a hole that something flew into the clouds has closed, 10 to 3600.
+      "heal": 40,
+      // Whether players, mobs and vehicles leave holes and wakes in the clouds.
+      "interact": true,
+      // The clouds where the game doesn't know the biome: on a server, over land it has neither seen nor got from the server.
+      // coverage: 0 (clear) to 1 (overcast). type: 0 flat layers, 0.5 heaps, 1 towers. density: 0 to 2. storm: how dark they
+      // are, 0 to 1.
+      "default": { "coverage": 0.35, "type": 0.5, "density": 1.0, "storm": 0.0 },
+      // Rules for biomes, the first that matches wins. match: a list of biome ids, #tags and namespace:* (every biome of a
+      // mod). coverage, type, density and storm as above, and color; what a rule leaves out comes from the biome itself: wet
+      // biomes are cloudier, hot and wet ones have towers, cold ones flat layers, those without rain half as many clouds.
+      "biomes": [
+        { "match": ["#minecraft:is_ocean"], "coverage": 0.5, "type": 0.45 },
+        { "match": ["#minecraft:is_jungle"], "coverage": 0.7, "type": 0.9 },
+        { "match": ["minecraft:desert", "#minecraft:is_badlands"], "coverage": 0.08, "type": 0.35 }
+      ]
+    },
+    "abza:eden": {
+      "coverage": 0.1,
+      "wind": { "heading": 200, "speed": 3.0 },
+      "default": { "coverage": 0.45 }
+    }
+  }
+}

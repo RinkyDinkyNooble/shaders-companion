@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import com.rinkynooble.shaderscompanion.mixin.BiomeManagerAccessor;
 import java.nio.file.Path;
@@ -24,8 +25,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * The far store (research/lod/DESIGN.md, "The voxel store"; M1-PLAN): the mod's own copy of the world for far
- * terrain, in nodes of 32^3 voxels at levels 0 (a voxel a block) to 6 (64 blocks), built from the chunks the client
+ * The far store: the mod's own copy of the world for far terrain, in nodes of 32^3 voxels at levels 0 (a voxel a block) to 6 (64 blocks), built from the chunks the client
  * loads. Behind the {@code farStore} setting (on by default): every hook here returns at once while it is off. The main
  * thread only marks sections and copies them within {@code farStoreBudget} microseconds a frame ({@link FarCapture});
  * one worker thread does the rest ({@link FarWorker}, {@link FarNodes}). The store lives on disk in {@code <game
@@ -46,6 +46,9 @@ public final class FarStore {
     private static int cacheMb;
     /** The error that stopped the store in this world, or null. */
     static volatile String failure;
+    private static boolean failureTold;
+    /** Nothing more is copied while this many tasks wait for the worker (a slow disk, say): what is marked stays marked. */
+    private static final int MAX_QUEUED = 4096;
     /** The import's progress line in the chat: when it was last sent. */
     private static long lastImportChat;
     /**
@@ -80,6 +83,11 @@ public final class FarStore {
     public static void frame(Camera camera) {
         // Whether the shader pack reads the far terrain (two counters, no GL)
         FarTextures.frame();
+        if (failure != null && !failureTold) {
+            failureTold = true;
+            Minecraft.getInstance().gui.getChat().addMessage(Component.literal("Far terrain stopped after an error in the mod (the log says what). "
+                    + "Join a world again to start it again"));
+        }
         if (!active && !wanted()) {
             return;
         }
@@ -124,7 +132,7 @@ public final class FarStore {
                 }
             }
             capture.frame(Mth.floor(camera.getPosition().x) >> 4, Mth.floor(camera.getPosition().y) >> 4, Mth.floor(camera.getPosition().z) >> 4,
-                    Config.FAR_STORE_BUDGET.get() * 1000L);
+                    worker.queued() < MAX_QUEUED ? Config.FAR_STORE_BUDGET.get() * 1000L : 0);
             FarTerrain.frame(mc, camera);
             chat(mc);
         } catch (Throwable t) {
@@ -206,7 +214,21 @@ public final class FarStore {
                 FarCleanup.run(lodRoot, runningKey, savesDir, diskCap);
             }
         });
-        capture = new FarCapture(level, gen, sink::post);
+        capture = new FarCapture(level, gen, new FarCapture.Sink() {
+            @Override
+            public void section(CapturedSection section) {
+                sink.post(section);
+            }
+
+            @Override
+            public void left(long column, int seconds, boolean whole) {
+                sink.post(w -> {
+                    if (w.store() != null && w.store().generation == gen) {
+                        w.store().columnLeft(column, seconds, whole);
+                    }
+                });
+            }
+        });
         active = true;
         // The chunks already loaded (the store was off, or the world arrived before the first frame)
         int cx = Mth.floor(camera.getPosition().x) >> 4;
@@ -241,10 +263,17 @@ public final class FarStore {
         if (serverLevel == null) {
             return;
         }
-        FarImport auto = new FarImport(new SavedChunks(serverLevel), cx, cz, FarTerrain.farRange() / 16 + 1, gen, true);
+        SavedChunks saved = new SavedChunks(serverLevel);
+        int radius = FarTerrain.farRange() / 16 + 1;
+        Path folder = startedFolder;
         autoGeneration = gen;
         autoDimension = level.dimension();
-        worker.post(w -> w.startAutoImport(auto));
+        worker.post(w -> w.startAutoImport(new FarImport(saved, importRoom(folder), cx, cz, radius, gen, true)));
+    }
+
+    /** The room the world's saved chunks may take in its store: farStoreDiskMb with the world's other dimensions (worker thread). */
+    private static DiskRoom importRoom(Path folder) {
+        return new DiskRoom(folder, Config.FAR_STORE_DISK_MB.get() * 1048576L, FarFolders.worldBytesElsewhere(folder), "this world's far terrain has reached farStoreDiskMb");
     }
 
     /**
@@ -260,7 +289,8 @@ public final class FarStore {
         }
         long pos = chunk.getPos().toLong();
         int gen = autoGeneration;
-        w.post(x -> x.autoSaved(pos, gen));
+        int savedAt = (int) (System.currentTimeMillis() / 1000L);
+        w.post(x -> x.autoSaved(pos, savedAt, gen));
     }
 
     /**
@@ -307,7 +337,8 @@ public final class FarStore {
             if (x.store() == null || x.store().generation != gen) {
                 return;
             }
-            x.feed = new FarFeed(epoch, expect, cap, FarFolders.serverBytesElsewhere(lodRoot, server, folder), folder);
+            x.feed = new FarFeed(epoch, expect, new DiskRoom(folder, cap, FarFolders.serverBytesElsewhere(lodRoot, server, folder),
+                    "this server's far terrain has reached farServerDiskMb"));
         });
     }
 
@@ -399,6 +430,7 @@ public final class FarStore {
             stop();
         }
         failure = null;
+        failureTold = false;
         visitedLevel = null;
     }
 
@@ -435,7 +467,9 @@ public final class FarStore {
         if (progress != null && progress.end() == null) {
             line.append(String.format(", importing: %d of %d chunks, %.0f a second", progress.done(), progress.total(), progress.perSecond()));
         }
-        if (w.autoWaiting > 0) {
+        if (w.autoFull != null) {
+            line.append(", auto import stopped: ").append(w.autoFull);
+        } else if (w.autoWaiting > 0) {
             line.append(String.format(", auto import: %d saved chunks to read (%d read)", w.autoWaiting, w.autoComplete));
         } else if (w.autoWaiting == 0) {
             line.append(String.format(", auto import: up to date (%d read)", w.autoComplete));
@@ -508,10 +542,14 @@ public final class FarStore {
         if (level == null) {
             return "The far store's import found no saved dimension " + capture.level().dimension().location();
         }
-        FarImport next = new FarImport(new SavedChunks(level), mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
+        SavedChunks saved = new SavedChunks(level);
+        int x = mc.player.chunkPosition().x;
+        int z = mc.player.chunkPosition().z;
+        int gen = generation;
+        Path folder = startedFolder;
         lastImportChat = System.nanoTime();
-        worker.post(w -> w.startImport(next));
-        return "Far store import of the saved chunks within " + next.radius + " chunks of you: starting";
+        worker.post(w -> w.startImport(new FarImport(saved, importRoom(folder), x, z, radius, gen, false)));
+        return "Far store import of the saved chunks within " + Math.min(radius, FarImport.MAX_RADIUS) + " chunks of you: starting";
     }
 
     /** Stops the import (the {@code lod import stop} command). */
