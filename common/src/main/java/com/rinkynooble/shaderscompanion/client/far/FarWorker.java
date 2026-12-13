@@ -140,8 +140,9 @@ final class FarWorker {
         if (old != null) {
             try {
                 old.close();
-            } catch (RuntimeException e) {
-                ShadersCompanion.LOGGER.error("Shaders Companion far store: closing {} {} failed", old.world, old.dimension, e);
+            } catch (Throwable t) {
+                // The next store has nothing to do with it
+                ShadersCompanion.LOGGER.error("Shaders Companion far store: closing {} {} failed", old.world, old.dimension, t);
             }
         }
         store = next.get();

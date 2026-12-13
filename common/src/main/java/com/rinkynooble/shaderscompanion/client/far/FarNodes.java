@@ -902,10 +902,18 @@ final class FarNodes {
 
     /**
      * Closes the store: every queued rebuild runs now (cascading up to level 6, so the coarser levels on disk hold every
-     * change), every changed node is written, and the region files are closed. What is still unfinished from an earlier
-     * session stays in the journal.
+     * change), every changed node is written, and the region files are closed, whatever happens before. What is still
+     * unfinished from an earlier session stays in the journal.
      */
     void close() {
+        try {
+            finish();
+        } finally {
+            abandon();
+        }
+    }
+
+    private void finish() {
         if (stored.disk == null) {
             return;
         }
@@ -922,7 +930,7 @@ final class FarNodes {
                 stored.disk.regionFiles);
     }
 
-    /** Closes the region files without writing anything (after the worker failed: what waits may be what failed). */
+    /** Closes the region files and lets go of the folder, without writing anything (after the worker failed: what waits may be what failed). */
     void abandon() {
         if (stored.disk != null) {
             stored.disk.close();
