@@ -81,7 +81,7 @@ public final class PipelineIds {
         if (packIds == null || mc.level == null || !Iris.isPackInUseQuick()) {
             return;
         }
-        if (made ? madeWithTags == tags.get() && (madeOn || !Config.ENABLED.get()) : !tagsThere() && ++waited < TAGS_WAIT) {
+        if (made ? madeWithTags == tags.get() && (madeOn || !Config.ENABLED.get()) && !(readsFluids && Fluids.due()) : !tagsThere() && ++waited < TAGS_WAIT) {
             return;
         }
         Object2IntMap<BlockState> ids = new Object2IntOpenHashMap<>(packIds);

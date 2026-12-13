@@ -95,6 +95,8 @@ public final class Fluids {
     /** The slots' values (rows 1 to 4), set when a pipeline is built and uploaded on the next frame. */
     private static float[] tableRows;
     private static boolean uploadPending;
+    /** The last build threw, so there is no table until another one works ({@link #due}). */
+    private static boolean buildFailed;
     /** The liquids' own fog couldn't be read when the table was built. */
     private static boolean fogsUnread;
     private static final Map<FluidType, Integer> slots = new IdentityHashMap<>();
@@ -166,17 +168,21 @@ public final class Fluids {
             none("turned off in the config");
             return;
         }
-        try {
-            build(ids);
-        } catch (Throwable t) {
-            none("stopped after an error: " + t);
-            ShadersCompanion.LOGGER.error("Shaders Companion couldn't build the fluid table", t);
+        if (!feature.run(() -> build(ids))) {
+            none("no table");
+            buildFailed = true;
         }
+    }
+
+    /** Whether the table couldn't be built and may be tried again now. */
+    static boolean due() {
+        return buildFailed && !feature.failing();
     }
 
     /** No table for the pipeline in use, and why: no slots, nothing to upload (the next frame unlinks it), no liquid the camera is in or left. */
     static void none(String why) {
         status = why;
+        buildFailed = false;
         slots.clear();
         entries.clear();
         tableRows = null;
@@ -187,6 +193,7 @@ public final class Fluids {
 
     private static void build(Object2IntMap<BlockState> ids) {
         long start = System.nanoTime();
+        buildFailed = false;
         slots.clear();
         entries.clear();
         // Water and lava first, then the other liquids by id, so slots stay put between runs with the same mods; those that
@@ -693,7 +700,7 @@ public final class Fluids {
     /** For the debug overlay: the table's state and the liquid the camera is in. */
     static String statusLine() {
         String camera = cameraSlot == 0 || cameraSlot > entries.size() ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
-        return status + (tableRows == null || feature.off() == null ? "" : "; " + feature.off()) + camera + LensDrops.status();
+        return status + (tableRows == null && !buildFailed || feature.off() == null ? "" : "; " + feature.off()) + camera + LensDrops.status();
     }
 
     static float linear(float encoded) {
