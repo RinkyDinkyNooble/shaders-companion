@@ -2,7 +2,6 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,19 +23,16 @@ final class TestStore {
     static final long SECOND = 1_000_000_000L;
     static final int MIN_Y = -64;
     static final int MAX_Y = 320;
-    private static final Holder<Biome> PLAINS;
-
-    static {
-        TestGame.start();
-        PLAINS = Holder.Reference.createStandAlone(new HolderOwner<>() {
-        }, Biomes.PLAINS);
-    }
+    private static final Holder<Biome> PLAINS = Holder.Reference.createStandAlone(new HolderOwner<>() {
+    }, Biomes.PLAINS);
 
     final Path folder;
     /** What the store would say in the chat. */
     final List<String> chat = new ArrayList<>();
     FarNodes nodes;
     long now = System.nanoTime();
+    /** The world's game time. */
+    long worldTime = 5000;
 
     TestStore(Path folder) {
         this.folder = folder;
@@ -44,7 +40,7 @@ final class TestStore {
     }
 
     void open() {
-        nodes = new FarNodes(1, new FarNodes.Place("test", "test", MIN_Y, MAX_Y, true, folder), 64, new FarBlockFilter(List.of()), chat::add);
+        nodes = new FarNodes(1, new FarNodes.Place("test", "test", MIN_Y, MAX_Y, true, folder, () -> worldTime), 64, new FarBlockFilter(List.of()), chat::add);
     }
 
     void reopen() {

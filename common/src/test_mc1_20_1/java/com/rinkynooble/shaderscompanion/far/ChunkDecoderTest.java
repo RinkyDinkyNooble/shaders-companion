@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.mojang.serialization.Lifecycle;
-import com.rinkynooble.shaderscompanion.TestGame;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.MappedRegistry;
@@ -28,7 +27,6 @@ class ChunkDecoderTest {
 
     @BeforeAll
     static void registries() {
-        TestGame.start();
         MappedRegistry<Biome> biomes = new MappedRegistry<>(Registries.BIOME, Lifecycle.stable());
         for (var key : List.of(Biomes.PLAINS, Biomes.DESERT, Biomes.FOREST)) {
             Registry.register(biomes, key, new Biome.BiomeBuilder().hasPrecipitation(false).temperature(1).downfall(0)

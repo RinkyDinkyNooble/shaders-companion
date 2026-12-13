@@ -1,6 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
@@ -27,7 +29,7 @@ import java.util.stream.Stream;
 
 /**
  * The files of one far store ({@code <game dir>/shaderscompanion/lod/<world>/<dimension>/}): {@code format.txt}, {@code
- * states.txt}, {@code biomes.txt}, the stamp files and the region files {@code L<level>/r.<rx>.<rz>.scf} ({@link
+ * states.txt}, {@code biomes.txt}, the stamp files, the journal ({@link StoreJournal}) and the region files {@code L<level>/r.<rx>.<rz>.scf} ({@link
  * FarRegion}). What fails throws and leaves the files as they were or with whole nodes written; every call can simply
  * be made again ({@link StoredNodes} decides when). On the store's worker thread only.
  */
@@ -57,6 +59,8 @@ final class FarDisk {
     // What the folder held when opened (FarNodes takes these over)
     long sectionsOnDisk;
     final LongOpenHashSet exploredOnDisk = new LongOpenHashSet();
+    /** Its journal, and among the unfinished nodes those that aren't stored although children of theirs are. */
+    StoreJournal journal;
 
     // Statistics
     final long[] blobs = new long[Node.LEVELS];
@@ -101,21 +105,29 @@ final class FarDisk {
         checkFormat();
         states.load(stateLines.read());
         biomes.load(biomeLines.read());
-        int unreadable = 0;
+        journal = StoreJournal.read(folder);
+        // The nodes the level below says there must be: by key, which children are stored
+        Long2ByteOpenHashMap parents = new Long2ByteOpenHashMap();
         for (int level = 0; level < Node.LEVELS; level++) {
+            Long2ByteOpenHashMap nextParents = new Long2ByteOpenHashMap();
+            boolean allRead = true;
             for (Path file : regionFiles(level)) {
                 int[] at = regionAt(file);
                 try (FarRegion region = new FarRegion(file, level, at[0], at[1], nodeY0(level), ys(level), SECTOR_BYTES)) {
-                    scan(region);
+                    scan(region, parents, nextParents);
                 } catch (IOException e) {
                     // Held by another program, say: its nodes count as not stored until it can be read
-                    unreadable++;
+                    allRead = false;
                     ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} can't be read now", file, e);
                 }
                 existing.add(FarRegion.key(level, at[0], at[1]));
                 regionFiles++;
                 levelFiles[level]++;
             }
+            if (allRead) {
+                parents.long2ByteEntrySet().forEach(missing -> StoreJournal.add(journal.unfinished(), missing.getLongKey(), missing.getByteValue()));
+            }
+            parents = nextParents;
         }
         if (damaged > 0) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} damaged slots in {} dropped (their nodes are built again)", damaged, folder);
@@ -165,7 +177,7 @@ final class FarDisk {
                 }
             }
         }
-        for (String file : new String[]{"states.txt", "biomes.txt", IMPORTED, SERVED}) {
+        for (String file : new String[]{"states.txt", "biomes.txt", IMPORTED, SERVED, StoreJournal.FILE}) {
             Files.deleteIfExists(folder.resolve(file));
         }
     }
@@ -196,17 +208,27 @@ final class FarDisk {
         }
     }
 
-    /** Takes a region file just opened into the statistics, and at level 0 the sections stored and their chunk columns. */
-    private void scan(FarRegion region) throws IOException {
+    /**
+     * Takes a region file just opened into the statistics, and at level 0 the sections stored and their chunk columns;
+     * its nodes are taken out of {@code parents} and their own parents put into {@code nextParents}.
+     */
+    private void scan(FarRegion region, Long2ByteMap parents, Long2ByteMap nextParents) throws IOException {
         fileBytes += region.size();
         levelFileBytes[region.level] += region.size();
         noteLosses(region);
         for (int s = 0; s < region.slots; s++) {
-            countSlot(region.level, region.kind[s], region.length[s], 1);
-            if (region.level > 0 || region.kind[s] == FarRegion.NONE) {
+            if (region.kind[s] == FarRegion.NONE) {
                 continue;
             }
+            countSlot(region.level, region.kind[s], region.length[s], 1);
             long key = region.nodeKey(s);
+            parents.remove(key);
+            if (region.level < Node.LEVELS - 1) {
+                StoreJournal.add(nextParents, Node.parentKey(key), 1 << Node.octantInParent(key));
+            }
+            if (region.level > 0) {
+                continue;
+            }
             for (int i = 0; i < 8; i++) {
                 if (region.hashes[s * 8 + i] != 0) {
                     sectionsOnDisk++;
@@ -300,14 +322,21 @@ final class FarDisk {
         }
         long[] hashes = region.hashes == null ? null : Arrays.copyOfRange(region.hashes, slot * 8, slot * 8 + 8);
         if (region.kind[slot] == FarRegion.UNIFORM) {
-            return new EncodedNode(null, region.uniformState[slot], region.uniformLight[slot], region.uniformBiome[slot], hashes, false);
+            return new EncodedNode(null, region.uniformState[slot], region.uniformLight[slot], region.uniformBiome[slot], hashes, 0, false);
         }
         try {
-            return new EncodedNode(region.read(slot), 0, (byte) 0, (short) 0, hashes, false);
+            return new EncodedNode(region.read(slot), 0, (byte) 0, (short) 0, hashes, 0, false);
         } catch (IOException e) {
             letGo(key);
             throw e;
         }
+    }
+
+    /** Whether a node is stored. */
+    boolean holds(long key) throws IOException {
+        FarRegion region = region(key, false);
+        int slot = region == null ? -1 : slot(region, key);
+        return slot >= 0 && region.kind[slot] != FarRegion.NONE;
     }
 
     /** The stored hash of one section of a level-0 node (0: none). */

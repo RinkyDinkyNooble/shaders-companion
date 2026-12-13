@@ -53,6 +53,8 @@ final class Node {
     boolean partial;
     /** Coarser levels: the octants whose child changed since this node was last rebuilt from them (bit = octant). */
     int dirtyOctants;
+    /** Coarser levels: the octants rebuilt since this node was last put among the stored ones ({@link StoreJournal}). */
+    int changedOctants;
 
     /** A new node: compact, every voxel unknown. */
     Node(int level, int x, int y, int z) {
@@ -187,10 +189,23 @@ final class Node {
 
     /** The key of the node one level up that this node is an octant of. */
     long parentKey() {
-        return key(level + 1, x >> 1, y >> 1, z >> 1);
+        return parentKey(key);
+    }
+
+    static long parentKey(long key) {
+        return key(keyLevel(key) + 1, keyX(key) >> 1, keyY(key) >> 1, keyZ(key) >> 1);
     }
 
     int octantInParent() {
-        return (x & 1) | (y & 1) << 1 | (z & 1) << 2;
+        return octantInParent(key);
+    }
+
+    static int octantInParent(long key) {
+        return (keyX(key) & 1) | (keyY(key) & 1) << 1 | (keyZ(key) & 1) << 2;
+    }
+
+    /** The key of the node one level down in an octant of this one. */
+    static long childKey(long key, int octant) {
+        return key(keyLevel(key) - 1, 2 * keyX(key) + (octant & 1), 2 * keyY(key) + (octant >> 1 & 1), 2 * keyZ(key) + (octant >> 2 & 1));
     }
 }

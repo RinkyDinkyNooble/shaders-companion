@@ -1,7 +1,10 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import java.io.IOException;
@@ -46,6 +49,12 @@ final class StoredNodes {
 
         /** A line for the chat. */
         void tell(String line);
+
+        /** Adds the coarser nodes whose changes aren't in what is stored yet ({@link StoreJournal}). */
+        void unfinished(Long2ByteMap unfinished);
+
+        /** The world's game time now, or {@link StoreJournal#NO_TIME}. */
+        long worldTime();
     }
 
     /** When to try again: 10 seconds after a failure, twice as long after each further one, at most 5 minutes. */
@@ -81,6 +90,8 @@ final class StoredNodes {
     private boolean told;
     private String writeError;
     private boolean readErrorLogged;
+    /** The unfinished nodes as the journal has them (null: it wasn't written yet). */
+    private Long2ByteMap journaled;
 
     // Statistics
     long encodes;
@@ -183,6 +194,25 @@ final class StoredNodes {
             node.partial = lastUnread;
         }
         return node;
+    }
+
+    /** Whether a node is stored and can be read. */
+    boolean holds(long key) {
+        lastUnread = false;
+        if (waiting.get(Node.keyLevel(key)).containsKey(key)) {
+            return true;
+        }
+        try {
+            return disk != null && disk.holds(key);
+        } catch (IOException e) {
+            unread(key, e);
+            return false;
+        }
+    }
+
+    /** Whether the last look-up failed because the disk did, not because nothing is stored. */
+    boolean lastUnread() {
+        return lastUnread;
     }
 
     /** The stored hash of one section of a level-0 node that isn't in the cache (0: none, or it can't be read). */
@@ -309,22 +339,24 @@ final class StoredNodes {
 
     /** Encodes a node to be written with the next batch (instead of an earlier copy waiting); returns whether it is uniform. */
     boolean put(Node node) {
-        EncodedNode encoded = encode(node);
-        EncodedNode old = waiting.get(node.level).putAndMoveToLast(node.key, encoded);
+        EncodedNode old = waiting.get(node.level).get(node.key);
+        EncodedNode encoded = encode(node, node.changedOctants | (old != null ? old.octants() : 0));
+        waiting.get(node.level).putAndMoveToLast(node.key, encoded);
         waitingBytes += encoded.bytes() - (old != null ? old.bytes() : 0);
         node.dirty = false;
         node.stored = true;
+        node.changedOctants = 0;
         return encoded.blob() == null;
     }
 
-    private EncodedNode encode(Node node) {
+    private EncodedNode encode(Node node, int octants) {
         long start = System.nanoTime();
         byte[] blob = codec.encode(node);
         encodeNanos += System.nanoTime() - start;
         encodes++;
         long[] hashes = node.sectionHash == null ? null : node.sectionHash.clone();
-        return blob != null ? new EncodedNode(blob, 0, (byte) 0, (short) 0, hashes, node.partial)
-                : new EncodedNode(null, codec.uniformState, codec.uniformLight, codec.uniformBiome, hashes, node.partial);
+        return blob != null ? new EncodedNode(blob, 0, (byte) 0, (short) 0, hashes, octants, node.partial)
+                : new EncodedNode(null, codec.uniformState, codec.uniformLight, codec.uniformBiome, hashes, octants, node.partial);
     }
 
     /** A node leaves the cache: it waits here if it changed (or is held nowhere else). */
@@ -358,7 +390,11 @@ final class StoredNodes {
         int nodes = 0;
         IOException failed = null;
         try {
-            // New ids first: a node never holds an id the files don't have
+            // The journal first, with what this batch leaves unfinished if the game ends in the middle of it
+            if (!nothingWaits()) {
+                writeJournal(true);
+            }
+            // New ids before the nodes: a node never holds an id the files don't have
             disk.writeIds();
             for (int level = 0; level < Node.LEVELS; level++) {
                 for (LongArrayList region : byRegion(level)) {
@@ -370,6 +406,9 @@ final class StoredNodes {
                         failed = failed == null ? e : failed;
                     }
                 }
+            }
+            if (nodes > 0) {
+                writeJournal(false);
             }
         } catch (IOException e) {
             failed = e;
@@ -392,6 +431,21 @@ final class StoredNodes {
             batchMaxNanos = Math.max(batchMaxNanos, nanos);
         }
         return true;
+    }
+
+    /** Writes the journal, the nodes still waiting among the unfinished ones; without {@code always} only when those changed. */
+    private void writeJournal(boolean always) throws IOException {
+        Long2ByteOpenHashMap unfinished = new Long2ByteOpenHashMap();
+        owner.unfinished(unfinished);
+        for (Long2ObjectLinkedOpenHashMap<EncodedNode> level : waiting) {
+            for (Long2ObjectMap.Entry<EncodedNode> entry : level.long2ObjectEntrySet()) {
+                StoreJournal.add(unfinished, entry.getLongKey(), entry.getValue().octants());
+            }
+        }
+        if (always || !unfinished.equals(journaled)) {
+            new StoreJournal(owner.worldTime(), unfinished).write(disk.folder);
+            journaled = unfinished;
+        }
     }
 
     private void writeFailed(long now, IOException e) {
@@ -447,7 +501,7 @@ final class StoredNodes {
         }
         fill(node, older);
         node.partial = false;
-        return encode(node);
+        return encode(node, encoded.octants());
     }
 
     /** Writes what waits, whenever the next try is due, and closes the files. */

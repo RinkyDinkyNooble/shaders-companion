@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -179,6 +180,15 @@ class FailingDiskTest {
 
             @Override
             public void tell(String line) {
+            }
+
+            @Override
+            public void unfinished(Long2ByteMap unfinished) {
+            }
+
+            @Override
+            public long worldTime() {
+                return StoreJournal.NO_TIME;
             }
         });
         Random random = new Random(1);

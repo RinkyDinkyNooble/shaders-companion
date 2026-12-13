@@ -296,6 +296,10 @@ final class FarWorker {
                 syncResidency();
                 if (residency != null) {
                     residency.pump(now);
+                    Long damaged;
+                    while ((damaged = mesher.damaged.poll()) != null) {
+                        store.recheck(damaged);
+                    }
                 }
                 publish(now);
             } catch (Throwable t) {

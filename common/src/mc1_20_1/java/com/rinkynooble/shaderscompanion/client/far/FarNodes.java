@@ -2,6 +2,8 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
+import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteRBTreeMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
@@ -13,6 +15,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,7 +31,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * its last mark, which marks its own parent in turn, up to level 6. A node pushed out of the cache folds its pending
  * changes into its parent first and is stored if it changed; a node not in memory is read back when it is needed.
  * Changed nodes are also written every 10 seconds, and all of them (after every rebuild still waiting) when the store
- * closes.
+ * closes. A store that was never closed, because the game crashed, or that lost nodes to a damaged file is finished in
+ * the background once it is open ({@link #unfinished}).
  */
 final class FarNodes {
     static final long REBUILD_DELAY = 5_000_000_000L;
@@ -42,9 +46,10 @@ final class FarNodes {
 
     /**
      * Where a store belongs: its world and dimension, the dimension's build height in blocks, whether the mesher fills
-     * dark air in it ({@link FarNodes#caveFill}), and its folder (null: it is kept in memory only).
+     * dark air in it ({@link FarNodes#caveFill}), its folder (null: it is kept in memory only), and the world's game time
+     * (null: a server's, which nothing here asks for).
      */
-    record Place(String world, String dimension, int minY, int maxY, boolean caveFill, Path folder) {
+    record Place(String world, String dimension, int minY, int maxY, boolean caveFill, Path folder, LongSupplier worldTime) {
     }
 
     final int generation;
@@ -82,6 +87,14 @@ final class FarNodes {
     private long maxBytes;
     /** The nodes waiting for a rebuild and when each is due, the first due first (a mark puts its node last again). */
     private final Long2LongLinkedOpenHashMap rebuildsDue = new Long2LongLinkedOpenHashMap();
+    /**
+     * Coarser nodes to rebuild from stored children, and from which (bit = octant), the finest first: what an earlier
+     * session left undone ({@link StoreJournal}), and nodes whose stored copy turned out to be lost. Done in the
+     * background, and kept in the journal until then.
+     */
+    private final Long2ByteRBTreeMap unfinished = new Long2ByteRBTreeMap();
+    /** Children of such nodes that couldn't be read. */
+    private final LongOpenHashSet unreadChildren = new LongOpenHashSet();
     /** Chunk columns with at least one section stored. */
     final LongOpenHashSet explored = new LongOpenHashSet();
     /**
@@ -213,10 +226,13 @@ final class FarNodes {
             }
         }
         diskError = error;
-        stored = new StoredNodes(disk, new Owner(messages));
+        stored = new StoredNodes(disk, new Owner(messages, place.worldTime()));
         importedAt = disk != null ? disk.readStamps(FarDisk.IMPORTED) : new Long2IntOpenHashMap();
         servedAt = disk != null ? disk.readStamps(FarDisk.SERVED) : new Long2IntOpenHashMap();
         servedAt.defaultReturnValue(Integer.MIN_VALUE);
+        if (disk != null) {
+            takeUp(disk, place.worldTime());
+        }
         lastWrite = System.nanoTime();
     }
 
@@ -234,12 +250,60 @@ final class FarNodes {
         }
     }
 
+    /** Takes up what the folder was left with: changes the coarser levels don't have yet, lost nodes, a world put back in time. */
+    private void takeUp(FarDisk disk, LongSupplier worldTime) {
+        unfinished.putAll(disk.journal.unfinished());
+        takeLosses();
+        if (!unfinished.isEmpty()) {
+            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} coarser nodes of {} {} to finish (the game ended without closing the store, or files were damaged)",
+                    unfinished.size(), world, dimension);
+        }
+        if (worldTime != null && worldTime.getAsLong() < disk.journal.worldTime()) {
+            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} is at an earlier time than when its far terrain was last written (an older copy of it, or a game "
+                    + "that ended without saving); its saved chunks are read again", world);
+            importedAt.clear();
+            importedChanged = true;
+        }
+    }
+
+    /**
+     * Nodes whose stored content is gone ({@link FarDisk#lost}): a coarser one is built again from its children; the chunk
+     * columns of a level-0 one count as never read or sent, so they come again.
+     */
+    private void takeLosses() {
+        if (stored.disk == null || stored.disk.lost.isEmpty()) {
+            return;
+        }
+        for (long key : stored.disk.lost) {
+            if (Node.keyLevel(key) > 0) {
+                unfinished.put(key, (byte) 0xFF);
+                continue;
+            }
+            for (int i = 0; i < 4; i++) {
+                long column = Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1));
+                importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
+                servedChanged |= servedAt.remove(column) != servedAt.defaultReturnValue();
+            }
+        }
+        stored.disk.lost.clear();
+    }
+
+    /** The mesher couldn't decode a node's stored copy: it is looked at here, and given up when it is damaged. */
+    void recheck(long key) {
+        if (peek(key) == null) {
+            stored.load(key);
+            takeLosses();
+        }
+    }
+
     /** What the nodes outside the cache tell the store. */
     private final class Owner implements StoredNodes.Owner {
         private final Consumer<String> messages;
+        private final LongSupplier worldTime;
 
-        Owner(Consumer<String> messages) {
+        Owner(Consumer<String> messages, LongSupplier worldTime) {
             this.messages = messages;
+            this.worldTime = worldTime;
         }
 
         @Override
@@ -248,6 +312,9 @@ final class FarNodes {
             if (node != null && node.partial) {
                 resize(node, stored::complete);
                 changedSinceWrite |= node.dirty;
+            }
+            if (unreadChildren.remove(key)) {
+                StoreJournal.add(unfinished, Node.parentKey(key), 1 << Node.octantInParent(key));
             }
             faceMasks.forget(key);
             changed(key);
@@ -266,6 +333,22 @@ final class FarNodes {
         @Override
         public void tell(String line) {
             messages.accept(line);
+        }
+
+        @Override
+        public void unfinished(Long2ByteMap into) {
+            into.putAll(unfinished);
+            for (long key : unreadChildren) {
+                StoreJournal.add(into, Node.parentKey(key), 1 << Node.octantInParent(key));
+            }
+            for (Node node : cache.values()) {
+                StoreJournal.add(into, node.key, node.dirtyOctants | node.changedOctants);
+            }
+        }
+
+        @Override
+        public long worldTime() {
+            return worldTime == null ? StoreJournal.NO_TIME : worldTime.getAsLong();
         }
     }
 
@@ -290,7 +373,7 @@ final class FarNodes {
     }
 
     int rebuildsWaiting() {
-        return rebuildsDue.size();
+        return rebuildsDue.size() + unfinished.size();
     }
 
     long bytesInMemory() {
@@ -638,11 +721,37 @@ final class FarNodes {
         }
     }
 
-    /** Runs the rebuilds that are due, for at most the given time. */
+    /** Runs the rebuilds that are due, then the unfinished ones, for at most the given time. */
     void runDueRebuilds(long now, long budgetNanos) {
         long start = System.nanoTime();
         while (!rebuildsDue.isEmpty() && rebuildsDue.get(rebuildsDue.firstLongKey()) - now <= 0 && System.nanoTime() - start < budgetNanos) {
             rebuildNext(now);
+        }
+        takeLosses();
+        while (!unfinished.isEmpty() && System.nanoTime() - start < budgetNanos) {
+            finishNext(now);
+            trim(now);
+        }
+    }
+
+    /** Rebuilds an unfinished node from those of its children that are stored. */
+    private void finishNext(long now) {
+        long key = unfinished.firstLongKey();
+        int octants = unfinished.remove(key) & 0xFF;
+        for (int octant = 0; octant < 8; octant++) {
+            long child = Node.childKey(key, octant);
+            if ((octants & 1 << octant) != 0 && peek(child) == null && !stored.holds(child)) {
+                octants &= ~(1 << octant);
+                if (stored.lastUnread()) {
+                    unreadChildren.add(child);
+                }
+            }
+        }
+        if (octants != 0) {
+            Node node = getOrCreate(Node.keyLevel(key), Node.keyX(key), Node.keyY(key), Node.keyZ(key));
+            node.dirtyOctants |= octants;
+            rebuildsDue.remove(key);
+            rebuild(node, now);
         }
     }
 
@@ -652,16 +761,18 @@ final class FarNodes {
         rebuild(peek(key), now);
     }
 
-    /** Rebuilds a coarser node's changed octants from its children in memory, and marks its own parent. */
+    /** Rebuilds a coarser node's changed octants from its children, and marks its own parent. */
     private void rebuild(Node node, long now) {
         long start = System.nanoTime();
         int octants = node.dirtyOctants;
         node.dirtyOctants = 0;
         for (int octant = 0; octant < 8; octant++) {
             if ((octants & 1 << octant) != 0) {
-                Node child = peek(node.level - 1, 2 * node.x + (octant & 1), 2 * node.y + (octant >> 1 & 1), 2 * node.z + (octant >> 2 & 1));
+                // In memory, since a child that leaves it folds itself in; read from the disk for an unfinished node
+                long key = Node.childKey(node.key, octant);
+                Node child = peek(key);
+                child = child != null ? child : stored.load(key);
                 if (child != null) {
-                    // A child no longer in memory folded itself in when it left
                     fold(child, node, octant);
                 }
             }
@@ -681,6 +792,7 @@ final class FarNodes {
     private void fold(Node child, Node parent, int octant) {
         long start = System.nanoTime();
         coarse.fold(child, parent, octant);
+        parent.changedOctants |= 1 << octant;
         folds++;
         foldNanos += System.nanoTime() - start;
         changed(parent.key);
@@ -693,6 +805,9 @@ final class FarNodes {
      * trying again what failed (0 if now, Long.MAX_VALUE if nothing is waiting).
      */
     long nanosUntilWork(long now) {
+        if (!unfinished.isEmpty()) {
+            return 0;
+        }
         long wait = stored.nanosUntilWork(now);
         if (!rebuildsDue.isEmpty()) {
             wait = Math.min(wait, rebuildsDue.get(rebuildsDue.firstLongKey()) - now);
@@ -768,7 +883,8 @@ final class FarNodes {
 
     /**
      * Closes the store: every queued rebuild runs now (cascading up to level 6, so the coarser levels on disk hold every
-     * change), every changed node is written, and the region files are closed.
+     * change), every changed node is written, and the region files are closed. What is still unfinished from an earlier
+     * session stays in the journal.
      */
     void close() {
         if (stored.disk == null) {

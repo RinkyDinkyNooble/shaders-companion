@@ -6,6 +6,7 @@ import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.LongSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -154,6 +155,7 @@ public final class FarStore {
         startedServer = mc.getSingleplayerServer() == null ? FarFolders.serverBase(mc.getCurrentServer()) : null;
         // Singleplayer: the store must be this world's, not a deleted one's of the same name (FarWorldId); a store under
         // the world's unhashed key is moved to its key first when it is this world's
+        LongSupplier worldTime = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().overworld()::getGameTime;
         Path saveRoot = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
         Path legacyRoot = saveRoot == null ? null : FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
@@ -164,7 +166,7 @@ public final class FarStore {
                 FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
                 FarWorldId.claim(lodRoot, storeRoot, saveRoot);
             }
-            return new FarNodes(gen, new FarNodes.Place(world, dimension, minY, maxY, caveFill, folder), mb, filter, sink.messages::add);
+            return new FarNodes(gen, new FarNodes.Place(world, dimension, minY, maxY, caveFill, folder, worldTime), mb, filter, sink.messages::add);
         }));
         // Then the stores within farStoreDiskMb, and those of deleted worlds gone (FarCleanup), once this one is open
         Path savesDir = savesDir(mc);

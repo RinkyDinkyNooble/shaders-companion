@@ -28,7 +28,7 @@ final class FarMeshMap {
 
     static String write(FarNodes store, int level, int minX, int minZ, int widthX, int widthZ, Path file) throws IOException {
         long start = System.nanoTime();
-        FarMesher.Mesher mesher = new FarMesher.Mesher(4L << 20);
+        FarMesher.Mesher mesher = new FarMesher.Mesher(4L << 20, new java.util.ArrayDeque<>());
         FarMesher.Pool pool = new FarMesher.Pool();
         int voxel = 1 << level;
         int vx0 = Math.floorDiv(minX, voxel);
