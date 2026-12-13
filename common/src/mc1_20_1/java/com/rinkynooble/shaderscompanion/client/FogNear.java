@@ -164,7 +164,10 @@ final class FogNear {
         }
     }
 
-    /** The lattice uploaded a section whose blocks or light changed: it and what lies around it settle again. */
+    /**
+     * The lattice uploaded a section whose blocks or light changed: it and what lies around it settle again. A passage is
+     * made from the blocks up to 2 away along one axis, so only those of the section and its six face neighbours change.
+     */
     static void sectionChanged(int x, int y, int z) {
         if (width == 0) {
             return;
@@ -175,7 +178,7 @@ final class FogNear {
                     int slot = slot(x + dx, y + dy, z + dz);
                     if (slotSection[slot] == SectionPos.asLong(x + dx, y + dy, z + dz)) {
                         slotPasses[slot] = PASSES;
-                        slotStale[slot] = true;
+                        slotStale[slot] |= Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1;
                     }
                 }
             }
@@ -221,12 +224,12 @@ final class FogNear {
 
     /**
      * Each frame after the lattice's update (render thread), with the camera's section: first passes for sections new in
-     * the window, nearest first, then passes for those still settling, in turn. False while there is no field to read.
+     * the window, nearest first, then passes for those still settling, in turn.
      */
-    static boolean update(int cameraX, int cameraY, int cameraZ) {
+    static void update(int cameraX, int cameraY, int cameraZ) {
         dispatched = 0;
         if (!Lattice.kept() || !available()) {
-            return false;
+            return;
         }
         int wanted = Math.min(MAX_WIDTH, Lattice.width());
         if (wanted != width) {
@@ -317,7 +320,6 @@ final class FogNear {
             restore(saved);
         }
         dispatched = passages + first + passes;
-        return true;
     }
 
     private static void settleBeside(int x, int y, int z) {
@@ -329,7 +331,6 @@ final class FogNear {
                 int slot = slot(nx, ny, nz);
                 if (slotSection[slot] == SectionPos.asLong(nx, ny, nz)) {
                     slotPasses[slot] = PASSES;
-                    slotStale[slot] = true;
                 }
             }
         }

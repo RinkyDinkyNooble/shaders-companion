@@ -161,7 +161,7 @@ final class FogScene {
             String label = rounds > 1 ? "-" + DevRun.roundLabel(round) : "";
             Screenshot.grab(mc.gameDirectory, "shaderscompanion-fog-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + v.name + label + ".png",
                     mc.getMainRenderTarget(), message -> { });
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, fog {}{}: {} | {} | timing {}", v.name, label, Fog.here(), Fog.status, DevRun.frameTiming());
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, fog {}{}: {} | {} | timing {}", v.name, label, Fog.here(), Fog.status(), DevRun.frameTiming());
             if (v.name.startsWith("cabin-")) {
                 command(mc, "ride @s dismount");
                 command(mc, "kill @e[tag=cabin]");

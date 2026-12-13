@@ -85,7 +85,8 @@ public final class Fog {
     private static double rainZ;
     private static final float[] info = new float[INFO_WIDTH * INFO_HEIGHT * 4];
     private static FloatBuffer infoBuffer;
-    public static String status = "not started";
+    /** Why the mod keeps no fog now; null while it does. */
+    private static String off = "not started";
     private static double millisAverage;
 
     private Fog() {
@@ -144,13 +145,13 @@ public final class Fog {
         if (mc.level == null || !Config.ENABLED.get() || !Config.FOG.get() || !IrisApi.getInstance().isShaderPackInUse()) {
             demand.reset();
             unlink();
-            status = mc.level == null ? "no world loaded" : !Config.ENABLED.get() ? "turned off (the mod is off)"
+            off = mc.level == null ? "no world loaded" : !Config.ENABLED.get() ? "turned off (the mod is off)"
                     : !Config.FOG.get() ? "turned off in the config (fog)" : "no shader pack in use";
             return;
         }
         if (!demand.update()) {
             unlink();
-            status = "the shader pack doesn't read it (its own fog)";
+            off = "the shader pack doesn't read it (its own fog)";
             return;
         }
         String dimension = mc.level.dimension().location().toString();
@@ -172,19 +173,25 @@ public final class Fog {
         }
         if (p == null) {
             writeInfo(0.0F, null, null, partialTick);
-            status = "no profile for " + dimension + " in " + FogConfig.FILE + ": the shader pack's own fog";
+            off = "no profile for " + dimension + " in " + FogConfig.FILE + ": the shader pack's own fog";
             return;
         }
         Vec3 at = camera.getPosition();
         FogGround.frame(at.x, at.z);
-        boolean near = FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
+        FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
         updateWeather(mc.level, at, partialTick);
         double seconds = WorldClock.seconds();
         FogFlow.frame(mc.level, at, p.wind(1.0, 0.0), seconds, mc.isPaused(), partialTick);
         writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, camera, partialTick);
-        status = String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
-                dimension, hour(p.hours, time) * 100.0F, amount(p.hours) * 100.0F, rain, thunder, wetness * 100.0, p.styles.isEmpty() ? "none" : String.join(", ", p.styles.stream().map(FogConfig.Style::name).toList()),
-                FogGround.status(), near ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
+        off = null;
+    }
+
+    /** For the debug overlay, the status command and the dev checks. */
+    public static String status() {
+        return off != null ? off : level == null ? "no world loaded" : String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
+                level.dimension().location(), hour(profile.hours, time) * 100.0F, amount(profile.hours) * 100.0F, rain, thunder, wetness * 100.0,
+                profile.styles.isEmpty() ? "none" : String.join(", ", profile.styles.stream().map(FogConfig.Style::name).toList()),
+                FogGround.status(), Lattice.kept() ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
     }
 
     /** The hour, the rain and how wet the ground is, for {@link #amount}; how much of the rain falls at the camera. */
@@ -432,7 +439,7 @@ public final class Fog {
     /** Stops the fog for the session after an error; the info says so, and the pack draws its own. */
     private static void fail(Throwable t) {
         failed = true;
-        status = "stopped after an error: " + t;
+        off = "stopped after an error: " + t;
         ShadersCompanion.LOGGER.error("Shaders Companion stopped the fog after an error", t);
         try {
             FogGround.stop();
@@ -445,7 +452,7 @@ public final class Fog {
     /** {@code /shaderscompanion fog status}. */
     public static List<String> statusLines() {
         List<String> lines = new ArrayList<>();
-        lines.add("Fog: " + status);
+        lines.add("Fog: " + status());
         lines.add("Config: " + FogConfig.FILE + ", profiles: " + (FogConfig.profiles().isEmpty() ? "none" : String.join(", ", FogConfig.profiles().keySet()))
                 + (FogConfig.problems().isEmpty() ? "" : "; " + FogConfig.problems().size() + " problems, the first: " + FogConfig.problems().get(0)));
         if (linked && profile != null) {
