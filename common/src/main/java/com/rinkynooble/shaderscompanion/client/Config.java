@@ -147,7 +147,7 @@ public final class Config {
                 .comment("Show the far terrain in the mod's debug view where the screen shows sky, while the shader pack doesn't draw it itself (a pack that reads it, such as ABZA Shader, does; needs farStore). /shaderscompanion far show, far show alone and far hide change this in game.")
                 .define("farTerrainDebug", false);
         FAR_GPU_MB = builder
-                .comment("Most video memory for the far terrain's geometry, in MB. The buffer grows to this as terrain is meshed.")
+                .comment("Most video memory for the far terrain's geometry, in MB. The buffer grows to this as terrain is meshed. If it isn't enough, the farthest land is left out.")
                 .defineInRange("farGpuMb", 256, 32, 4096);
         FAR_TERRAIN = builder
                 .comment("Whose far terrain is drawn past the chunk terrain while farStore is on: auto draws the mod's own unless a Voxy mod is loaded, companion draws the mod's own always, off draws none. /shaderscompanion far mode changes this in game.")

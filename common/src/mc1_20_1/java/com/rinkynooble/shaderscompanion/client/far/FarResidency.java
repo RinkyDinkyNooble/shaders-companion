@@ -122,12 +122,10 @@ final class FarResidency {
     private long fillMesherCpuStart;
     private long fillWorkerCpuStart;
     /** The last fill: its time, jobs, and the mesher's and the worker's processor time during it (-1 before one). */
-    volatile long lastFillNanos = -1;
-    volatile int lastFillJobs;
-    volatile long lastFillMesherCpu;
-    volatile long lastFillWorkerCpu;
-    /** Fills finished so far. */
-    volatile int fills;
+    private long lastFillNanos = -1;
+    private int lastFillJobs;
+    private long lastFillMesherCpu;
+    private long lastFillWorkerCpu;
 
     // Statistics (worker), per level
     private final int[] residentCount = new int[Node.LEVELS];
@@ -352,7 +350,6 @@ final class FarResidency {
             lastFillJobs = fillJobs;
             lastFillMesherCpu = cpu(mesher.thread) - fillMesherCpuStart;
             lastFillWorkerCpu = cpu(Thread.currentThread()) - fillWorkerCpuStart;
-            fills++;
             ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: {} resident nodes meshed in {} ms ({} jobs; the mesher's processor {} ms, the worker's {} ms)",
                     resident.size(), lastFillNanos / 1_000_000, fillJobs, lastFillMesherCpu / 1_000_000, lastFillWorkerCpu / 1_000_000);
         }

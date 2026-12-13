@@ -57,86 +57,84 @@ final class MeshJob {
      * changed since the residency started).
      */
     static MeshJob make(FarNodes store, long key, long version, LongUnaryOperator stamps, FarMesher.Pool pool) {
-        int level = Node.keyLevel(key);
-        int nx = Node.keyX(key);
-        int ny = Node.keyY(key);
-        int nz = Node.keyZ(key);
         // Water's and stone's ids first: they may be new, and the classes must cover them
         int waterId = store.waterId();
         int stoneId = store.stoneId();
         byte[] classes = store.meshClasses();
-        VoxelRules rules = new VoxelRules(classes, store.states.size(), store.caveFill, waterId, stoneId);
         MeshJob job = new MeshJob(key, version);
-        job.rules = rules;
+        job.rules = new VoxelRules(classes, store.states.size(), store.caveFill, waterId, stoneId);
         job.buildHeight = store.maxY;
         Node node = store.peek(key);
         if (node != null) {
             if (node.known == 0) {
                 return EMPTY;
             }
-            if (node.compact()) {
-                job.uniformState = node.uniformState;
-                job.uniformLight = node.uniformLight;
-            } else {
-                job.state = pool.takeState();
-                System.arraycopy(node.state, 0, job.state, 0, Node.VOXELS);
-                job.light = pool.takeLight();
-                System.arraycopy(node.light, 0, job.light, 0, Node.VOXELS);
-            }
-            if (node.biome != null) {
-                job.biome = node.biome.clone();
-            } else {
-                job.uniformBiome = node.uniformBiome;
-            }
+            job.copy(node, pool);
         } else {
-            EncodedNode raw = store.stored.encoded(key);
-            if (raw == null) {
+            EncodedNode encoded = store.stored.encoded(key);
+            if (encoded == null) {
                 return ABSENT;
             }
-            if (raw.blob() != null) {
-                job.blob = new Blob(key, stamps.applyAsLong(key), raw.blob());
-            } else {
-                job.uniformState = raw.uniformState();
-                job.uniformLight = raw.uniformLight();
-                job.uniformBiome = raw.uniformBiome();
-            }
+            job.take(encoded, stamps);
         }
-        if (job.state == null && job.blob == null && !VoxelClass.draws(rules.classOf(job.uniformState, job.uniformLight))) {
+        if (job.state == null && job.blob == null && !VoxelClass.draws(job.rules.classOf(job.uniformState, job.uniformLight))) {
             return EMPTY;
         }
-        int y0 = Math.floorDiv(store.minY, Node.SIZE << level);
-        int y1 = Math.floorDiv(store.maxY - 1, Node.SIZE << level);
         for (int d = 0; d < 6; d++) {
-            int x = nx + NodeSides.STEP_X[d];
-            int y = ny + NodeSides.STEP_Y[d];
-            int z = nz + NodeSides.STEP_Z[d];
-            int side = NodeSides.OPPOSITE[d];
-            if (y > y1) {
-                // Above the build height: open sky
-                job.neighbours[d] = VoxelRules.SKY_LAYER;
-                continue;
-            }
-            if (y < y0) {
-                job.neighbours[d] = VoxelRules.UNKNOWN_LAYER;
-                continue;
-            }
-            long nk = Node.key(level, x, y, z);
-            Node n = store.peek(nk);
-            if (n != null) {
-                job.neighbours[d] = n.known == 0 ? VoxelRules.UNKNOWN_LAYER
-                        : n.compact() ? new short[]{rules.layerValue(n.uniformState, n.uniformLight)}
-                        : rules.layer(n.state, n.light, side, NodeSides.skyRow(level, y, store.maxY));
-                continue;
-            }
-            EncodedNode raw = store.stored.encoded(nk);
-            if (raw == null) {
-                job.neighbours[d] = VoxelRules.UNKNOWN_LAYER;
-            } else if (raw.blob() == null) {
-                job.neighbours[d] = new short[]{rules.layerValue(raw.uniformState(), raw.uniformLight())};
-            } else {
-                job.neighbours[d] = new Blob(nk, stamps.applyAsLong(nk), raw.blob());
-            }
+            job.neighbours[d] = job.neighbour(store, d, stamps);
         }
         return job;
+    }
+
+    /** Takes a copy of a node in the store's memory. */
+    private void copy(Node node, FarMesher.Pool pool) {
+        if (node.compact()) {
+            uniformState = node.uniformState;
+            uniformLight = node.uniformLight;
+        } else {
+            state = pool.takeState();
+            System.arraycopy(node.state, 0, state, 0, Node.VOXELS);
+            light = pool.takeLight();
+            System.arraycopy(node.light, 0, light, 0, Node.VOXELS);
+        }
+        if (node.biome != null) {
+            biome = node.biome.clone();
+        } else {
+            uniformBiome = node.uniformBiome;
+        }
+    }
+
+    /** Takes a node as it is stored. */
+    private void take(EncodedNode encoded, LongUnaryOperator stamps) {
+        if (encoded.blob() != null) {
+            blob = new Blob(key, stamps.applyAsLong(key), encoded.blob());
+        } else {
+            uniformState = encoded.uniformState();
+            uniformLight = encoded.uniformLight();
+            uniformBiome = encoded.uniformBiome();
+        }
+    }
+
+    /** What {@link #neighbours} holds for a direction. */
+    private Object neighbour(FarNodes store, int d, LongUnaryOperator stamps) {
+        int y = Node.keyY(key) + NodeSides.STEP_Y[d];
+        if (y > Math.floorDiv(store.maxY - 1, Node.SIZE << level)) {
+            // Above the build height: open sky
+            return VoxelRules.SKY_LAYER;
+        }
+        if (y < Math.floorDiv(store.minY, Node.SIZE << level)) {
+            return VoxelRules.UNKNOWN_LAYER;
+        }
+        long beside = Node.key(level, Node.keyX(key) + NodeSides.STEP_X[d], y, Node.keyZ(key) + NodeSides.STEP_Z[d]);
+        Node node = store.peek(beside);
+        if (node != null) {
+            return node.known == 0 ? VoxelRules.UNKNOWN_LAYER
+                    : node.compact() ? new short[]{rules.layerValue(node.uniformState, node.uniformLight)}
+                    : rules.layer(node.state, node.light, NodeSides.OPPOSITE[d], NodeSides.skyRow(level, y, store.maxY));
+        }
+        EncodedNode encoded = store.stored.encoded(beside);
+        return encoded == null ? VoxelRules.UNKNOWN_LAYER
+                : encoded.blob() != null ? new Blob(beside, stamps.applyAsLong(beside), encoded.blob())
+                : new short[]{rules.layerValue(encoded.uniformState(), encoded.uniformLight())};
     }
 }
