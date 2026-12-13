@@ -496,13 +496,14 @@ final class FarGpuBuffers {
 
     /** Uploads what changed in StateColors' tables: the whole of one that was replaced, else the states worked out since. */
     private void uploadColours() {
-        if (StateColors.version() == coloursVersion) {
+        ColourTable table = StateColors.table();
+        if (table.version() == coloursVersion) {
             return;
         }
-        int[] c = StateColors.colours();
-        int[] in = StateColors.info();
-        int from = StateColors.changedFrom();
-        int count = StateColors.changedTo() - from;
+        int[] c = table.colours();
+        int[] in = table.info();
+        int from = table.changedFrom();
+        int count = table.changedTo() - from;
         if (c != coloursUploaded || count * 7 > STAGING_INTS / 2) {
             replace(colours, c);
             replace(info, in);
@@ -516,14 +517,14 @@ final class FarGpuBuffers {
             staging.put(in, from, count);
             staging.copyTo(info, from * 4L);
         }
-        int[] b = StateColors.biomeColours();
+        int[] b = table.biomeColours();
         if (b != biomesUploaded) {
             replace(biomes, b);
             biomesUploaded = b;
         }
-        coloursVersion = StateColors.version();
-        StateColors.uploaded();
-        stateCount = StateColors.resolvedStates();
+        coloursVersion = table.version();
+        table.uploaded();
+        stateCount = table.resolved();
         biomeCount = b.length / 4;
     }
 
