@@ -69,12 +69,11 @@ final class FarFeed {
 
     /** Why nothing more is asked for, or null: the server's disk cap, or a nearly full disk. */
     String capReason(FarNodes store, long now) {
-        long used = otherBytes + (store.disk == null ? 0 : store.disk.fileBytes);
-        if (capBytes > 0 && used >= capBytes) {
-            return String.format("this server's far terrain has reached farServerDiskMb (%d MB)", capBytes >> 20);
-        }
-        if (store.disk == null) {
+        if (store.stored.disk == null) {
             return "the far store has no disk";
+        }
+        if (capBytes > 0 && otherBytes + store.stored.disk.fileBytes >= capBytes) {
+            return String.format("this server's far terrain has reached farServerDiskMb (%d MB)", capBytes >> 20);
         }
         if (now - freeCheckedAt > FREE_CHECK_NANOS || freeCheckedAt == 0) {
             freeCheckedAt = now;

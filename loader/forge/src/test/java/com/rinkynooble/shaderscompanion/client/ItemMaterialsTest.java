@@ -3,7 +3,6 @@ package com.rinkynooble.shaderscompanion.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.lang.reflect.Field;
 import java.util.List;
@@ -28,7 +27,6 @@ class ItemMaterialsTest {
 
     @BeforeAll
     static void game() {
-        TestGame.start();
         steelTag = TagKey.create(Registries.ITEM, new ResourceLocation("forge", "ingots/steel"));
     }
 

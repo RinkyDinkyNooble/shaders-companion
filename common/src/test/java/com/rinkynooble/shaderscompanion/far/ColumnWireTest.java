@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
@@ -122,7 +121,6 @@ class ColumnWireTest {
 
     @Test
     void blocksComeBackWithTheOresHiddenWhenAsked() throws ColumnWire.Rejected {
-        TestGame.start();
         BlockState[] palette = {Blocks.STONE.defaultBlockState(), Blocks.DIAMOND_ORE.defaultBlockState(), Blocks.CHEST.defaultBlockState()};
         for (BlockState state : palette) {
             // Forge numbers the block states only as a game starts

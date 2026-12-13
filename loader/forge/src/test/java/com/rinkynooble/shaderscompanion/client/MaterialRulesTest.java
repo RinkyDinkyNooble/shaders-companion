@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +72,6 @@ class MaterialRulesTest {
 
     @Test
     void laterRulesWinAndOneThatDoesNothingIsReported() {
-        TestGame.start();
         read("metal iron_* gold_block", "none minecraft:iron_bars", "glass water", "glass somemod:block");
         Reference2IntOpenHashMap<Block> classes = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(rules, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, classes, block -> block == Blocks.WATER ? "it is a liquid" : null, true, problems);

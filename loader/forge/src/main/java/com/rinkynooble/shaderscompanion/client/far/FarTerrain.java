@@ -342,7 +342,7 @@ public final class FarTerrain {
     /** The far terrain's status line ("Far terrain: ..."): what it is drawn for, then the residency and the GPU. */
     public static String terrainStatus() {
         FarWorker w = FarStore.worker;
-        if (!(FarStore.forcedOn || Config.FAR_STORE.get()) && !forcedDebug) {
+        if (!Config.FAR_STORE.get() && !forcedDebug) {
             return "off (/shaderscompanion far on turns it on with the far store)";
         }
         if (!FarStore.active || w == null) {
@@ -405,7 +405,7 @@ public final class FarTerrain {
     public static String setFarTerrainMode(String mode) {
         Config.FAR_TERRAIN.set(mode);
         Config.FAR_TERRAIN.save();
-        String needs = !(FarStore.forcedOn || Config.FAR_STORE.get()) ? "; it needs farStore on (/shaderscompanion far on)" : "";
+        String needs = !Config.FAR_STORE.get() ? "; it needs farStore on (/shaderscompanion far on)" : "";
         return switch (mode) {
             case "companion" -> "Far terrain: the mod's own, even while a Voxy mod is loaded" + needs;
             case "off" -> "Far terrain: none of the mod's (the store keeps filling while farStore is on)";
@@ -424,7 +424,7 @@ public final class FarTerrain {
         if (!show) {
             return "Far terrain debug view off";
         }
-        String needs = !(FarStore.forcedOn || Config.FAR_STORE.get()) ? "; it needs farStore on (/shaderscompanion far on)" : "";
+        String needs = !Config.FAR_STORE.get() ? "; it needs farStore on (/shaderscompanion far on)" : "";
         if (!alone && (drawMode == MODE_PACK || drawMode == MODE_PACK_STILL)) {
             return "The shader pack draws the far terrain itself: the debug view would paint over it (where the chunk terrain's depth is the sky, the pack's "
                     + "far terrain is), so it shows only while the pack doesn't; far show alone shows the far terrain alone";
