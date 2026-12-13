@@ -8,6 +8,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -31,6 +32,7 @@ public final class ShadersCompanionFabric implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(FarShare::serverStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> FarShare.serverStopping());
+        ServerLevelEvents.UNLOAD.register((server, level) -> FarShare.levelUnloaded(level));
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> FarShare.playerEnteredLevel(handler.player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> FarShare.playerLoggedOut(handler.player));
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> FarShare.playerEnteredLevel(player));
