@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
+import java.util.EnumMap;
 import java.util.Map;
 import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
 import me.jellysquid.mods.sodium.client.render.chunk.ChunkUpdateType;
@@ -33,6 +35,8 @@ public final class CubeView {
     static final String[] FACE_NAMES = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
 
     static final float NEAR = 0.05F;
+    /** Sections a frame asks Embeddium to build at once, which the frame waits for. */
+    private static final int URGENT_BUILDS = 2;
 
     /** CPU time per frame for drawing entities and block entities into the cube, nearest first. */
     private static final long ENTITY_BUDGET_NANOS = 1_000_000L;
@@ -277,8 +281,7 @@ public final class CubeView {
         MirrorView.stopWithCube();
         entities.forget();
         playerEntities.forget();
-        ViewRenderer.clearEntities();
-        ViewRenderer.clearPlayer();
+        ViewRenderer.forgetEntities();
         entityLevel = null;
         collectAfterFrame = false;
     }
@@ -371,7 +374,9 @@ public final class CubeView {
     /**
      * Embeddium builds only the sections its main view or Oculus's shadow pass has seen, so terrain behind the player
      * may have no mesh. Queues the unbuilt sections within the cube's range for building, the way Embeddium's own
-     * visibility pass does (same queues, same size limits); this frame's chunk update then submits them.
+     * visibility pass does (same queues, same size limits); this frame's chunk update then submits them. With its "Always
+     * Defer Chunk Updates" off, a change near the player is marked urgent: those wait for nothing but the visibility pass
+     * too, so they are taken as well, a few a frame, since Embeddium finishes that queue before the frame goes on.
      */
     private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
             throws IllegalAccessException {
@@ -380,7 +385,10 @@ public final class CubeView {
             return;
         }
         double maxDistanceSq = (double) maxDistance * maxDistance;
+        // What is queued already, per queue, once it is asked for: a queue can hold thousands of sections
+        Map<ChunkUpdateType, ReferenceOpenHashSet<RenderSection>> known = new EnumMap<>(ChunkUpdateType.class);
         int queued = 0;
+        int urgent = 0;
         for (RenderRegion region : regions.getLoadedRegions()) {
             double rx = region.getOriginX() - camera.x;
             double ry = region.getOriginY() - camera.y;
@@ -394,7 +402,8 @@ public final class CubeView {
                     continue;
                 }
                 ChunkUpdateType type = section.getPendingUpdate();
-                if (type != ChunkUpdateType.INITIAL_BUILD && type != ChunkUpdateType.REBUILD) {
+                boolean isUrgent = type == ChunkUpdateType.IMPORTANT_REBUILD;
+                if (type != ChunkUpdateType.INITIAL_BUILD && type != ChunkUpdateType.REBUILD && !(isUrgent && urgent < URGENT_BUILDS)) {
                     continue;
                 }
                 double sx = (section.getChunkX() << 4) - camera.x;
@@ -404,9 +413,11 @@ public final class CubeView {
                     continue;
                 }
                 ArrayDeque<RenderSection> queue = queues.get(type);
-                if (queue != null && queue.size() < type.getMaximumQueueSize() && !queue.contains(section)) {
+                if (queue != null && queue.size() < type.getMaximumQueueSize()
+                        && known.computeIfAbsent(type, t -> new ReferenceOpenHashSet<>(queue)).add(section)) {
                     queue.add(section);
                     queued++;
+                    urgent += isUrgent ? 1 : 0;
                 }
             }
         }

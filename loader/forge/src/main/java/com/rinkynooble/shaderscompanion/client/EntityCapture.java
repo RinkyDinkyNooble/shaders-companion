@@ -28,6 +28,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
@@ -41,7 +43,8 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 /**
  * Collects the entities near the camera as surface geometry for the cube and the mirror view. Each entity is drawn through
  * Minecraft's own {@link EntityRenderDispatcher} into this buffer source, which keeps each render type's texture and
- * stores the vertices in the cube's entity layout instead of drawing them. Render types without a texture or with
+ * stores the vertices in the cube's entity layout instead of drawing them: the types entities are drawn with, and the
+ * blocks' (falling blocks, what a piston moves, parts of modded machines). Render types without a texture or with
  * another vertex layout (name tags, leads, enchantment glint, shadows) are dropped. Oculus only wraps its own buffer
  * sources and Embeddium falls back to the plain vertex calls for consumers it doesn't know, so neither changes this.
  * <p>
@@ -65,10 +68,10 @@ final class EntityCapture implements MultiBufferSource {
     private static final Field NAME = field(RenderStateShard.class, "f_110133_");
     private static final Field SHOULD_RENDER_SHADOW = field(EntityRenderDispatcher.class, "f_114368_");
     private static final Method CUTOUT_TEXTURE = method(RenderStateShard.EmptyTextureStateShard.class, "m_142706_");
-    private static final TypeInfo SKIP = new TypeInfo(null, -1);
+    private static final TypeInfo SKIP = new TypeInfo(null, -1, false);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
-    /** Failures of one entity or block entity type after which it is left out for the session. */
+    /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
     private static final int MAX_FAILURES = 3;
     private static final String[] SKIPPED_NAMES = {"glint", "shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
     /** Entity LOD: one more collection between redraws for every this many blocks away, up to MAX_REFRESH_INTERVAL. */
@@ -84,7 +87,8 @@ final class EntityCapture implements MultiBufferSource {
     private static final int MAX_TYPES = 4096;
     private static final int INTS_PER_VERTEX = STRIDE / 4;
 
-    record TypeInfo(ResourceLocation texture, int kind) {
+    /** {@code triangles}: drawn as triangles, kept as quads whose last corner is there twice. */
+    record TypeInfo(ResourceLocation texture, int kind, boolean triangles) {
     }
 
     /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
@@ -123,7 +127,7 @@ final class EntityCapture implements MultiBufferSource {
         this.mirrorPlayerDrawn = false;
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         Entity entity = camera.getEntity();
-        if (mc.level == null || dispatcher.camera == null || entity == null || camera.isDetached() || entity.isInvisible()
+        if (mc.level == null || dispatcher.camera == null || entity == null || camera.isDetached() || !shows(entity)
                 || this.gaveUp(entity.getType())) {
             return;
         }
@@ -157,7 +161,7 @@ final class EntityCapture implements MultiBufferSource {
         double maxDistanceSq = maxDistance * maxDistance;
         this.candidates.clear();
         for (Entity entity : mc.level.entitiesForRendering()) {
-            if (entity.isInvisible() || this.gaveUp(entity.getType())) {
+            if (!shows(entity) || this.gaveUp(entity.getType())) {
                 continue;
             }
             if (entity == cameraEntity && !camera.isDetached()) {
@@ -178,6 +182,26 @@ final class EntityCapture implements MultiBufferSource {
         }
         this.candidates.sort((a, b) -> Double.compare(a.distanceToSqr(origin), b.distanceToSqr(origin)));
         this.drawCandidates(dispatcher, origin, partialTick, maxCount, budgetNanos);
+    }
+
+    /**
+     * Whether the game draws anything of the entity. Invisible ones aren't left out: the renderers hide a mob's body or an
+     * item frame's frame, and still draw its armour and what it holds. Armour stands with nothing on them are, since
+     * servers use crowds of those for floating text, and they would take the places of the mobs around them.
+     */
+    private static boolean shows(Entity entity) {
+        if (entity.isSpectator()) {
+            return false;
+        }
+        if (entity instanceof ArmorStand stand && stand.isInvisible()) {
+            for (ItemStack worn : stand.getAllSlots()) {
+                if (!worn.isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
     }
 
     /** Whether a view can see the entity; a modded one that can't say how large it is counts as one that can't be drawn. */
@@ -219,6 +243,7 @@ final class EntityCapture implements MultiBufferSource {
                 try {
                     this.currentLight = dispatcher.getPackedLightCoords(entity, partialTick);
                     dispatcher.render(entity, x, y, z, yaw, partialTick, poseStack, this, this.currentLight);
+                    this.dropPartialQuads();
                     this.entitiesDrawn++;
                     this.keep(entity, marks, x, y, z);
                 } catch (Throwable t) {
@@ -289,10 +314,11 @@ final class EntityCapture implements MultiBufferSource {
 
     /**
      * Lets go of every entity, block entity and world this capture refers to (no world loaded), and frees the sinks'
-     * vertex memory (the next collection makes its sinks again).
+     * vertex memory (the next collection makes its sinks again). Types that failed get another chance.
      */
     void forget() {
         this.releaseSinks();
+        this.failures.clear();
         this.keptLevel = null;
         this.candidates.clear();
         this.blockCandidates.clear();
@@ -404,6 +430,7 @@ final class EntityCapture implements MultiBufferSource {
                     poseStack.translate(x, y, z);
                     dispatcher.render(blockEntity, partialTick, poseStack, this);
                     poseStack.popPose();
+                    this.dropPartialQuads();
                     this.blockEntitiesDrawn++;
                     this.keep(blockEntity, marks, x, y, z);
                 } catch (Throwable t) {
@@ -465,6 +492,13 @@ final class EntityCapture implements MultiBufferSource {
         return marks;
     }
 
+    /** An entity that left a quad unfinished would shift every quad after it. */
+    private void dropPartialQuads() {
+        for (Sink sink : this.sinkList) {
+            sink.vertices -= sink.vertices % 4;
+        }
+    }
+
     private void rollBack(int[] marks) {
         for (int i = 0; i < this.sinkList.size(); i++) {
             Sink sink = this.sinkList.get(i);
@@ -478,7 +512,7 @@ final class EntityCapture implements MultiBufferSource {
     int vertexCount() {
         int total = 0;
         for (Sink sink : this.sinkList) {
-            total += sink.vertices - sink.vertices % 4;
+            total += sink.vertices;
         }
         return total;
     }
@@ -492,7 +526,7 @@ final class EntityCapture implements MultiBufferSource {
         int vertex = 0;
         for (int kind = 0; kind <= KIND_EMISSIVE; kind++) {
             for (Sink sink : this.sinkList) {
-                int count = sink.vertices - sink.vertices % 4;
+                int count = sink.vertices;
                 if (count == 0 || sink.info.kind != kind) {
                     continue;
                 }
@@ -538,8 +572,9 @@ final class EntityCapture implements MultiBufferSource {
     /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
     private static TypeInfo resolve(RenderType type) {
         try {
-            if (type.format() != DefaultVertexFormat.NEW_ENTITY || type.mode() != VertexFormat.Mode.QUADS
-                    || COMPOSITE_TYPE == null || !COMPOSITE_TYPE.isInstance(type)) {
+            // The block layout has every field the sinks keep, as the entities' does
+            if (type.format() != DefaultVertexFormat.NEW_ENTITY && type.format() != DefaultVertexFormat.BLOCK
+                    || type.mode() != VertexFormat.Mode.QUADS && type.mode() != VertexFormat.Mode.TRIANGLES || COMPOSITE_TYPE == null || !COMPOSITE_TYPE.isInstance(type)) {
                 return SKIP;
             }
             String name = String.valueOf(NAME.get(type));
@@ -555,7 +590,7 @@ final class EntityCapture implements MultiBufferSource {
             }
             int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
                     : name.contains("translucent") ? KIND_TRANSLUCENT : KIND_OPAQUE;
-            return new TypeInfo(location, kind);
+            return new TypeInfo(location, kind, type.mode() == VertexFormat.Mode.TRIANGLES);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return SKIP;
         }
@@ -773,6 +808,12 @@ final class EntityCapture implements MultiBufferSource {
             MemoryUtil.memPutShort(address + 32, (short) EntityCapture.this.currentId);
             MemoryUtil.memPutShort(address + 34, (short) (this.info.kind == KIND_EMISSIVE ? 1 : 0));
             this.vertices++;
+            if (this.info.triangles && this.vertices % 4 == 3) {
+                this.reserve(1);
+                address = MemoryUtil.memAddress(this.data) + (long) this.vertices * STRIDE;
+                MemoryUtil.memCopy(address - STRIDE, address, STRIDE);
+                this.vertices++;
+            }
             this.color = this.defaultColorSet ? this.defaultColor : -1;
             this.light = EntityCapture.this.currentLight;
         }

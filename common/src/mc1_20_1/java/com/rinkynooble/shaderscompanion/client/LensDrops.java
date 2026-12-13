@@ -119,8 +119,6 @@ final class LensDrops {
     private static int lastLevel;
     /** How fast the camera moves through the world (blocks a second), whatever moves it: walking, falling, a vehicle. */
     private static Vec3 speed = Vec3.ZERO;
-    /** Dev checks: each frame's {seconds, blocks the camera moved, its measured speed along the view, the air's speed on the drops}. */
-    static java.util.function.Consumer<float[]> frameProbeForChecks;
     private static long lastNanos;
     private static long lastLeap;
     private static float airX;
@@ -135,10 +133,10 @@ final class LensDrops {
     }
 
     /** The camera left a liquid that leaves drops: a fresh set on the lens. */
-    static void spawn(float viscosity, float heat, float stayed, float amount, float size) {
+    static void spawn(float viscosity, boolean glowing, float stayed, float amount, float size) {
         clear();
         thick = (float) Math.sqrt(Math.max(viscosity, 0.05F));
-        molten = heat >= 900.0F;
+        molten = glowing;
         float sizeScale = Mth.clamp(0.85F + 0.2F * (float) (Math.log(thick * thick + 1.0) / Math.log(2.0)), 0.6F, 1.6F) * size;
         int wanted = Math.min(MAX_DROPS / 2, Math.round(70.0F * amount * Mth.clamp(stayed / 0.8F, 0.3F, 1.0F)));
         for (int i = 0; i < wanted; i++) {
@@ -270,9 +268,6 @@ final class LensDrops {
             float right = (float) -(speed.x * left.x() + speed.y * left.y() + speed.z * left.z()) * gain;
             float upward = (float) (speed.x * up.x() + speed.y * up.y() + speed.z * up.z()) * gain;
             forward = (float) (speed.x * look.x() + speed.y * look.y() + speed.z * look.z()) * gain;
-            if (frameProbeForChecks != null) {
-                frameProbeForChecks.accept(new float[]{seconds, (float) moved, forward / gain, forward});
-            }
             targetX = -Mth.clamp(turnX, -40.0F, 40.0F) * toScreen - Mth.clamp(right, -60.0F, 60.0F) * AIR_MOVE;
             targetY = -Mth.clamp(turnY, -40.0F, 40.0F) * toScreen - Mth.clamp(upward, -60.0F, 60.0F) * AIR_MOVE;
         }
