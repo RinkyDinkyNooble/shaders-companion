@@ -14,6 +14,7 @@ in vec3 v_Normal;
 in vec3 v_Position;
 flat in uint v_Id;
 flat in uint v_Glow;
+flat in vec4 v_Overlay;
 
 out vec4 outAlbedo;
 out vec4 outData;
@@ -38,6 +39,7 @@ void main() {
     if (texel.a < 0.1) {
         discard;
     }
+    texel.rgb = mix(texel.rgb, v_Overlay.rgb, v_Overlay.a);
     vec3 normal = length(v_Normal) > 0.01 ? normalize(v_Normal) : vec3(0.0, 1.0, 0.0);
     // Faces drawn from behind (entity models aren't culled) take the side facing the origin
     if (dot(normal, v_Position) > 0.0) {

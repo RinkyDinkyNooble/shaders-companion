@@ -54,13 +54,18 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
  * costs a few microseconds. Kept vertices also stand in for a mob the time budget leaves out.
  */
 final class EntityCapture implements MultiBufferSource {
-    /** Bytes per vertex: position float3, colour ubyte4, texture float2, light ushort2, normal byte4, id ushort2. */
+    /**
+     * Bytes per vertex: position float3, colour ubyte4, texture float2, light ushort2, normal byte4, id ushort, then a
+     * ushort with 1 on a glowing layer and the overlay's code from bit 8 on (cube_entity.vsh).
+     */
     static final int STRIDE = 36;
     static final int KIND_OPAQUE = 0;
     static final int KIND_TRANSLUCENT = 1;
     static final int KIND_EMISSIVE = 2;
     /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
     static final int ENTITY_ID_BIT = 0x8000;
+    /** The overlay's code for a hurt mob's red; 0 is none, 1 to 15 a whiter and whiter flash. */
+    private static final int RED_OVERLAY = 16;
 
     private static final Class<?> COMPOSITE_TYPE = compositeType();
     private static final Field STATE = field(COMPOSITE_TYPE, "f_110511_");
@@ -718,6 +723,7 @@ final class EntityCapture implements MultiBufferSource {
         private float v;
         private int color = -1;
         private int light;
+        private int overlay;
         private float nx;
         private float ny = 1.0F;
         private float nz;
@@ -768,6 +774,8 @@ final class EntityCapture implements MultiBufferSource {
 
         @Override
         public VertexConsumer overlayCoords(int u, int v) {
+            // Minecraft's overlay texture: its upper rows are the hurt mob's red, the lower ones whiter from left to right
+            this.overlay = v < 8 ? RED_OVERLAY : Mth.clamp(u, 0, 15);
             return this;
         }
 
@@ -806,7 +814,7 @@ final class EntityCapture implements MultiBufferSource {
             MemoryUtil.memPutByte(address + 30, normalByte(this.nz));
             MemoryUtil.memPutByte(address + 31, (byte) 0);
             MemoryUtil.memPutShort(address + 32, (short) EntityCapture.this.currentId);
-            MemoryUtil.memPutShort(address + 34, (short) (this.info.kind == KIND_EMISSIVE ? 1 : 0));
+            MemoryUtil.memPutShort(address + 34, (short) ((this.info.kind == KIND_EMISSIVE ? 1 : 0) | this.overlay << 8));
             this.vertices++;
             if (this.info.triangles && this.vertices % 4 == 3) {
                 this.reserve(1);
@@ -816,6 +824,7 @@ final class EntityCapture implements MultiBufferSource {
             }
             this.color = this.defaultColorSet ? this.defaultColor : -1;
             this.light = EntityCapture.this.currentLight;
+            this.overlay = 0;
         }
 
         private static byte normalByte(float value) {
