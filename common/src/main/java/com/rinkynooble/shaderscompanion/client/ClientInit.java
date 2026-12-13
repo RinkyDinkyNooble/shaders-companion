@@ -49,7 +49,7 @@ public final class ClientInit {
         }
         setupPending = false;
         if (Backend.openGl()) {
-            CubeTextures.allocate();
+            PackTextures.allocate();
         }
     }
 

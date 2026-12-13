@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Test;
 class FeatureFrameTest {
     private int unlinks;
     private final ConfigSpec.BooleanValue setting = new ConfigSpec.Builder().define("testFeature", true);
-    private final Feature feature = new Feature("Framed Feature", setting, new TextureDemand(CompanionTexture.RAIN), () -> unlinks++);
+    private final TextureDemand demand = new TextureDemand();
+    private final Feature feature = new Feature("Framed Feature", setting, demand, () -> unlinks++);
 
     @BeforeEach
     void start() {
@@ -26,7 +27,7 @@ class FeatureFrameTest {
     /** A frame, in which the pack reads the textures or doesn't. Whether the feature did its work. */
     private boolean frame(boolean read) {
         if (read) {
-            CompanionTexture.countRequest(CompanionTexture.RAIN);
+            demand.asked();
         }
         return feature.frame(feature::link);
     }
@@ -78,7 +79,7 @@ class FeatureFrameTest {
     void aFrameAfterAnErrorWaits() {
         frame(false);
         assertTrue(frame(true));
-        CompanionTexture.countRequest(CompanionTexture.RAIN);
+        demand.asked();
         assertFalse(feature.frame(() -> {
             throw new IllegalStateException("a shader");
         }));

@@ -30,17 +30,12 @@ final class MirrorView {
 
     /** The mirror views' own work; what they share with the cube is under {@link CubeView}'s. */
     private static final Feature feature = new Feature("Planar Mirrors", MirrorView::unlink);
-    /** Whether the pack reads the mirror view, and its surfaces behind water and glass. */
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.MIRROR);
-    private static final TextureDemand behindDemand = new TextureDemand(CompanionTexture.MIRROR_BEHIND);
 
     /** The views' textures, and the copy of their opaque surfaces taken before water and glass are drawn over them. */
     private static final ViewTarget target = new ViewTarget("mirror", CubeTextures.MIRROR_ALBEDO, CubeTextures.MIRROR_DATA, CubeTextures.MIRROR_DISTANCE);
     private static final ViewTarget behindTarget = new ViewTarget("mirror behind", false, CubeTextures.MIRROR_BEHIND_ALBEDO,
             CubeTextures.MIRROR_BEHIND_DATA, CubeTextures.MIRROR_BEHIND_DISTANCE);
     private static final MirrorPlaneView[] views = new MirrorPlaneView[MAX_PLANES];
-    /** Whether the pack reads mirror_info_N, for N from 2 (index N). */
-    private static final TextureDemand[] planeDemands = new TextureDemand[MAX_PLANES + 1];
     private static boolean active;
     private static final FloatBuffer infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.MIRROR_INFO_WIDTH * 4 * MAX_PLANES);
 
@@ -55,9 +50,6 @@ final class MirrorView {
         for (int slot = 0; slot < MAX_PLANES; slot++) {
             views[slot] = new MirrorPlaneView(slot);
         }
-        for (int planes = 2; planes <= MAX_PLANES; planes++) {
-            planeDemands[planes] = new TextureDemand(CompanionTexture.mirrorPlanesGroup(planes));
-        }
     }
 
     private MirrorView() {
@@ -68,11 +60,11 @@ final class MirrorView {
      * planes it asks for (the most of the names it binds; 1 by default).
      */
     static boolean updateDemand() {
-        boolean read = demand.update();
-        behindDemand.update();
+        boolean read = CubeTextures.MIRROR_DEMAND.update();
+        CubeTextures.BEHIND_DEMAND.update();
         slots = 1;
         for (int n = 2; n <= MAX_PLANES; n++) {
-            if (planeDemands[n].update()) {
+            if (CubeTextures.PLANES_DEMAND[n].update()) {
                 slots = n;
             }
         }
@@ -85,10 +77,10 @@ final class MirrorView {
 
     /** No shader pack in use: the next request counts as new. */
     static void resetDemand() {
-        demand.reset();
-        behindDemand.reset();
+        CubeTextures.MIRROR_DEMAND.reset();
+        CubeTextures.BEHIND_DEMAND.reset();
         for (int n = 2; n <= MAX_PLANES; n++) {
-            planeDemands[n].reset();
+            CubeTextures.PLANES_DEMAND[n].reset();
         }
     }
 
@@ -165,7 +157,7 @@ final class MirrorView {
      * them as water and glass.
      */
     static void draw(Vec3 camera, SodiumTerrain terrain, boolean farViews) {
-        feature.run(() -> drawTiles(camera, terrain, behindDemand.wanted(), farViews));
+        feature.run(() -> drawTiles(camera, terrain, CubeTextures.BEHIND_DEMAND.wanted(), farViews));
     }
 
     private static void drawTiles(Vec3 camera, SodiumTerrain terrain, boolean behind, boolean farViews) {
@@ -269,7 +261,7 @@ final class MirrorView {
     }
 
     private static void putEmptyRow() {
-        infoBuffer.put(CubeTextures.MAGIC).put(CubeTextures.MIRROR_PROTOCOL).put(0.0F).put(0.0F);
+        infoBuffer.put(CompanionTexture.MAGIC).put(CubeTextures.MIRROR_PROTOCOL).put(0.0F).put(0.0F);
         for (int i = 4; i < CubeTextures.MIRROR_INFO_WIDTH * 4; i++) {
             infoBuffer.put(0.0F);
         }

@@ -10,46 +10,17 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * A GL texture of the mod's own that shader packs bind by name ({@link PackTextures}). Iris asks for a pack's custom
- * textures on every bind ({@link #getAsInt()}); those requests are counted per group, so the mod can tell what the active
- * pack reads ({@link TextureDemand}). The mod's own code uses {@link #glId()}, which isn't counted. It isn't one of
- * Minecraft's textures: since 1.21.5 those hold a GPU texture of a few formats only, without a GL name to hand out.
+ * A GL texture of the mod's own that shader packs bind by name ({@link TextureNames}). Iris asks for a pack's custom
+ * textures on every bind ({@link #getAsInt()}), which counts as demand for the texture's group ({@link TextureDemand}).
+ * The mod's own code uses {@link #glId()}, which isn't counted. It isn't one of Minecraft's textures: since 1.21.5 those
+ * hold a GPU texture of a few formats only, without a GL name to hand out.
  */
 final class CompanionTexture implements IntSupplier {
-    static final int UNTRACKED = 0;
-    static final int CUBE = 1;
-    static final int MIRROR = 2;
-    /** The mirror view's copy of what lies behind water and glass ({@link CubeTextures#MIRROR_BEHIND_ALBEDO}). */
-    static final int MIRROR_BEHIND = 3;
-    /** Where rain falls to ({@link RainCover}). */
-    static final int RAIN = 4;
-    /** The lattice's textures ({@link Lattice}). */
-    static final int LATTICE = 5;
-    /** The lattice's openness field ({@link LatticeField}). */
-    static final int LATTICE_FIELD = 6;
-    /** mirror_info_2 to _4, the mirror info texture under the names that ask for that many planes ({@link #mirrorPlanesGroup}). */
-    private static final int MIRROR_PLANES_2 = 7;
-    /** The far terrain's layers ({@link FarTextures}). */
-    static final int FAR = MIRROR_PLANES_2 + MirrorView.MAX_PLANES - 1;
-    /** The far terrain's info texture as {@code far_info} (the layers jittered for the pack's TAA). */
-    static final int FAR_INFO = FAR + 1;
-    /** The same texture as {@code far_info_still} (the layers not jittered). */
-    static final int FAR_INFO_STILL = FAR + 2;
-    /** The far terrain's shadow map ({@code far_shadow}). */
-    static final int FAR_SHADOW = FAR + 3;
-    /** The liquids' table ({@link Fluids}). */
-    static final int FLUIDS = FAR_SHADOW + 1;
-    /** The clouds' textures ({@link Clouds}). */
-    static final int CLOUDS = FLUIDS + 1;
-    /** The fog's textures ({@link Fog}). */
-    static final int FOG = CLOUDS + 1;
-    /** The fog's flow ({@link FogFlow}), simulated only for a pack that reads it. */
-    static final int FOG_FLOW = FOG + 1;
+    /** The first texel of an info texture, by which a pack tells this mod's texture from the missing texture. */
+    static final float MAGIC = 4242.0F;
 
-    /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
-    private static final long[] requests = new long[FOG_FLOW + 1];
-
-    private final int group;
+    /** Who wants to know when a pack asks for it, or null. */
+    private final TextureDemand demand;
     private final int internalFormat;
     private final int format;
     private final int type;
@@ -63,12 +34,13 @@ final class CompanionTexture implements IntSupplier {
     private int width;
     private int height;
 
-    CompanionTexture(int group, int internalFormat, int format, int type, int filter) {
-        this(group, internalFormat, format, type, filter, false);
+    /** @param demand what a pack's asking for it counts for, or null */
+    CompanionTexture(TextureDemand demand, int internalFormat, int format, int type, int filter) {
+        this(demand, internalFormat, format, type, filter, false);
     }
 
-    CompanionTexture(int group, int internalFormat, int format, int type, int filter, boolean compare) {
-        this.group = group;
+    CompanionTexture(TextureDemand demand, int internalFormat, int format, int type, int filter, boolean compare) {
+        this.demand = demand;
         this.internalFormat = internalFormat;
         this.format = format;
         this.type = type;
@@ -82,31 +54,13 @@ final class CompanionTexture implements IntSupplier {
         return this;
     }
 
-    /** Makes the texture bindable by packs under this name in the mod's namespace. */
-    void publish(String name) {
-        PackTextures.publish(name, this);
-    }
-
-    /** The GL name for a pack (Iris asks on every bind), counted as a request of this texture's group. */
+    /** The GL name for a pack, which Iris asks for on every bind. */
     @Override
     public int getAsInt() {
-        requests[this.group]++;
+        if (this.demand != null) {
+            this.demand.asked();
+        }
         return this.glId();
-    }
-
-    /** Counts a request for a group's texture that isn't bound through the texture manager (the lattice's 3D textures). */
-    static void countRequest(int group) {
-        requests[group]++;
-    }
-
-    /** The group of the mirror info texture's name that asks for this many planes (2 or more). */
-    static int mirrorPlanesGroup(int planes) {
-        return MIRROR_PLANES_2 + planes - 2;
-    }
-
-    /** How often the textures of a group were asked for from outside the mod so far. */
-    static long requests(int group) {
-        return requests[group];
     }
 
     /** The GL texture name, for the mod's own use (not counted as a request). */
@@ -183,16 +137,5 @@ final class CompanionTexture implements IntSupplier {
         }
         this.width = width;
         this.height = height;
-    }
-
-    /**
-     * The same texture under another name a pack may bind it by, which counts requests for a group of its own: the mod can
-     * then tell which name the pack uses.
-     */
-    IntSupplier alias(int group) {
-        return () -> {
-            requests[group]++;
-            return this.glId();
-        };
     }
 }

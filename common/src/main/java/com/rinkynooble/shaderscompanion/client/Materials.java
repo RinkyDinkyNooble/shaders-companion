@@ -42,8 +42,11 @@ import org.lwjgl.system.MemoryUtil;
  */
 public final class Materials {
     static final int PROTOCOL = 1;
-    static final int TABLE_WIDTH = 512;
-    static final String TABLE = "material_table";
+    private static final int TABLE_WIDTH = 512;
+    /** The table's name for shader packs: one that binds it reads the classes. */
+    static final String TABLE_NAME = "material_table";
+    /** Each class's LabPBR values. */
+    private static final CompanionTexture TABLE = new CompanionTexture(null, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
     /** Sundial's flag range starts here (bit 14); bits 9-13 are its feature flags, bits 0-8 are free for the class. */
     static final int FLAG_RANGE = 1 << 14;
     static final int CLASS_MASK = 0x1FF;
@@ -215,7 +218,7 @@ public final class Materials {
     }
 
     /** The table's texels: texel 0 the header (42, 42, protocol, 0), texel c class c's LabPBR bytes and 255. */
-    static ByteBuffer tableTexels() {
+    private static ByteBuffer tableTexels() {
         ByteBuffer texels = MemoryUtil.memCalloc(TABLE_WIDTH * 4);
         texels.put(0, (byte) 42).put(1, (byte) 42).put(2, (byte) PROTOCOL);
         for (int i = 0; i < CLASSES.length; i++) {
@@ -226,10 +229,15 @@ public final class Materials {
         return texels;
     }
 
-    /** Fills the table texture (bound by the caller, allocated TABLE_WIDTH x 1). */
-    static void uploadTable() {
+    static void name(TextureNames names) {
+        names.flat(TABLE_NAME, TABLE);
+    }
+
+    /** At startup (render thread): the table, which never changes. */
+    static void allocate() {
+        TABLE.allocate(TABLE_WIDTH, 1);
         ByteBuffer texels = tableTexels();
-        try {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(TABLE.glId())) {
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, TABLE_WIDTH, 1, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, texels);
         } finally {
             MemoryUtil.memFree(texels);

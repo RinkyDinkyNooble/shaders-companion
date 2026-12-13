@@ -186,7 +186,7 @@ final class MirrorPlaneView {
      * tile's corner, relative to this frame's camera.
      */
     void writeRow(FloatBuffer buffer, int frameCounter, float near, float far, float terrainRange, float farRange, int tileX) {
-        buffer.put(CubeTextures.MAGIC).put(CubeTextures.MIRROR_PROTOCOL).put(this.width).put(this.height);
+        buffer.put(CompanionTexture.MAGIC).put(CubeTextures.MIRROR_PROTOCOL).put(this.width).put(this.height);
         buffer.put(this.normal.x).put(this.normal.y).put(this.normal.z).put((float) this.heightAbove);
         buffer.put(this.origin.x).put(this.origin.y).put(this.origin.z).put(frameCounter % 4096);
         this.packMatrix.get(buffer.position(), buffer);

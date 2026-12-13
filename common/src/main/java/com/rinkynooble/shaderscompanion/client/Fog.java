@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.IntSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -36,7 +35,8 @@ public final class Fog {
         return thread;
     });
 
-    private static final Feature feature = new Feature("World-Space Fog", Config.FOG, new TextureDemand(CompanionTexture.FOG), Fog::unlink);
+    static final TextureDemand demand = new TextureDemand();
+    private static final Feature feature = new Feature("World-Space Fog", Config.FOG, demand, Fog::unlink);
     private static ClientLevel level;
     private static FogConfig.Profile profile;
     private static FogPlaces places;
@@ -47,9 +47,12 @@ public final class Fog {
     private Fog() {
     }
 
-    /** Names the 2D texture for shader packs (no GL work); the 3D ones are {@link #textureForPack}'s. */
-    static void publish() {
-        FogInfo.publish();
+    /** Names the textures for shader packs (no GL work); the near field and its flow need the lattice kept. */
+    static void name(TextureNames names) {
+        FogInfo.name(names);
+        names.volume("fog_map", demand.counting(FogGround::texture));
+        names.volume(FogNear.NAME, demand.counting(Lattice.needing(FogNear::texture)));
+        names.volume(FogFlow.NAME, demand.counting(Lattice.needing(FogFlow.demand.counting(FogFlow::texture))));
     }
 
     /** At startup with the other textures (render thread): each of them a texel or so. */
@@ -58,31 +61,6 @@ public final class Fog {
         FogGround.placeholder();
         FogNear.placeholder();
         FogFlow.placeholder();
-    }
-
-    /**
-     * The 3D texture a pack binds for {@code shaderscompanion:fog_map}, {@code fog_near} or {@code fog_flow}, or null for
-     * other names. The last two need the lattice kept.
-     */
-    public static IntSupplier textureForPack(String location) {
-        return switch (location) {
-            case "fog_map" -> () -> {
-                CompanionTexture.countRequest(CompanionTexture.FOG);
-                return FogGround.texture();
-            };
-            case FogNear.NAME -> () -> {
-                CompanionTexture.countRequest(CompanionTexture.FOG);
-                CompanionTexture.countRequest(CompanionTexture.LATTICE);
-                return FogNear.texture();
-            };
-            case FogFlow.NAME -> () -> {
-                CompanionTexture.countRequest(CompanionTexture.FOG);
-                CompanionTexture.countRequest(CompanionTexture.LATTICE);
-                CompanionTexture.countRequest(CompanionTexture.FOG_FLOW);
-                return FogFlow.texture();
-            };
-            default -> null;
-        };
     }
 
     /** Each frame before the world is drawn, after the lattice (render thread). */

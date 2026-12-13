@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import java.nio.FloatBuffer;
-import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
@@ -32,22 +31,23 @@ public final class FarTextures {
     public static final int BOUND_JITTERED = 1;
     public static final int BOUND_STILL = 2;
 
+    /** Whether the pack binds the info texture under either name, and the shadow map; nothing counts as bound before it asks again. */
+    private static final TextureDemand jittered = new TextureDemand();
+    private static final TextureDemand still = new TextureDemand();
+    private static final TextureDemand shadowDemand = new TextureDemand();
+
     static final CompanionTexture ALBEDO = layer(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
     static final CompanionTexture DATA = layer(GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT);
     /** r: the opaque surface's depth, g: the translucent one's (1 where there is none), in the protocol's convention. */
     static final CompanionTexture DEPTH = layer(GL30C.GL_RG32F, GL30C.GL_RG, GL11C.GL_FLOAT);
     static final CompanionTexture TRANSLUCENT_ALBEDO = layer(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
     static final CompanionTexture TRANSLUCENT_DATA = layer(GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT);
-    static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.FAR_INFO, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    static final CompanionTexture INFO = new CompanionTexture(jittered, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     private static final CompanionTexture[] LAYERS = {ALBEDO, DATA, DEPTH, TRANSLUCENT_ALBEDO, TRANSLUCENT_DATA};
     /** The far shadow map: 32-bit float depth, two square cascades side by side, read through a shadow sampler (linear, compared). */
-    static final CompanionTexture SHADOW = new CompanionTexture(CompanionTexture.FAR_SHADOW, GL30C.GL_DEPTH_COMPONENT32F, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT,
+    static final CompanionTexture SHADOW = new CompanionTexture(shadowDemand, GL30C.GL_DEPTH_COMPONENT32F, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT,
             GL11C.GL_LINEAR, true);
 
-    /** Whether the pack binds the info texture under either name; nothing counts as bound before the pack asks again. */
-    private static final TextureDemand jittered = new TextureDemand(CompanionTexture.FAR_INFO);
-    private static final TextureDemand still = new TextureDemand(CompanionTexture.FAR_INFO_STILL);
-    private static final TextureDemand shadowDemand = new TextureDemand(CompanionTexture.FAR_SHADOW);
     private static int demand;
     private static boolean shadowWanted;
     private static int shadowWidth;
@@ -62,20 +62,20 @@ public final class FarTextures {
     }
 
     private static CompanionTexture layer(int internalFormat, int format, int type) {
-        return new CompanionTexture(CompanionTexture.FAR, internalFormat, format, type, GL11C.GL_NEAREST);
+        return new CompanionTexture(null, internalFormat, format, type, GL11C.GL_NEAREST);
     }
 
     /** Names the textures for shader packs (no GL work). */
-    static void publish() {
-        ALBEDO.publish("far_albedo");
-        DATA.publish("far_data");
-        DEPTH.publish("far_depth");
-        TRANSLUCENT_ALBEDO.publish("far_translucent_albedo");
-        TRANSLUCENT_DATA.publish("far_translucent_data");
-        INFO.publish("far_info");
-        // far_info_still: the same texture; a pack that binds it asks for layers without the TAA jitter
-        PackTextures.publish("far_info_still", INFO.alias(CompanionTexture.FAR_INFO_STILL));
-        SHADOW.publish("far_shadow");
+    static void name(TextureNames names) {
+        names.flat("far_albedo", ALBEDO);
+        names.flat("far_data", DATA);
+        names.flat("far_depth", DEPTH);
+        names.flat("far_translucent_albedo", TRANSLUCENT_ALBEDO);
+        names.flat("far_translucent_data", TRANSLUCENT_DATA);
+        names.flat("far_info", INFO);
+        // The same texture; a pack that binds it by this name asks for layers without the TAA jitter
+        names.flat("far_info_still", still.counting(INFO::glId));
+        names.flat("far_shadow", SHADOW);
     }
 
     /** At startup (render thread): the info texture, the layers and the shadow map 1 x 1. */
@@ -181,7 +181,7 @@ public final class FarTextures {
     public static void writeDrawn(int frameCounter, float near, float far, float farRange, float chunkRadius, float projectionX, float projectionY,
                                   float jitterX, float jitterY, int width, int height, float[] shadow) {
         float[] texels = new float[INFO_WIDTH * 4];
-        float[] head = {CubeTextures.MAGIC, PROTOCOL, 1.0F, frameCounter % 4096, near, far, farRange, chunkRadius, projectionX, projectionY, jitterX, jitterY,
+        float[] head = {CompanionTexture.MAGIC, PROTOCOL, 1.0F, frameCounter % 4096, near, far, farRange, chunkRadius, projectionX, projectionY, jitterX, jitterY,
                 width, height, 0.0F, 0.0F};
         System.arraycopy(head, 0, texels, 0, head.length);
         if (shadow != null) {
@@ -206,7 +206,7 @@ public final class FarTextures {
             return false;
         }
         float[] texels = new float[INFO_WIDTH * 4];
-        texels[0] = CubeTextures.MAGIC;
+        texels[0] = CompanionTexture.MAGIC;
         texels[1] = PROTOCOL;
         write(texels);
         infoState = 0;

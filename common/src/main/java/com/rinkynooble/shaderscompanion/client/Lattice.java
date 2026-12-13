@@ -44,9 +44,12 @@ public final class Lattice {
     private static final int COLOUR_MAGIC = 4245;
     private static final int COLOUR_PROTOCOL = 1;
 
-    private static final Feature feature = new Feature("World-Space Ambient Occlusion (the lattice)", Config.LATTICE, new TextureDemand(CompanionTexture.LATTICE),
-            Lattice::unlink);
-    private static final TextureDemand fieldDemand = new TextureDemand(CompanionTexture.LATTICE_FIELD);
+    /** Whether the pack reads the lattice, and its openness field. */
+    private static final TextureDemand demand = new TextureDemand();
+    private static final TextureDemand fieldDemand = new TextureDemand();
+    private static final Feature feature = new Feature("World-Space Ambient Occlusion (the lattice)", Config.LATTICE, demand, Lattice::unlink);
+    /** The lattice's, its openness field's and its detail's magic, protocol, sizes and window corners (five texels). */
+    private static final CompanionTexture INFO = new CompanionTexture(demand, GL30C.GL_RGBA32I, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, GL11C.GL_NEAREST);
 
     /** One of the window's 3D textures. */
     private static final class Layer {
@@ -129,32 +132,26 @@ public final class Lattice {
     private Lattice() {
     }
 
-    /**
-     * The texture a shader pack binds for {@code shaderscompanion:<location>} as a 3D texture
-     * ({@link PackTextures}), or null for the mod's other textures. Each bind
-     * counts as a request, so the lattice is kept only while the pack reads it.
-     */
-    public static IntSupplier textureForPack(String location) {
+    /** Names the textures for shader packs (no GL work); the lattice is kept only while a pack reads one of them. */
+    static void name(TextureNames names) {
+        names.flat("lattice_info", INFO);
         for (Layer layer : LAYERS) {
-            if (location.equals(layer.location)) {
-                return counted(() -> layer.texture, CompanionTexture.LATTICE);
+            if (layer.location != null) {
+                names.volume(layer.location, demand.counting(() -> layer.texture));
             }
         }
-        return switch (location) {
-            case LatticeDetail.DISTANCE -> counted(LatticeDetail::atlas, CompanionTexture.LATTICE);
-            case LatticeField.OPEN_A -> counted(LatticeField::openA, CompanionTexture.LATTICE_FIELD, CompanionTexture.LATTICE);
-            case LatticeField.OPEN_B -> counted(LatticeField::openB, CompanionTexture.LATTICE_FIELD, CompanionTexture.LATTICE);
-            default -> null;
-        };
+        names.volume(LatticeDetail.DISTANCE, demand.counting(LatticeDetail::atlas));
+        names.volume(LatticeField.OPEN_A, needing(fieldDemand.counting(LatticeField::openA)));
+        names.volume(LatticeField.OPEN_B, needing(fieldDemand.counting(LatticeField::openB)));
     }
 
-    private static IntSupplier counted(IntSupplier texture, int... groups) {
-        return () -> {
-            for (int group : groups) {
-                CompanionTexture.countRequest(group);
-            }
-            return texture.getAsInt();
-        };
+    /** A texture that is nothing without the lattice: a pack's asking for it keeps the lattice too. */
+    static IntSupplier needing(IntSupplier texture) {
+        return demand.counting(texture);
+    }
+
+    static void allocate() {
+        INFO.allocate(8, 1);
     }
 
     static int cellsTexture() {
@@ -503,7 +500,7 @@ public final class Lattice {
         infoX = minX;
         infoY = minY;
         infoZ = minZ;
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.LATTICE_INFO.glId())) {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(INFO.glId())) {
             IntBuffer info = MemoryUtil.memAllocInt(24);
             try {
                 info.put(magic).put(PROTOCOL).put(size).put(HEIGHT).put(minX).put(minY).put(minZ).put(0)

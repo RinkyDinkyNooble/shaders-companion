@@ -53,7 +53,6 @@ public final class CubeView {
 
     /** The cube and what the mirror view shares with it: an error here takes both away, one in {@link MirrorView}'s own work only that. */
     private static final Feature feature = new Feature("Surround Reflections", CubeView::unlink);
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.CUBE);
     /** Whether the cube's info says there is one. */
     private static boolean cubeLinked;
     private static int nextFace;
@@ -92,13 +91,13 @@ public final class CubeView {
         FarViews.viewsRead(false);
         String off = Feature.offForAll.get();
         if (off != null) {
-            demand.reset();
+            CubeTextures.CUBE_DEMAND.reset();
             MirrorView.resetDemand();
             feature.stop(off);
             return;
         }
         // A pack that doesn't read the cube (or the mirror view) never asks for its textures: it isn't drawn then
-        boolean cube = demand.update();
+        boolean cube = CubeTextures.CUBE_DEMAND.update();
         boolean mirror = MirrorView.updateDemand();
         if (!cube && !mirror) {
             feature.stop("the shader pack doesn't read the cube");
@@ -290,7 +289,7 @@ public final class CubeView {
         }
         cubeLinked = false;
         infoBuffer.clear();
-        infoBuffer.put(CubeTextures.MAGIC).put(CubeTextures.PROTOCOL).put(0.0F).put(0.0F);
+        infoBuffer.put(CompanionTexture.MAGIC).put(CubeTextures.PROTOCOL).put(0.0F).put(0.0F);
         for (int i = 1; i < CubeTextures.INFO_WIDTH; i++) {
             infoBuffer.put(0.0F).put(0.0F).put(0.0F).put(-1.0F);
         }
@@ -404,7 +403,7 @@ public final class CubeView {
      */
     private static void writeInfo(Vec3 camera, float farInfoRange) {
         infoBuffer.clear();
-        infoBuffer.put(CubeTextures.MAGIC).put(CubeTextures.PROTOCOL).put(faceSize).put(frameCounter % 4096);
+        infoBuffer.put(CompanionTexture.MAGIC).put(CubeTextures.PROTOCOL).put(faceSize).put(frameCounter % 4096);
         for (int face = 0; face < 6; face++) {
             if (faceFrame[face] < 0) {
                 infoBuffer.put(0.0F).put(0.0F).put(0.0F).put(-1.0F);

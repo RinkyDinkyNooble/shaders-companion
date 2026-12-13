@@ -40,15 +40,15 @@ final class FogInfo {
     /** The thickness of a layer in hollows that fills them as deep as the ground map says. */
     private static final float HOLLOWS_THICKNESS = 12.0F;
 
-    private static final CompanionTexture TEXTURE = new CompanionTexture(CompanionTexture.FOG, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    private static final CompanionTexture TEXTURE = new CompanionTexture(Fog.demand, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     private static final float[] values = new float[WIDTH * HEIGHT * TEXEL];
     private static FloatBuffer buffer;
 
     private FogInfo() {
     }
 
-    static void publish() {
-        TEXTURE.publish("fog_info");
+    static void name(TextureNames names) {
+        names.flat("fog_info", TEXTURE);
     }
 
     /** At startup (render thread): all zero, so no pack takes it for a fog. */

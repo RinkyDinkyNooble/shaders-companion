@@ -49,8 +49,8 @@ public final class PipelineIds {
     /** Iris made the block ids of a new pipeline (for the pack in use). */
     public static void built(Object2IntMap<BlockState> ids) {
         ShaderPack pack = Iris.getCurrentPack().orElse(null);
-        readsMaterials = reads(pack, Materials.TABLE);
-        readsFluids = reads(pack, Fluids.TABLE);
+        readsMaterials = reads(pack, Materials.TABLE_NAME);
+        readsFluids = reads(pack, Fluids.TABLE_NAME);
         packIds = readsMaterials || readsFluids ? new Object2IntOpenHashMap<>(ids) : null;
         made = null;
         waited = 0;

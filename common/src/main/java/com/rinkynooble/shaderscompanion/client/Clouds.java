@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.IntSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -47,8 +46,9 @@ public final class Clouds {
     private static final double TICK = 0.05;
     private static final double LONGEST_TICK = 1.0;
 
-    private static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.CLOUDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
-    static final CompanionTexture MAP = new CompanionTexture(CompanionTexture.CLOUDS, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
+    static final TextureDemand demand = new TextureDemand();
+    private static final CompanionTexture INFO = new CompanionTexture(demand, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    static final CompanionTexture MAP = new CompanionTexture(demand, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
 
     /** The clouds' worker: the noise, the climate tiles. */
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
@@ -58,7 +58,7 @@ public final class Clouds {
         return thread;
     });
 
-    private static final Feature feature = new Feature("Volumetric Cloudscapes", Config.CLOUDS, new TextureDemand(CompanionTexture.CLOUDS), Clouds::unlink);
+    private static final Feature feature = new Feature("Volumetric Cloudscapes", Config.CLOUDS, demand, Clouds::unlink);
     private static int disturbTexture;
     private static boolean disturbAllocated;
 
@@ -93,11 +93,12 @@ public final class Clouds {
 
     // Registration and binding
 
-    /** Names the 2D textures for shader packs (no GL work); the 3D ones are {@link #textureForPack}'s. */
-    static void publish() {
-        INFO.publish("clouds_info");
-        MAP.publish("clouds_map");
-        CloudNoiseTextures.publish();
+    /** Names the textures for shader packs (no GL work). */
+    static void name(TextureNames names) {
+        names.flat("clouds_info", INFO);
+        names.flat("clouds_map", MAP);
+        CloudNoiseTextures.name(names);
+        names.volume("clouds_disturb", demand.counting(() -> disturbTexture));
     }
 
     /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1. */
@@ -106,23 +107,6 @@ public final class Clouds {
         MAP.allocate(1, 1);
         CloudNoiseTextures.allocate();
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
-    }
-
-    /**
-     * The 3D texture a pack binds for {@code shaderscompanion:<location>}, or null for the mod's other names. Each bind
-     * counts as a request.
-     */
-    public static IntSupplier textureForPack(String location) {
-        IntSupplier texture = switch (location) {
-            case "clouds_shape" -> CloudNoiseTextures::shape;
-            case "clouds_detail" -> CloudNoiseTextures::detail;
-            case "clouds_disturb" -> () -> disturbTexture;
-            default -> null;
-        };
-        return texture == null ? null : () -> {
-            CompanionTexture.countRequest(CompanionTexture.CLOUDS);
-            return texture.getAsInt();
-        };
     }
 
     // The frame and the tick

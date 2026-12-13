@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -44,8 +45,9 @@ import org.lwjgl.system.MemoryUtil;
  * liquids apart, where Iris would give them all -1 and its {@code isEyeInWater} 0 (air).
  */
 public final class Fluids {
-    static final int PROTOCOL = 1;
-    static final String TABLE = "fluid_table";
+    private static final int PROTOCOL = 1;
+    /** The table's name for shader packs: one that binds it reads the liquids. */
+    static final String TABLE_NAME = "fluid_table";
     /** Slots, 0 meaning none: the table's width. */
     static final int SLOTS = 256;
     /** The camera row, four rows of values per slot, and the drops on the lens ({@link LensDrops}, rows 5 to 31). */
@@ -87,7 +89,10 @@ public final class Fluids {
             # Each liquid the mod finds is added below once, commented out, with the values it read: remove the # to change them.
             """;
 
-    private static final Feature feature = new Feature("Adaptive Fluids", null, new TextureDemand(CompanionTexture.FLUIDS), Fluids::unlink);
+    private static final TextureDemand demand = new TextureDemand();
+    /** Each liquid's look and the camera's liquid. */
+    private static final CompanionTexture TABLE = new CompanionTexture(demand, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    private static final Feature feature = new Feature("Adaptive Fluids", null, demand, Fluids::unlink);
     /** The slots' values (rows 1 to 4), set when a pipeline is built and uploaded on the next frame. */
     private static float[] tableRows;
     private static boolean uploadPending;
@@ -113,6 +118,14 @@ public final class Fluids {
     private static final Set<String> unreadable = new HashSet<>();
 
     private Fluids() {
+    }
+
+    static void name(TextureNames names) {
+        names.flat(TABLE_NAME, TABLE);
+    }
+
+    static void allocate() {
+        TABLE.allocate(SLOTS, ROWS);
     }
 
     /** One liquid's slot and look. Colours are linear. */
@@ -635,12 +648,12 @@ public final class Fluids {
         LensDrops.frame(camera, now);
         uploadCamera(depth, drawsDrops, now);
         feature.link();
-        LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
+        LensDrops.upload(TABLE.glId());
     }
 
     private static void uploadTable() {
         FloatBuffer rows = MemoryUtil.memAllocFloat(tableRows.length);
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(TABLE.glId())) {
             rows.put(tableRows).flip();
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 1, SLOTS, SLOT_ROWS, GL11C.GL_RGBA, GL11C.GL_FLOAT, rows);
         } finally {
@@ -705,12 +718,12 @@ public final class Fluids {
         }
         frame = (frame + 1) % 4096;
         cameraRow.clear();
-        cameraRow.put(CubeTextures.MAGIC).put(PROTOCOL).put(entries.size()).put(frame);
+        cameraRow.put(CompanionTexture.MAGIC).put(PROTOCOL).put(entries.size()).put(frame);
         cameraRow.put(cameraSlot).put(depth).put(cameraSlot == 0 ? 0.0F : (now - enteredNanos) / 1.0e9F).put(0.0F);
         cameraRow.put(lastSlot).put(lastSlot == 0 ? 0.0F : (now - leftNanos) / 1.0e9F).put(lastSeconds).put(0.0F);
         cameraRow.put(LensDrops.drops()).put(LensDrops.trails()).put(drawsDrops ? 1.0F : 0.0F).put(0.0F);
         cameraRow.flip();
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(TABLE.glId())) {
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA, GL11C.GL_FLOAT, cameraRow);
         }
     }
@@ -729,7 +742,7 @@ public final class Fluids {
             cameraRow.put(0.0F);
         }
         cameraRow.flip();
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.FLUID_TABLE.glId())) {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(TABLE.glId())) {
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, GL11C.GL_RGBA,
                     GL11C.GL_FLOAT, cameraRow);
         }

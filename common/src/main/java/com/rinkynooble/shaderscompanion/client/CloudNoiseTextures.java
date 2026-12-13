@@ -16,7 +16,7 @@ import org.lwjgl.system.MemoryUtil;
  * thread only.
  */
 final class CloudNoiseTextures {
-    private static final CompanionTexture NOISE = new CompanionTexture(CompanionTexture.CLOUDS, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
+    private static final CompanionTexture NOISE = new CompanionTexture(Clouds.demand, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
     /** Slices of the shape's largest level uploaded at once. */
     private static final int SLAB = 8;
     private static final int SLABS = CloudNoise.SHAPE / SLAB;
@@ -37,8 +37,10 @@ final class CloudNoiseTextures {
     private CloudNoiseTextures() {
     }
 
-    static void publish() {
-        NOISE.publish("clouds_noise");
+    static void name(TextureNames names) {
+        names.flat("clouds_noise", NOISE);
+        names.volume("clouds_shape", Clouds.demand.counting(() -> shape));
+        names.volume("clouds_detail", Clouds.demand.counting(() -> detail));
     }
 
     /** At startup: a texel each. */
@@ -46,14 +48,6 @@ final class CloudNoiseTextures {
         NOISE.allocate(1, 1);
         shape = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
         detail = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
-    }
-
-    static int shape() {
-        return shape;
-    }
-
-    static int detail() {
-        return detail;
     }
 
     static boolean ready() {

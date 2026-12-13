@@ -9,6 +9,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -34,7 +35,10 @@ public final class RainCover {
     /** Chunks newly in the window read each frame, at most (a teleport refills the window over a few frames). */
     private static final int ENTERING_PER_FRAME = 128;
 
-    private static final Feature feature = new Feature("Rain Shelter Mapping", null, new TextureDemand(CompanionTexture.RAIN), RainCover::unlink);
+    private static final TextureDemand demand = new TextureDemand();
+    /** The height rain falls to around the camera. */
+    private static final CompanionTexture TEXTURE = new CompanionTexture(demand, GL30C.GL_R32F, GL11C.GL_RED, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    private static final Feature feature = new Feature("Rain Shelter Mapping", null, demand, RainCover::unlink);
     private static final float[] texels = new float[SIZE * SIZE];
     /** The chunks the texture holds. */
     private static final RingWindow window = new RingWindow(CHUNKS, 1, CHUNKS);
@@ -45,6 +49,14 @@ public final class RainCover {
     private static int uploaded;
 
     private RainCover() {
+    }
+
+    static void name(TextureNames names) {
+        names.flat("rain_cover", TEXTURE);
+    }
+
+    static void allocate() {
+        TEXTURE.allocate(1, 1);
     }
 
     /** Called from the frame hook before the world is rendered. */
@@ -59,7 +71,7 @@ public final class RainCover {
 
     private static void work(Minecraft mc, Camera camera) {
         uploaded = 0;
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.RAIN_COVER.glId())) {
+        try (PixelTransfer transfer = PixelTransfer.bind2D(TEXTURE.glId())) {
             if (level != mc.level) {
                 start(mc.level);
             }
@@ -88,8 +100,8 @@ public final class RainCover {
         Arrays.fill(texels, UNKNOWN);
         window.clear();
         // The texture is bound by the caller; allocate() binds and puts it back itself
-        CubeTextures.RAIN_COVER.allocate(SIZE, SIZE + 1);
-        Gl.bindTexture(CubeTextures.RAIN_COVER.glId());
+        TEXTURE.allocate(SIZE, SIZE + 1);
+        Gl.bindTexture(TEXTURE.glId());
         FloatBuffer all = MemoryUtil.memAllocFloat(SIZE * SIZE);
         try {
             all.put(texels).flip();
@@ -100,7 +112,7 @@ public final class RainCover {
         // The row above the window: magic, protocol and window size
         FloatBuffer header = MemoryUtil.memAllocFloat(3);
         try {
-            header.put(CubeTextures.MAGIC).put(PROTOCOL).put(SIZE).flip();
+            header.put(CompanionTexture.MAGIC).put(PROTOCOL).put(SIZE).flip();
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, SIZE, 3, 1, GL11C.GL_RED, GL11C.GL_FLOAT, header);
         } finally {
             MemoryUtil.memFree(header);
@@ -111,7 +123,7 @@ public final class RainCover {
     /** One texel of 0 again: the pack sees the wrong size and no magic, and a later start fills the window from scratch. */
     private static void unlink() {
         level = null;
-        CubeTextures.RAIN_COVER.allocate(1, 1);
+        TEXTURE.allocate(1, 1);
     }
 
     /** Reads a chunk's rain heights into its place and uploads them if anything changed there (the texture is bound). */

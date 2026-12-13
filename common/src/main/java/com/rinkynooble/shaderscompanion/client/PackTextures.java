@@ -6,39 +6,64 @@ import java.util.function.IntSupplier;
 
 /**
  * The mod's textures by the names shader packs bind them under, {@code customTexture.<sampler> = shaderscompanion:<name>}
- * in shaders.properties. {@code CustomTextureMixin} hands them to Iris as it builds a pipeline; Iris then asks each for its
- * GL name on every bind, and the texture counts that as demand ({@link TextureDemand}). Render thread only.
+ * in shaders.properties (API.md): every feature's, which it names and makes itself. {@code CustomTextureMixin} hands them
+ * to Iris as it builds a pipeline; Iris then asks each for its GL name on every bind, which counts as demand
+ * ({@link TextureDemand}). Render thread only.
  */
 public final class PackTextures {
     private static final Map<String, IntSupplier> flat = new HashMap<>();
-    private static boolean published;
+    private static final Map<String, IntSupplier> volumes = new HashMap<>();
 
     private PackTextures() {
     }
 
-    /** Makes a 2D texture bindable under this name. */
-    static void publish(String name, IntSupplier texture) {
-        flat.put(name, texture);
+    /** Asked for the first time, the features name their textures (no GL work): a pipeline can be built before the client's setup. */
+    private static void name() {
+        if (!flat.isEmpty()) {
+            return;
+        }
+        TextureNames names = new TextureNames() {
+            @Override
+            public void flat(String name, IntSupplier texture) {
+                flat.put(name, texture);
+            }
+
+            @Override
+            public void volume(String name, IntSupplier texture) {
+                volumes.put(name, texture);
+            }
+        };
+        CubeTextures.name(names);
+        RainCover.name(names);
+        Materials.name(names);
+        Fluids.name(names);
+        Lattice.name(names);
+        FarTextures.name(names);
+        Clouds.name(names);
+        Fog.name(names);
     }
 
-    /** A 2D texture by its name, or null for a name the mod doesn't have. A pipeline can be built before the client's setup. */
+    /** A 2D texture by its name, or null for a name the mod doesn't have. */
     public static IntSupplier flat(String name) {
-        if (!published) {
-            published = true;
-            CubeTextures.publish();
-            FarTextures.publish();
-            Clouds.publish();
-            Fog.publish();
-        }
+        name();
         return flat.get(name);
     }
 
     /** A 3D texture by its name, or null. */
     public static IntSupplier volume(String name) {
-        IntSupplier texture = Lattice.textureForPack(name);
-        if (texture == null) {
-            texture = Clouds.textureForPack(name);
-        }
-        return texture != null ? texture : Fog.textureForPack(name);
+        name();
+        return volumes.get(name);
+    }
+
+    /** Makes them all, most 1 x 1 until their feature has something in them (render thread, once the game has started). */
+    static void allocate() {
+        CubeTextures.allocate();
+        RainCover.allocate();
+        Materials.allocate();
+        Fluids.allocate();
+        Lattice.allocate();
+        FarTextures.allocate();
+        Clouds.allocate();
+        Fog.allocate();
     }
 }

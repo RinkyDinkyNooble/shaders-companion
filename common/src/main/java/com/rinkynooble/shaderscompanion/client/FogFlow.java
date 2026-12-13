@@ -62,7 +62,7 @@ final class FogFlow {
     private static final int PROJECT = 4;
     private static final int VIEW = 5;
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW);
+    static final TextureDemand demand = new TextureDemand();
     private static final Feature feature = new Feature("Fluid Fog Dynamics", FogFlow::free);
     private static final Program[] programs = new Program[STAGES.length];
     private static final ComputePass pass = new ComputePass(4, 2);
@@ -92,8 +92,8 @@ final class FogFlow {
 
     private static final FogBlasts blasts = new FogBlasts();
 
-    /** The picture of {@code /shaderscompanion fog flow} ({@link #view}): a level slice, under it an upright one. */
-    static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
+    /** The picture of {@code /shaderscompanion fog flow} ({@link #drawView}): a level slice, under it an upright one. */
+    static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(null, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
     private static final int VIEW_SCALE = 4;
     static boolean viewShown;
 

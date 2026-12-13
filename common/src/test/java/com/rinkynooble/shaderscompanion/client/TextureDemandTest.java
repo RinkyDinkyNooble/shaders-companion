@@ -1,15 +1,16 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 class TextureDemandTest {
-    private final TextureDemand demand = new TextureDemand(CompanionTexture.RAIN);
+    private final TextureDemand demand = new TextureDemand();
 
-    private static void packReads() {
-        CompanionTexture.countRequest(CompanionTexture.RAIN);
+    private void packReads() {
+        assertEquals(7, demand.counting(() -> 7).getAsInt());
     }
 
     @Test
@@ -22,10 +23,18 @@ class TextureDemandTest {
     }
 
     @Test
-    void anotherGroupsRequestsDontCount() {
+    void aTextureThatNeedsAnothersCountsForBoth() {
+        TextureDemand other = new TextureDemand();
         demand.update();
-        CompanionTexture.countRequest(CompanionTexture.CLOUDS);
+        other.update();
+        other.asked();
         assertFalse(demand.update());
+        assertTrue(other.update());
+        other.reset();
+        other.update();
+        demand.counting(other.counting(() -> 7)).getAsInt();
+        assertTrue(demand.update());
+        assertTrue(other.update());
     }
 
     @Test
