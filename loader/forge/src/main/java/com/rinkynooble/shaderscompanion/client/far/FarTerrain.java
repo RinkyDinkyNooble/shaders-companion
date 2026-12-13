@@ -4,6 +4,7 @@ import com.mojang.blaze3d.shaders.FogShape;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
 import com.rinkynooble.shaderscompanion.client.Feature;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -21,11 +22,11 @@ import net.minecraftforge.fml.ModList;
 /**
  * The far terrain's drawing state, worked out each frame by the render thread while the far store runs
  * ({@link FarStore#frame} calls {@link #frame}): what it is drawn for ({@link #drawMode}: for the shader pack, which
- * binds its textures, or for the debug view {@code farTerrainDebug}; research/lod/M3-PLAN.md, "Coexistence"), the camera
+ * binds its textures, or for the debug view {@code farTerrainDebug}), the camera
  * posted to the worker's resident set ({@link FarResidency}) as it moves, the colour table
  * ({@link StateColors}), and the finished meshes taken from the residency's outbox and, while the far terrain is drawn,
  * sent to the GPU ({@link FarGpuBuffers}, within a byte budget a frame) for {@link FarRenderer} and {@link FarViews}.
- * With meshing alone ({@code far mesh on}, the dev checks) the meshes are only held and counted (M2a). Also the commands
+ * With meshing alone ({@code far mesh on}) the meshes are only held and counted. Also the commands
  * that switch it. It is drawn with the store running, {@code farTerrain} not off and, with {@code auto}, no Voxy mod
  * loaded, in every dimension.
  * <p>
@@ -36,26 +37,25 @@ public final class FarTerrain {
     /** The far terrain on the GPU and the meshes for it. */
     static final Feature feature = new Feature("Horizon Terrain", FarTerrain::unlink);
 
-    // Far terrain meshing (M2a): the switch (not saved), the last camera posted, and the meshes the render thread holds
-    static boolean meshing;
-    static int forcedFarRange;
+    /** Meshing without drawing, for this session ({@code far mesh on}). */
+    private static boolean meshing;
     private static final CameraLead lead = new CameraLead();
+    /** The last camera posted to the worker, where the resident set is worked out for. */
     private static FarCamera posted;
+    /** This frame's camera. */
+    private static FarCamera frameView;
+    /** The meshes of the residency they came from; one whose quads are on the GPU without them. */
+    private static final Long2ObjectOpenHashMap<NodeMesh> meshes = new Long2ObjectOpenHashMap<>();
     private static FarResidency outboxOf;
-    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<NodeMesh> meshes = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private static long meshQuads;
     private static long meshBytes;
-    static long meshFrameNanos;
-    static long meshFrameMaxNanos;
-    static long meshFrames;
-    private static long lastTerrainNanos;
-
-    // Far terrain on the GPU (M2b): far terrain forced on by the dev checks, whether meshes go to the GPU, the frame's view
-    static boolean forcedDebug;
     private static boolean gpuOn;
-    private static FarCamera frameView;
+    // The frame part's render thread time, for the status line
+    private static long nanos;
+    private static long mostNanos;
+    private static long frames;
 
-    // What the far terrain is drawn for this frame (M3), worked out by the frame hook (render thread)
+    // What the far terrain is drawn for this frame, worked out by the frame hook (render thread)
     /** Not drawn. */
     public static final int MODE_NONE = 0;
     /** For the shader pack, which binds far_info: jittered for its TAA. */
@@ -71,10 +71,8 @@ public final class FarTerrain {
     private static final String[] VOXY_IDS = {"voxy", "neovoxy", "neo_voxy"};
     private static String voxy;
     private static boolean voxyChecked;
-    /** Dev checks: the debug view even while the pack reads the far terrain (-PdevFarOverlay). */
-    static boolean forcedOverlay;
     /**
-     * The far terrain is drawn into the mod's own views this frame (M4, FarViews): far terrain on, farTerrainInViews on and
+     * The far terrain is drawn into the mod's own views this frame (FarViews): far terrain on, farTerrainInViews on and
      * the shader pack reading the cube or the mirror view; also while a Voxy mod draws the screen's far terrain, since
      * nothing else draws far terrain into the views.
      */
@@ -91,39 +89,36 @@ public final class FarTerrain {
     /**
      * Works out this frame's mode (render thread, while the store runs): nothing while far terrain is off or blocked
      * here; for the pack while it binds the info texture (as far_info, jittered, or far_info_still); otherwise the debug
-     * view when it is on ({@code farTerrainDebug}, the dev checks, {@code far show alone}, which also wins over the pack).
+     * view when it is on ({@code farTerrainDebug}), or {@code far show alone}, which also wins over the pack.
      */
     private static int decideMode() {
         blocked = blockedReason();
         if (!Config.ENABLED.get() || blocked != null) {
             return MODE_NONE;
         }
-        boolean debugView = forcedDebug || Config.FAR_TERRAIN_DEBUG.get() || FarRenderer.alone;
-        if (forcedOverlay || FarRenderer.alone) {
-            return debugView ? MODE_OVERLAY : MODE_NONE;
+        if (FarOverlay.alone) {
+            return MODE_OVERLAY;
         }
         int demand = FarTextures.demand();
         if (demand != FarTextures.NOT_BOUND) {
             return demand == FarTextures.BOUND_JITTERED ? MODE_PACK : MODE_PACK_STILL;
         }
-        return debugView ? MODE_OVERLAY : MODE_NONE;
+        return Config.FAR_TERRAIN_DEBUG.get() ? MODE_OVERLAY : MODE_NONE;
     }
 
     /** The debug view's fog starts at this share of the far range and ends at the far range ({@link #onRenderFog}, far_overlay.fsh). */
     static final float FOG_START = 0.25f;
-    /** Dev checks: vanilla's fog left as it is with the debug view, as before 3.0.1 (FarChecks.fogMatchOff). */
-    static volatile boolean fogMatchOff;
 
     /**
      * Shaders off, with the debug view drawn: vanilla's terrain fog moves out to the far terrain's, a sphere from a
      * quarter of the far range to the far range, the curve far_overlay.fsh fogs the far terrain with. Vanilla's own fog
      * ends at the render distance (a cylinder, as Embeddium draws the chunk terrain), so the chunk terrain's last blocks
      * faded into the fog colour, which the debug view, drawn only where the screen shows sky, couldn't fill: a band of
-     * sky between the two (the user, 3.0.0). Left alone under water, in lava or powder snow, with blindness or darkness,
+     * sky between the two. Left alone under water, in lava or powder snow, with blindness or darkness,
      * in thick fog (the Nether, a boss) and while a shader pack is in use.
      */
     public static void onRenderFog(ViewportEvent.RenderFog event) {
-        if (fogMatchOff || event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE || drawMode != MODE_OVERLAY || FarRenderer.alone) {
+        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE || drawMode != MODE_OVERLAY || FarOverlay.alone) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -148,15 +143,9 @@ public final class FarTerrain {
         event.setCanceled(true);
     }
 
-    /** The farTerrain setting: auto, companion or off (the dev checks turn off into auto). */
-    private static String farTerrainSetting() {
-        String setting = Config.FAR_TERRAIN.get();
-        return forcedDebug && setting.equals("off") ? "auto" : setting;
-    }
-
-    /** Why far terrain isn't drawn here, or null (M3-PLAN.md, "Coexistence"). */
+    /** Why far terrain isn't drawn here, or null. */
     private static String blockedReason() {
-        String setting = farTerrainSetting();
+        String setting = Config.FAR_TERRAIN.get();
         if (setting.equals("off")) {
             return "farTerrain is off (/shaderscompanion far on, or far mode auto)";
         }
@@ -166,7 +155,7 @@ public final class FarTerrain {
                 return "a Voxy mod (" + voxy + ") is loaded (farTerrain = companion draws the mod's far terrain too)";
             }
         }
-        return FarRenderer.unsupported();
+        return FarGl.unsupported();
     }
 
     /** The id of a loaded Voxy mod, or null (by mod id only, through Forge's ModList). */
@@ -185,8 +174,8 @@ public final class FarTerrain {
 
     /** Whether the far terrain goes into the mod's views this frame (see {@link #viewsOn}; render thread, while the store runs). */
     private static boolean viewsWanted() {
-        return Config.ENABLED.get() && Config.FAR_TERRAIN_IN_VIEWS.get() && !farTerrainSetting().equals("off") && FarViews.viewsRead()
-                && FarRenderer.unsupported() == null;
+        return Config.ENABLED.get() && Config.FAR_TERRAIN_IN_VIEWS.get() && !Config.FAR_TERRAIN.get().equals("off") && FarViews.viewsRead()
+                && FarGl.unsupported() == null;
     }
 
     /** The views draw the far terrain this frame: on for them and on the GPU (render thread). */
@@ -202,11 +191,6 @@ public final class FarTerrain {
     /** This frame's camera and ring settings (render thread; null while nothing meshes). */
     static FarCamera frameView() {
         return frameView;
-    }
-
-    /** The render thread's far terrain part of the last frame (camera post, colour table, meshes, uploads), nanoseconds. */
-    static long terrainFrameNanos() {
-        return lastTerrainNanos;
     }
 
     /**
@@ -243,7 +227,6 @@ public final class FarTerrain {
         drawMode = decideMode();
         viewsOn = viewsWanted();
         if (drawMode == MODE_NONE && !viewsOn && !meshing) {
-            lastTerrainNanos = 0;
             feature.stop(!Config.ENABLED.get() ? "the mod's drawing is off (/shaderscompanion on)" : blocked != null ? blocked
                     : "the shader pack doesn't read far terrain and the debug view is hidden (/shaderscompanion far show)");
         } else if (!feature.run(() -> work(mc, camera))) {
@@ -287,11 +270,10 @@ public final class FarTerrain {
         if (gpuOn) {
             FarRenderer.buffers().upload(meshes, view);
         }
-        long nanos = System.nanoTime() - start;
-        lastTerrainNanos = nanos;
-        meshFrameNanos += nanos;
-        meshFrameMaxNanos = Math.max(meshFrameMaxNanos, nanos);
-        meshFrames++;
+        long took = System.nanoTime() - start;
+        nanos += took;
+        mostNanos = Math.max(mostNanos, took);
+        frames++;
     }
 
     /** Nothing drawn or meshed any more: the meshes and the GPU's buffers let go, and the pack told. */
@@ -360,13 +342,13 @@ public final class FarTerrain {
     }
 
     static int farRange() {
-        return forcedFarRange > 0 ? forcedFarRange : Config.FAR_RANGE.get();
+        return Config.FAR_RANGE.get();
     }
 
     /** The far terrain's status line ("Far terrain: ..."): what it is drawn for, then the residency and the GPU. */
     public static String terrainStatus() {
         FarWorker w = FarStore.worker;
-        if (!Config.FAR_STORE.get() && !forcedDebug) {
+        if (!Config.FAR_STORE.get()) {
             return "off (/shaderscompanion far on turns it on with the far store)";
         }
         if (!FarStore.active || w == null) {
@@ -379,11 +361,10 @@ public final class FarTerrain {
         String path = switch (drawMode) {
             case MODE_PACK -> "for the shader pack, jittered for its TAA";
             case MODE_PACK_STILL -> "for the shader pack, not jittered (it binds far_info_still)";
-            case MODE_OVERLAY -> forcedOverlay || FarRenderer.alone ? "debug view" + (FarRenderer.alone ? ", alone" : "")
-                    : "debug view: the shader pack doesn't read far terrain";
+            case MODE_OVERLAY -> FarOverlay.alone ? "debug view, alone" : "debug view: the shader pack doesn't read far terrain";
             default -> viewsOn ? "in the mod's views only" : "meshed, not drawn (far mesh on)";
         };
-        if (drawMode != MODE_NONE && farTerrainSetting().equals("companion") && voxyLoaded() != null) {
+        if (drawMode != MODE_NONE && Config.FAR_TERRAIN.get().equals("companion") && voxyLoaded() != null) {
             path += " (farTerrain = companion: a Voxy mod draws far terrain too)";
         }
         if (viewsOn) {
@@ -393,7 +374,7 @@ public final class FarTerrain {
         String held = gpuOn ? FarRenderer.status() : String.format("the render thread holds %d meshes (%d quads, %.1f MB)", meshes.size(), meshQuads,
                 meshBytes / 1048576.0);
         return String.format("%s; %s; %s; the far store's frame part %.0f us a frame (max %.0f); %s", path, residency, held,
-                meshFrames == 0 ? 0.0 : meshFrameNanos / 1.0e3 / meshFrames, meshFrameMaxNanos / 1.0e3, StateColors.status());
+                frames == 0 ? 0.0 : nanos / 1.0e3 / frames, mostNanos / 1.0e3, StateColors.status());
     }
 
     /** The {@code far mesh on|off} command: meshing on or off for this session. */
@@ -404,8 +385,8 @@ public final class FarTerrain {
 
     /**
      * The {@code far on} and {@code far off} commands: the store and {@code farTerrain} (auto, or off) together, saved in
-     * the config; off also turns the debug view off. On leaves the debug view as it is (until 3.0.1 it turned it on too,
-     * so with shaders off the far terrain showed in the debug view without being asked for).
+     * the config; off also turns the debug view off. On leaves the debug view as it is, and starts over what stopped
+     * after errors.
      */
     public static String setFarTerrain(boolean on) {
         Config.FAR_STORE.set(on);
@@ -416,7 +397,7 @@ public final class FarTerrain {
             Config.FAR_TERRAIN_DEBUG.set(false);
             Config.FAR_TERRAIN_DEBUG.save();
         }
-        FarRenderer.alone = false;
+        FarOverlay.alone = false;
         if (on) {
             feature.startOver();
             FarShadow.feature.startOver();
@@ -446,7 +427,7 @@ public final class FarTerrain {
     public static String setDebugView(boolean show, boolean alone) {
         Config.FAR_TERRAIN_DEBUG.set(show);
         Config.FAR_TERRAIN_DEBUG.save();
-        FarRenderer.alone = alone;
+        FarOverlay.alone = alone;
         if (!show) {
             return "Far terrain debug view off";
         }
@@ -478,15 +459,15 @@ public final class FarTerrain {
         });
     }
 
-    static long cpuNanos(Thread thread) {
+    private static long cpuNanos(Thread thread) {
         return java.lang.management.ManagementFactory.getThreadMXBean().getThreadCpuTime(thread.getId());
     }
 
     /**
-     * The {@code far meshmap} command and the dev checks: a level's mesh map over a square (FarMeshMap) and LodMap's
+     * The {@code far meshmap} command: a level's mesh map over a square (FarMeshMap) and LodMap's
      * map of the same square, both in screenshots/.
      */
-    public static CompletableFuture<String[]> meshMap(int level, int minX, int minZ, int size, String name) {
+    private static CompletableFuture<String[]> meshMap(int level, int minX, int minZ, int size, String name) {
         if (!FarStore.active) {
             return CompletableFuture.completedFuture(new String[]{"The far store is off (farStore in config/shaderscompanion-client.toml)"});
         }

@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.client.Gl;
 import com.rinkynooble.shaderscompanion.client.GpuMemory;
 import com.rinkynooble.shaderscompanion.client.StagingRing;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -12,6 +13,7 @@ import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
@@ -30,8 +32,10 @@ import org.lwjgl.opengl.GL43C;
  * is -1 is free. Slots are reused; the selection pass walks slots 0 to {@link #recordHigh}.</li>
  * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers, uploaded
  * whole when its version changes (a few kilobytes).</li>
- * <li>The <b>instance ids</b>: one int per record slot (its index), the draw's per-instance attribute, so a draw
- * command's base instance names its record.</li>
+ * <li>The <b>vertex array</b> ({@link #bind}): one int per record slot (its index) as the per-instance attribute, so a
+ * draw command's base instance names its record, and the index pattern all quads share (quad q: 4q, 4q + 1, 4q + 2, 4q,
+ * 4q + 2, 4q + 3), which a command offsets to its range by its base vertex (4 per quad), so the vertex cache shades each
+ * corner once.</li>
  * </ul>
  * Meshes are uploaded in the order they arrive ({@link #markDirty}), within a byte and time budget a frame and only as
  * much as the GPU has read of the frames before ({@link StagingRing}), so no write waits for it; once a mesh is on the
@@ -44,6 +48,8 @@ final class FarGpuBuffers {
     static final int FIRST_RECORDS = 4096;
     /** Most bytes uploaded a frame, and most render-thread time spent on uploads (whichever comes first). */
     static final long UPLOAD_BYTES_PER_FRAME = 4L << 20;
+    /** The quads one draw command can have (the index pattern's length); a node's range holds 32,768 at most. */
+    private static final int PATTERN_QUADS = 65536;
     /** The staging ring, in ints: two such frames, and more than ten times the largest mesh. */
     private static final int STAGING_INTS = (int) (2 * UPLOAD_BYTES_PER_FRAME / 4);
     static final long UPLOAD_NANOS_PER_FRAME = 1_500_000L;
@@ -56,9 +62,11 @@ final class FarGpuBuffers {
     long geometryBytes;
     int records;
     int recordCapacity;
-    int instanceIds;
-    /** Grows with every new instance id buffer (a deleted buffer's name can come back for a new one). */
-    int instanceIdsGeneration;
+    private int instanceIds;
+    private int vertexArray;
+    private int quadPattern;
+    /** The vertex array reads another buffer of instance ids, or isn't made yet. */
+    private boolean vertexArrayStale;
     int colours;
     int info;
     int biomes;
@@ -160,12 +168,16 @@ final class FarGpuBuffers {
 
     /** Deletes every buffer (the GPU path went off: the far terrain is drawn neither on screen nor into the views). */
     void delete() {
-        for (int id : new int[]{geometry, records, instanceIds, colours, info, biomes}) {
+        for (int id : new int[]{geometry, records, instanceIds, quadPattern, colours, info, biomes}) {
             if (id != 0) {
                 GL15C.glDeleteBuffers(id);
             }
         }
-        geometry = records = instanceIds = colours = info = biomes = 0;
+        geometry = records = instanceIds = quadPattern = colours = info = biomes = 0;
+        if (vertexArray != 0) {
+            GL30C.glDeleteVertexArrays(vertexArray);
+            vertexArray = 0;
+        }
         if (staging != null) {
             staging.delete();
             staging = null;
@@ -213,8 +225,39 @@ final class FarGpuBuffers {
 
     /** Video memory of every buffer here, in bytes. */
     long bytesAllocated() {
-        return geometryBytes + (long) recordCapacity * (RECORD_BYTES + 4) + (coloursUploaded == null ? 0 : coloursUploaded.length / 6 * 7 * 4L)
+        return geometryBytes + (long) recordCapacity * (RECORD_BYTES + 4) + (quadPattern == 0 ? 0 : PATTERN_QUADS * 24L) + (coloursUploaded == null ? 0 : coloursUploaded.length / 6 * 7 * 4L)
                 + (biomesUploaded == null ? 0 : biomesUploaded.length * 4L) + staging.bytes();
+    }
+
+    /** Binds what the far terrain's programs draw from: the vertex array and the storage buffers (the caller saves the bindings). */
+    void bind() {
+        if (vertexArray == 0) {
+            vertexArray = GL30C.glGenVertexArrays();
+            int[] pattern = new int[PATTERN_QUADS * 6];
+            int[] corners = {0, 1, 2, 0, 2, 3};
+            for (int i = 0; i < pattern.length; i++) {
+                pattern[i] = i / 6 * 4 + corners[i % 6];
+            }
+            quadPattern = GL15C.glGenBuffers();
+            Gl.bindVertexArray(vertexArray);
+            GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, quadPattern);
+            GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, pattern, GL15C.GL_STATIC_DRAW);
+            vertexArrayStale = true;
+        }
+        Gl.bindVertexArray(vertexArray);
+        if (vertexArrayStale) {
+            vertexArrayStale = false;
+            GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, instanceIds);
+            GL20C.glEnableVertexAttribArray(0);
+            GL30C.glVertexAttribIPointer(0, 1, GL11C.GL_INT, 4, 0L);
+            Gl.vertexAttribDivisor(0, 1);
+        }
+        int[] storage = {geometry, records, 0, 0, colours, info, biomes};
+        for (int binding = 0; binding < storage.length; binding++) {
+            if (storage[binding] != 0) {
+                GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, binding, storage[binding]);
+            }
+        }
     }
 
     /**
@@ -398,7 +441,7 @@ final class FarGpuBuffers {
             clearRecords(oldCapacity, capacity);
             GL15C.glDeleteBuffers(instanceIds);
             instanceIds = newInstanceIds(capacity);
-            instanceIdsGeneration++;
+            vertexArrayStale = true;
         }
         return recordHigh++;
     }

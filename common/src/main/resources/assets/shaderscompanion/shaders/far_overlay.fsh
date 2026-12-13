@@ -1,6 +1,6 @@
 #version 430 core
 
-// The far terrain's debug view (research/lod/M2-PLAN.md, "The debug view"), shown while the shader pack doesn't draw
+// The far terrain's debug view (FarOverlay), shown while the shader pack doesn't draw
 // the far terrain itself: the nearest far surface (the translucent layer's where it has one, else the opaque one's)
 // times a simple light (sky light with a fixed sun, block light), over the finished frame where the far layers hold a
 // surface and the screen shows sky; alone, the far layers over a plain sky colour. The distance comes from the
@@ -51,7 +51,7 @@ void main() {
     }
     // Only where the screen shows sky: wherever the game drew anything, it wins. Comparing distances let the far terrain
     // and the chunk terrain fight over the band where both exist (the same blocks at the same distance), and the pack's
-    // TAA moves the screen's depth a little every frame, so the winner flickered (the user's dev1 test)
+    // TAA moves the screen's depth a little every frame, so the winner flickered
     if (u_Alone == 0 && u_UseScene != 0 && texelFetch(u_SceneDepth, p, 0).r < 1.0) {
         discard;
     }
@@ -74,7 +74,7 @@ void main() {
     // Fog by distance towards the game's fog colour, with vanilla's curve (smoothstep from start to end, a sphere): with
     // shaders off the chunk terrain gets the same fog while this view draws (FarTerrain.onRenderFog), so the two meet
     // without a seam, and the far edge is fully fogged. Opaque: blending with the sky behind let the stars and the sun
-    // below the horizon show through (dev1)
+    // below the horizon show through
     vec3 haze = u_Alone != 0 ? SKY * mix(0.15, 1.0, u_Daylight) : u_FogColor;
     float fog = smoothstep(u_FogStart, max(u_FarRange, u_FogStart + 1.0), distance);
     // Water and glass (the translucent pass leaves alpha under 1): a dark body with the haze colour standing in for

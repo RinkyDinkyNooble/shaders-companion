@@ -1,5 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.client.Program;
+
 /**
  * Where the far terrain is seen from and the settings its levels come from: a frame's camera for the GPU's selection,
  * or one for the resident set, which is worked out for every place within {@link #slack} of it.
@@ -31,6 +33,15 @@ record FarCamera(double x, double y, double z, double k, int farRange, int rende
 
     static double distance(double dx, double dy, double dz) {
         return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /** The camera's place for a far program: its block and the rest, so that positions far from the origin keep their precision. */
+    void set(Program program) {
+        int blockX = (int) Math.floor(x);
+        int blockY = (int) Math.floor(y);
+        int blockZ = (int) Math.floor(z);
+        program.set("u_CameraBlock", blockX, blockY, blockZ);
+        program.set("u_CameraFrac", (float) (x - blockX), (float) (y - blockY), (float) (z - blockZ));
     }
 
     /** The coarsest level drawn: the last whose inner edge (K * 2^L) is within the far range. */

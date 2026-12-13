@@ -16,9 +16,9 @@ import org.lwjgl.system.MemoryUtil;
  * while one of the two names was bound within the last 30 frames. The layers are 1 x 1 until first drawn and again
  * once far terrain goes off, so a pack never gets Minecraft's missing texture while the mod is installed.
  * <p>
- * The far shadow map (3.0.0-dev4, an addition to far protocol 1): {@code far_shadow}, a depth texture of two cascades
+ * The far shadow map (an addition to far protocol 1): {@code far_shadow}, a depth texture of two cascades
  * the far terrain is drawn into from the sun or the moon ({@code client/far/FarShadow}), drawn only while the pack binds
- * it too; the info texture's texels 4 to 11 say where it lies. The info texture is 12 texels wide from then on (4
+ * it too; the info texture's texels 4 to 11 say where it lies. The info texture is 12 texels wide with it (4
  * before), so a pack checks its width before reading those texels.
  */
 public final class FarTextures {
@@ -237,14 +237,5 @@ public final class FarTextures {
     /** Video memory of the layers, in bytes. */
     public static long layerBytes() {
         return layerWidth * layerHeight * LAYER_PIXEL_BYTES;
-    }
-
-    /** Dev checks: the info texture's 48 floats ({@link #INFO_WIDTH} texels) as GL holds them (a read back: a stall, for a check only). */
-    public static float[] infoForChecks() {
-        float[] out = new float[INFO_WIDTH * 4];
-        try (PixelTransfer transfer = PixelTransfer.bind2D(INFO.glId())) {
-            GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA, GL11C.GL_FLOAT, out);
-        }
-        return out;
     }
 }

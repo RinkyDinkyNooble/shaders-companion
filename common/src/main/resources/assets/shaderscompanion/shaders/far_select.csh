@@ -1,7 +1,7 @@
 #version 430 core
 
-// The far terrain's selection (research/lod/M2-PLAN.md, "GPU"): one invocation per node record. A node is drawn at its
-// level by the octree cut of the rings: a node at level L is split into its children while the camera is nearer to
+// The far terrain's selection (FarSelection, FarCommands): one invocation per node record. A node is drawn at its
+// level by the octree cut of the rings (FarRings has the same rule): a node at level L is split into its children while the camera is nearer to
 // its box than K * 2^L, so it is drawn when it isn't split and its parent is (or it is at the top level), within the far
 // range and not entirely inside the chunk terrain (Embeddium's cylinder of the render distance around the camera, less
 // one chunk); then the frustum and the face directions the camera can see. A border range is drawn only where the
@@ -34,16 +34,13 @@ uniform vec4 u_Planes[6];      // the view frustum's planes but the far one, and
                                // none), camera-relative: inside where dot(xyz, p) + w >= 0
 uniform int u_RecordCount;
 uniform int u_Region;          // commands a region holds
-uniform int u_OneQuad;         // dev checks: 1 draws one quad per command (the commands' own cost)
 uniform float u_FadeStart;     // the far edge's fade starts this far from the camera (0: no fade)
 uniform int u_ShadowDirs;      // the far shadow map's pass: bit d set for each face direction drawn; 0 for the main view
 uniform vec3 u_Eye;            // the view's eye relative to the camera, for the face directions it sees (0 but in the mod's views)
 uniform int u_ViewRegions;     // 1 for the mod's views: opaque commands in region 0, translucent in region 1, no discarding split
 
-const int RECORD_INTS = 53;
-// How far past the chunk terrain's radius nodes are drawn with their caves (FarResidency's CAVE_REACH): its sections end up
-// to a chunk and a section's diagonal past it
-const float CAVE_REACH = 40.0;
+// RECORD_INTS (FarGpuBuffers: the ints of a node's record) and CAVE_REACH (FarRings: how far past the chunk terrain's
+// radius nodes are drawn with their caves) are defined by the mod as it compiles this (FarGl)
 const ivec3 STEP[6] = ivec3[6](ivec3(0, -1, 0), ivec3(0, 1, 0), ivec3(0, 0, -1), ivec3(0, 0, 1), ivec3(-1, 0, 0), ivec3(1, 0, 0));
 
 vec3 rel(ivec3 block) {
@@ -101,7 +98,7 @@ void writeCommand(uint region, uint index, int quads, int first, int record) {
         return;
     }
     uint at = (region * uint(u_Region) + index) * 5u;
-    commands[at] = uint(min(u_OneQuad != 0 ? 1 : quads, 65536) * 6);
+    commands[at] = uint(min(quads, 65536) * 6);
     commands[at + 1u] = 1u;
     commands[at + 2u] = 0u;
     commands[at + 3u] = uint(first) * 4u;
