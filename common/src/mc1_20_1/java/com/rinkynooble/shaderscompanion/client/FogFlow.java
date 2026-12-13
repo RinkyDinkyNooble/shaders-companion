@@ -191,9 +191,8 @@ final class FogFlow {
                 return false;
             }
             try {
-                for (int i = 0; i < STAGES.length; i++) {
-                    programs[i] = Shaders.link(NAME + " " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_flow.csh",
-                            "#define " + STAGES[i] + "\n" + (i == MASK ? Shaders.source("lattice_air.glsl") : "")));
+                for (int i = 0; i < VIEW; i++) {
+                    programs[i] = program(i);
                 }
                 GL15C.glGenQueries(queries);
                 available = true;
@@ -203,6 +202,11 @@ final class FogFlow {
             }
         }
         return available;
+    }
+
+    private static int program(int stage) {
+        return Shaders.link(NAME + " " + STAGES[stage], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_flow.csh",
+                "#define " + STAGES[stage] + "\n" + (stage == MASK ? Shaders.source("lattice_air.glsl") : "")));
     }
 
     private static int storage(int format, int filter) {
@@ -498,6 +502,15 @@ final class FogFlow {
 
     /** Draws the picture of the flow: the window's level slice at the eyes, north up, and an upright one the way the camera looks. */
     private static void drawView(Vec3 camera) {
+        if (programs[VIEW] == 0) {
+            try {
+                programs[VIEW] = program(VIEW);
+            } catch (RuntimeException e) {
+                ShadersCompanion.LOGGER.error("Shaders Companion: no picture of the fog's flow", e);
+                viewShown = false;
+                return;
+            }
+        }
         VIEW_TEXTURE.allocate(width * VIEW_SCALE, (width + HEIGHT) * VIEW_SCALE);
         int program = use(VIEW);
         GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "u_Wind"), windX, windZ);
