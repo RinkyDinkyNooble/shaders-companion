@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -152,8 +153,11 @@ public final class FarStore {
         }
     }
 
-    /** Which store a world has: its key, its folder (null: in memory only), and what to do before it opens (worker thread). */
-    private record Home(String world, Path folder, Runnable prepare) {
+    /**
+     * Which store a world has: its key, its folder (null: in memory only), and what to do before it opens (worker thread),
+     * which answers the folder to open: that one, or where the store still lies.
+     */
+    private record Home(String world, Path folder, Supplier<Path> prepare) {
     }
 
     /** The store of the world the client is in; {@code worldId} is what its server calls it (null: nothing, or singleplayer). */
@@ -166,22 +170,23 @@ public final class FarStore {
             String world = FarFolders.singleplayerKey(saveRoot);
             Path storeRoot = FarFolders.child(lodRoot, world);
             Path legacyRoot = FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
-            return new Home(world, FarFolders.child(storeRoot, dimension), () -> {
+            Path folder = FarFolders.child(storeRoot, dimension);
+            return new Home(world, folder, () -> {
                 FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
                 FarWorldId.claim(lodRoot, storeRoot, saveRoot);
+                return folder;
             });
         }
         ServerData server = mc.getCurrentServer();
         String base = FarFolders.serverBase(server);
         if (worldId != null) {
             String world = FarFolders.serverKey(server, worldId);
-            return new Home(world, FarFolders.child(FarFolders.child(lodRoot, world), dimension), () -> {
-            });
+            Path folder = FarFolders.child(FarFolders.child(lodRoot, world), dimension);
+            return new Home(world, folder, () -> folder);
         }
         if (server != null && server.isLan()) {
             // Its address changes every time it opens, so nothing tells two LAN games apart
-            return new Home(base, null, () -> {
-            });
+            return new Home(base, null, () -> null);
         }
         if (visitedLevel != level) {
             visited = new ServerWorlds(lodRoot).visit(base, dimension, ((BiomeManagerAccessor) level.getBiomeManager()).shaderscompanion$hashedSeed());
@@ -206,14 +211,23 @@ public final class FarStore {
         startedFolder = home.folder();
         startedWorldId = worldId;
         LongSupplier worldTime = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().overworld()::getGameTime;
-        FarNodes.Place place = new FarNodes.Place(home.world(), LevelCalls.dimension(level), LevelCalls.lowestY(level), LevelCalls.highestY(level) + 1,
-                level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling(), home.folder(), worldTime);
+        String dimension = LevelCalls.dimension(level);
+        int minY = LevelCalls.lowestY(level);
+        int maxY = LevelCalls.highestY(level) + 1;
+        boolean caveFill = level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling();
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
         FarWorker sink = worker;
         worker.messages.clear();
         worker.post(w -> w.replaceStore(() -> {
-            home.prepare().run();
-            return new FarNodes(gen, place, mb, filter, sink.messages::add);
+            Path folder = home.prepare().get();
+            if (!Objects.equals(folder, home.folder())) {
+                mc.execute(() -> {
+                    if (generation == gen) {
+                        startedFolder = folder;
+                    }
+                });
+            }
+            return new FarNodes(gen, new FarNodes.Place(home.world(), dimension, minY, maxY, caveFill, folder, worldTime), mb, filter, sink.messages::add);
         }));
         // Then the stores within farStoreDiskMb, and those of deleted worlds gone (FarCleanup), once this one is open
         Path savesDir = savesDir(mc);
@@ -254,7 +268,7 @@ public final class FarStore {
                 }
             }
         }
-        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB{})", place.world(), place.dimension(), loaded, mb,
+        ShadersCompanion.LOGGER.info("Shaders Companion far store: started for {} {} ({} chunks already loaded, cache {} MB{})", home.world(), dimension, loaded, mb,
                 home.folder() == null ? ", in memory only: a LAN game without the host's world id" : "");
         startAutoImport(mc, level, cx, cz, gen);
     }

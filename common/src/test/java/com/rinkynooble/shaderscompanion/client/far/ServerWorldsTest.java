@@ -22,9 +22,7 @@ class ServerWorldsTest {
 
     /** Enters a world as the game does (each time from the files alone) and returns its store's folder. */
     private Path enter(String dimension, long seed) {
-        ServerWorlds.Found found = new ServerWorlds(lod).visit(HOST, dimension, seed);
-        ServerWorlds.settle(lod, HOST, dimension, found);
-        return lod.resolve(found.key()).resolve(dimension);
+        return ServerWorlds.settle(lod, HOST, dimension, new ServerWorlds(lod).visit(HOST, dimension, seed));
     }
 
     /** Puts something recognisable into a store. */
@@ -108,6 +106,22 @@ class ServerWorldsTest {
         assertEquals(null, land(enter(OVERWORLD, 2)));
         assertEquals("mixed", land(shared));
         assertFalse(Files.exists(lobby));
+    }
+
+    @Test
+    void anOldStoreThatCantMoveNowIsUsedWhereItIs() throws IOException {
+        Path shared = lod.resolve(HOST).resolve(OVERWORLD);
+        mark(shared, "home");
+        for (int visit = 0; visit < 3; visit++) {
+            try (StoreLock open = StoreLock.take(shared)) {
+                assertEquals(shared, enter(OVERWORLD, 1));
+            }
+        }
+        Path own = enter(OVERWORLD, 1);
+        assertNotEquals(shared, own);
+        assertEquals("home", land(own));
+        assertFalse(Files.exists(shared));
+        assertEquals(own, enter(OVERWORLD, 1));
     }
 
     @Test

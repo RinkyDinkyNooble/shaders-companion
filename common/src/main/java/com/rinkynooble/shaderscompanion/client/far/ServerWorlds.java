@@ -120,22 +120,32 @@ final class ServerWorlds {
     /**
      * Before the store opens (worker thread, the one before it closed): gives the store under the address alone to the
      * only world seen there, or takes it back from the world that has it when there are more and the player only passed
-     * through that one, or when the server turns out to hide its seeds. Never throws: a store that can't be moved stays
-     * where it is, and the world has one of its own.
+     * through that one, or when the server turns out to hide its seeds. Never throws, and answers the folder to open: the
+     * world's own, but the old store where it is while it can't be given to its world (a program has a file of it open);
+     * the next time the player comes it is tried again.
      */
-    static void settle(Path lodRoot, String serverBase, String dimension, Found found) {
-        try {
-            Path shared = FarFolders.child(FarFolders.child(lodRoot, serverBase), dimension);
-            Path own = FarFolders.child(FarFolders.child(lodRoot, found.key()), dimension);
-            if (found.alone()) {
-                if (isStore(shared) && !Files.exists(own, LinkOption.NOFOLLOW_LINKS)) {
-                    // Marked before it moves: a store that moved without its mark could never be taken back. A mark on
-                    // one that then didn't move means nothing
-                    Files.writeString(shared.resolve(TAKEN_OVER), "Shaders Companion: this store was kept under the server's address alone before its worlds were told apart.\n");
-                    move(shared, own);
-                }
-                return;
+    static Path settle(Path lodRoot, String serverBase, String dimension, Found found) {
+        Path shared = FarFolders.child(FarFolders.child(lodRoot, serverBase), dimension);
+        Path own = FarFolders.child(FarFolders.child(lodRoot, found.key()), dimension);
+        if (!found.alone()) {
+            takeBack(lodRoot, serverBase, shared, found);
+        } else if (isStore(shared) && !Files.exists(own, LinkOption.NOFOLLOW_LINKS)) {
+            try {
+                // Marked before it moves: a store that moved without its mark could never be taken back. A mark on one
+                // that then didn't move means nothing
+                Files.writeString(shared.resolve(TAKEN_OVER), "Shaders Companion: this store was kept under the server's address alone before its worlds were told apart.\n");
+                move(shared, own);
+            } catch (IOException | RuntimeException e) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion far store: couldn't move the store of {} {}; it is used where it is", serverBase, dimension, e);
+                return shared;
             }
+        }
+        return own;
+    }
+
+    private static void takeBack(Path lodRoot, String serverBase, Path shared, Found found) {
+        Path dimension = shared.getFileName();
+        try {
             boolean hidesSeeds = found.key().equals(serverBase);
             for (Path world : worldsOf(lodRoot, serverBase)) {
                 Path taken = world.resolve(dimension);
@@ -146,7 +156,7 @@ final class ServerWorlds {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion far store: couldn't move the store of {} {}", serverBase, dimension, e);
+            ShadersCompanion.LOGGER.warn("Shaders Companion far store: couldn't put back the store of {} {}", serverBase, dimension, e);
         }
     }
 
