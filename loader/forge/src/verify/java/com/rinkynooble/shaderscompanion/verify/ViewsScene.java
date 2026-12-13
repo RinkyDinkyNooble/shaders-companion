@@ -5,6 +5,7 @@ import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fog;
+import com.rinkynooble.shaderscompanion.client.FogMapProbe;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -161,7 +162,7 @@ final class ViewsScene {
         String label = rounds > 1 ? "-" + DevRun.roundLabel(round) : "";
         if (t == v.settle) {
             SceneSteps.shot("views", v.name + label);
-            ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{}: {} | {} | timing {}", v.name, label, Fog.here(), String.join(" | ", DebugOverlay.statusLines()), DevRun.frameTiming());
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{}: {}; {} | {} | timing {}", v.name, label, Fog.here(), FogMapProbe.compare(), String.join(" | ", DebugOverlay.statusLines()), DevRun.frameTiming());
         }
         int after = t - v.settle;
         int end = v.burst * v.every;

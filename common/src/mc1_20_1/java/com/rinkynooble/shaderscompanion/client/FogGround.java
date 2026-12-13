@@ -798,6 +798,12 @@ final class FogGround {
                 filled ? "ready" : "filling", chunksRead, tilesRead, maps, (long) piecesSent * SIZE * ROWS * 8 >> 20, composeMillis);
     }
 
+    /** Dev checks: what the texture must hold (half floats, slice after slice); null without a map or while the next is made. */
+    static short[] texelsForChecks() {
+        Work w = work;
+        return w == null || !filled || uploading != null || result != null || composing.get() ? null : w.texels;
+    }
+
     /** The shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint and 1, what falls: {share, snow, wide, 0}), or null. */
     static float[] valueForChecks(int blockX, int blockZ) {
         Work w = work;
