@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -167,7 +168,7 @@ public final class Clouds {
             }
             lastOffsetX = offsetX;
             lastOffsetZ = offsetZ;
-            Vec3 position = LevelCalls.position(camera);
+            Vec3 position = ClientCalls.position(camera);
             CloudClimate.frame(position.x, position.z, rain, thunder);
             CloudDisturbance.place(position.x - offsetX, position.y, position.z - offsetZ, p.base, p.top);
             if (CloudDisturbance.pending()) {
@@ -261,7 +262,7 @@ public final class Clouds {
         lastStampSeconds = now;
         double[] windBefore = wind(p, before);
         double[] windNow = wind(p, now);
-        Vec3 camera = LevelCalls.position(LevelCalls.camera());
+        Vec3 camera = ClientCalls.position(ClientCalls.camera());
         if (Math.abs(windNow[0] - windBefore[0]) < WRAP / 2 && Math.abs(windNow[1] - windBefore[1]) < WRAP / 2) {
             // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
             CloudDisturbance.tick(mc.level, p, mc.getCameraEntity(), camera, windBefore, windNow, (float) floorMod(now - TICK, CloudDisturbance.CLOCK_PERIOD), now);
@@ -382,7 +383,7 @@ public final class Clouds {
         CloudNoiseTextures.savePictures(folder, prefix);
         CloudConfig.Profile p = profile;
         if (feature.linked() && p != null) {
-            Vec3 camera = LevelCalls.position(LevelCalls.camera());
+            Vec3 camera = ClientCalls.position(ClientCalls.camera());
             savePicture(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, 2, new File(folder, prefix + "-disturb.png"));
         }
         ShadersCompanion.LOGGER.info("Shaders Companion clouds: dumped as screenshots/{}-*.png; {}", prefix, infoText());
@@ -397,6 +398,6 @@ public final class Clouds {
             int y = i / (width * scale);
             pixels[i] = abgr[y / scale * width + x / scale];
         }
-        LevelCalls.savePicture(pixels, width * scale, file);
+        ClientCalls.savePicture(pixels, width * scale, file);
     }
 }

@@ -1,0 +1,122 @@
+package com.rinkynooble.shaderscompanion.compat;
+
+import com.mojang.serialization.JsonOps;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+/**
+ * What the shared code asks of a level, its registries, its chunks and its block states, on the client and on a
+ * dedicated server, in the words of Minecraft 1.21.11 and later. Ids are texts here, such as "minecraft:desert".
+ */
+public final class LevelCalls {
+    private LevelCalls() {
+    }
+
+    // Ids and registries
+
+    /** An id with its namespace ("minecraft:" when it has none); null when it isn't one. */
+    public static String fullId(String id) {
+        Identifier location = Identifier.tryParse(id);
+        return location == null ? null : location.toString();
+    }
+
+    public static String id(ResourceKey<?> key) {
+        return key.identifier().toString();
+    }
+
+    public static String dimension(Level level) {
+        return id(level.dimension());
+    }
+
+    /** A biome's id; null for one that isn't registered. */
+    public static String id(Holder<Biome> biome) {
+        return biome.unwrapKey().map(LevelCalls::id).orElse(null);
+    }
+
+    /** A tag by its id (without the #); null when that isn't one. */
+    public static <T> TagKey<T> tag(ResourceKey<? extends Registry<T>> registry, String id) {
+        Identifier location = Identifier.tryParse(id);
+        return location == null ? null : TagKey.create(registry, location);
+    }
+
+    public static Registry<Biome> biomes(Level level) {
+        return level.registryAccess().lookupOrThrow(Registries.BIOME);
+    }
+
+    /** The biome of an id; null for one this world doesn't have. */
+    public static Holder<Biome> biome(Level level, String id) {
+        Identifier location = Identifier.tryParse(id);
+        return location == null ? null : biomes(level).get(ResourceKey.create(Registries.BIOME, location)).orElse(null);
+    }
+
+    public static Set<String> biomeIds(Level level) {
+        return biomes(level).keySet().stream().map(Identifier::toString).collect(Collectors.toSet());
+    }
+
+    public static boolean hasTag(Level level, TagKey<Biome> tag) {
+        return biomes(level).get(tag).isPresent();
+    }
+
+    /** The blocks, for reading a block state out of its text. */
+    public static HolderLookup<Block> blocks() {
+        return BuiltInRegistries.BLOCK;
+    }
+
+    /** How wet a biome is, 0 (a desert) to 1, out of what the server sends of it: not every loader lets one ask the biome. */
+    public static float downfall(Biome biome) {
+        return Biome.NETWORK_CODEC.encodeStart(JsonOps.INSTANCE, biome).result().map(sent -> sent.getAsJsonObject().get("downfall").getAsFloat()).orElse(0.5F);
+    }
+
+    /** What falls at a place of this biome while it rains. */
+    public static Biome.Precipitation falls(Level level, Biome biome, BlockPos at) {
+        return biome.getPrecipitationAt(at, level.getSeaLevel());
+    }
+
+    // Heights
+
+    public static int lowestY(Level level) {
+        return level.getMinY();
+    }
+
+    /** The highest block there can be (the level ends above it). */
+    public static int highestY(Level level) {
+        return level.getMaxY();
+    }
+
+    /** The section the lowest blocks are in. */
+    public static int lowestSection(Level level) {
+        return level.getMinSectionY();
+    }
+
+    // Chunks and block states
+
+    /** Whether a chunk is generated to the end. */
+    public static boolean isFull(ChunkAccess chunk) {
+        return chunk.getPersistedStatus() == ChunkStatus.FULL;
+    }
+
+    /** Whether a saved chunk's status names one generated to the end. */
+    public static boolean isFull(String savedStatus) {
+        return ChunkStatus.byName(savedStatus) == ChunkStatus.FULL;
+    }
+
+    /** Whether a block state is a full opaque block, asked without a world (a modded block that wants one throws). */
+    public static boolean isSolid(BlockState state) {
+        return state.isSolidRender();
+    }
+}

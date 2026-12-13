@@ -215,7 +215,7 @@ final class FogGround {
         int z = madeZ;
         boolean ease = filled && arrived == 0L && now - easeFrom > 0L;
         // For where no land is known at all: what falls where the camera is
-        BlockPos eye = LevelCalls.block(LevelCalls.camera());
+        BlockPos eye = ClientCalls.block(ClientCalls.camera());
         byte here = land.falls(level.getBiome(eye), cameraX, cameraZ, eye.getY());
         Fog.WORKER.execute(() -> {
             try {

@@ -19,4 +19,12 @@ public final class ChunkCoords {
     public static long pack(ChunkPos pos) {
         return pos.pack();
     }
+
+    public static long pack(int x, int z) {
+        return ChunkPos.pack(x, z);
+    }
+
+    public static ChunkPos unpack(long packed) {
+        return ChunkPos.unpack(packed);
+    }
 }

@@ -110,13 +110,13 @@ final class FogInfo {
 
     /** The box around a closed vehicle's rider that has no fog (texels 6 and 7), while the camera's entity rides one. */
     private static void writeCabin(float[] t, Camera camera, float partialTick) {
-        Entity rider = LevelCalls.entity(camera);
+        Entity rider = ClientCalls.entity(camera);
         Entity vehicle = rider == null ? null : rider.getVehicle();
         FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.FILE.get().cabin(vehicle);
         if (cabin == null) {
             return;
         }
-        Vec3 middle = rider.getEyePosition(partialTick).subtract(LevelCalls.position(camera));
+        Vec3 middle = rider.getEyePosition(partialTick).subtract(ClientCalls.position(camera));
         t[24] = (float) middle.x;
         t[25] = (float) middle.y;
         t[26] = (float) middle.z;

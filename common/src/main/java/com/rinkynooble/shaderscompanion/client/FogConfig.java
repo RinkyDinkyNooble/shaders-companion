@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.config.JsonEntry;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.util.ArrayList;

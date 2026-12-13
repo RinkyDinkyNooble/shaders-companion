@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.config.JsonEntry;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -62,7 +63,7 @@ record DimensionSettings<P>(Map<String, P> byDimension, List<String> named) {
     /** The dimensions and biomes the settings name that the world the player is in doesn't have. */
     List<String> notHere(Level level, Collection<BiomeMatch> matches) {
         List<String> missing = new ArrayList<>();
-        Set<String> dimensions = LevelCalls.dimensions();
+        Set<String> dimensions = ClientCalls.dimensions();
         this.named.stream().filter(id -> !dimensions.contains(id)).forEach(id -> missing.add("this world has no dimension " + id));
         Set<String> biomes = LevelCalls.biomeIds(level);
         for (BiomeMatch match : matches) {

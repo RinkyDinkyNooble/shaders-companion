@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.client.far.FarGround;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;

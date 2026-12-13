@@ -1,0 +1,83 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
+import java.io.File;
+import java.io.IOException;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+/** What the shared code asks of the client: its camera, clock, chat and pictures, in the words of Minecraft 1.21.11. */
+public final class ClientCalls {
+    private ClientCalls() {
+    }
+
+    /** The dimensions the world the player is in has, as the server names them. */
+    public static Set<String> dimensions() {
+        return Minecraft.getInstance().getConnection().levels().stream().map(LevelCalls::id).collect(Collectors.toSet());
+    }
+
+    /** The time of day from 0 to 1: 0 noon, 0.25 sunset, 0.5 midnight, 0.75 sunrise. */
+    public static float timeOfDay(ClientLevel level, float partialTick) {
+        return Frame.sunAngle() / Mth.TWO_PI;
+    }
+
+    // The camera
+
+    public static Camera camera() {
+        return Minecraft.getInstance().gameRenderer.getMainCamera();
+    }
+
+    public static Vec3 position(Camera camera) {
+        return camera.position();
+    }
+
+    public static BlockPos block(Camera camera) {
+        return camera.blockPosition();
+    }
+
+    /** Whom the camera looks through or after. */
+    public static Entity entity(Camera camera) {
+        return camera.entity();
+    }
+
+    /** Which way it looks, in degrees, as Minecraft's yaw. */
+    public static float yaw(Camera camera) {
+        return camera.yRot();
+    }
+
+    // The chat
+
+    /** Writes a line into the player's own chat. */
+    public static void chat(Component line) {
+        Minecraft.getInstance().gui.getChat().addMessage(line);
+    }
+
+    /** A style for a text that runs a command when clicked and shows it when pointed at. */
+    public static Style runs(Style style, String command) {
+        return style.withClickEvent(new ClickEvent.RunCommand(command)).withHoverEvent(new HoverEvent.ShowText(Component.literal(command)));
+    }
+
+    // Pictures
+
+    /** Writes a picture of ABGR pixels, row after row, as PNG. */
+    public static void savePicture(int[] pixels, int width, File file) throws IOException {
+        try (NativeImage image = new NativeImage(width, pixels.length / width, false)) {
+            for (int i = 0; i < pixels.length; i++) {
+                image.setPixelABGR(i % width, i / width, pixels[i]);
+            }
+            image.writeToFile(file);
+        }
+    }
+}

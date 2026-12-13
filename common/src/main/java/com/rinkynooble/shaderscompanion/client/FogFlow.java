@@ -346,7 +346,7 @@ final class FogFlow {
         }
         Minecraft mc = Minecraft.getInstance();
         Entity viewer = mc.getCameraEntity();
-        Entity seenFrom = viewer == null || LevelCalls.camera().isDetached() ? null : viewer.getRootVehicle();
+        Entity seenFrom = viewer == null || ClientCalls.camera().isDetached() ? null : viewer.getRootVehicle();
         for (Entity entity : Movers.strongest(moving, MOST_MOVERS, viewer, camera)) {
             addMover(entity, entity == seenFrom, partialTick);
         }
@@ -411,7 +411,7 @@ final class FogFlow {
 
     /** The axis the upright slice runs along: the one the camera looks along most, 0 for x, 2 for z. */
     private static int viewAcross() {
-        float yaw = LevelCalls.yaw(LevelCalls.camera());
+        float yaw = ClientCalls.yaw(ClientCalls.camera());
         return Math.abs(Mth.sin(yaw * Mth.DEG_TO_RAD)) > Math.abs(Mth.cos(yaw * Mth.DEG_TO_RAD)) ? 0 : 2;
     }
 

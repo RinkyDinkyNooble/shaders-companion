@@ -1,9 +1,11 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.config.JsonEntry;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 
@@ -26,7 +28,7 @@ record BiomeMatch(List<String> ids, List<String> namespaces, List<Tag> tags) {
             } else if (id == null) {
                 rule.problem(target + " isn't a biome id, #tag or namespace:*");
             } else if (tag) {
-                tags.add(new Tag(id, LevelCalls.biomeTag(id)));
+                tags.add(new Tag(id, LevelCalls.tag(Registries.BIOME, id)));
             } else {
                 ids.add(id);
             }

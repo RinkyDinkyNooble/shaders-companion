@@ -4,6 +4,7 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.CloudCover.Sample;
 import com.rinkynooble.shaderscompanion.client.CloudCover.Setup;
 import com.rinkynooble.shaderscompanion.client.far.FarGround;
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.nio.ByteBuffer;
 import java.util.Arrays;

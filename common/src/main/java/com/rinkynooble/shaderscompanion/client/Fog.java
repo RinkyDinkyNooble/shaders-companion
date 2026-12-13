@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
@@ -105,7 +106,7 @@ public final class Fog {
             FogInfo.writeNone();
             return;
         }
-        Vec3 at = LevelCalls.position(camera);
+        Vec3 at = ClientCalls.position(camera);
         FogGround.frame(at.x, at.z);
         if (FogGround.changed()) {
             places.forgetUnused();
@@ -221,7 +222,7 @@ public final class Fog {
 
     /** What the fog's textures hold where the camera is, for the status command. */
     private static String here() {
-        return at(LevelCalls.position(LevelCalls.camera()))
+        return at(ClientCalls.position(ClientCalls.camera()))
                 + (Float.isNaN(weather.rainHere()) ? "; the rain at the camera not known yet" : String.format(Locale.ROOT, "; the rain at the camera %.3f", weather.rainHere()));
     }
 
@@ -264,8 +265,8 @@ public final class Fog {
         File folder = new File(Minecraft.getInstance().gameDirectory, "screenshots");
         folder.mkdirs();
         String name = "shaderscompanion-fog-" + new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date()) + "-map.png";
-        LevelCalls.savePicture(FogGround.picture(), FogGround.SIZE, new File(folder, name));
-        LevelCalls.savePicture(FogGround.rainPicture(), FogGround.SIZE, new File(folder, name.replace("-map.png", "-rain.png")));
+        ClientCalls.savePicture(FogGround.picture(), FogGround.SIZE, new File(folder, name));
+        ClientCalls.savePicture(FogGround.rainPicture(), FogGround.SIZE, new File(folder, name.replace("-map.png", "-rain.png")));
         return name;
     }
 }

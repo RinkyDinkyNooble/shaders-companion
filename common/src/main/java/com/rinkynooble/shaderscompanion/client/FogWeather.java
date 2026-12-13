@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -33,7 +34,7 @@ final class FogWeather {
         this.lastSeconds = seconds;
         this.rain = level.getRainLevel(partialTick);
         this.thunder = level.getThunderLevel(partialTick);
-        this.time = level.dimensionType().hasFixedTime() ? FIXED_TIME : LevelCalls.timeOfDay(level, partialTick);
+        this.time = level.dimensionType().hasFixedTime() ? FIXED_TIME : ClientCalls.timeOfDay(level, partialTick);
         if (Double.isNaN(this.wetness)) {
             this.wetness = this.rain;
         }

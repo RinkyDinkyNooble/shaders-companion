@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
