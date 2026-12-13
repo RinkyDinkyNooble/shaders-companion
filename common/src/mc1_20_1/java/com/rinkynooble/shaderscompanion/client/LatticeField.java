@@ -6,11 +6,8 @@ import java.util.Arrays;
 import net.minecraft.core.SectionPos;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
-import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.opengl.GL44C;
@@ -40,26 +37,15 @@ final class LatticeField {
 
     private static boolean available;
     private static boolean checked;
-    private static int program;
+    private static ComputePass.Program program;
     private static int openA;
     private static int openB;
-    private static int uSectionMin;
-    private static int uLatticeMin;
-    private static int uLatticeSize;
-    private static int uLog2Width;
-    private static int uProbeMask;
-    private static int uTag;
-    private static int uReach;
     private static final long[] slotSection = new long[SECTIONS * SECTIONS * SECTIONS];
     private static final long[] slotStamp = new long[SECTIONS * SECTIONS * SECTIONS];
     /** Section offsets from the camera's section covering the window, nearest first. */
     private static final int[] offsets = nearestFirst(SECTIONS / 2, SECTIONS / 2, SECTIONS / 2);
 
-    // GPU time of the baking, from timestamps read a few frames later
-    private static final int[] queries = new int[8];
-    private static final boolean[] pending = new boolean[4];
-    private static int nextQuery;
-    private static long gpuNanos = -1;
+    private static final ComputePass pass = new ComputePass(2, 2);
 
     static int baked;
     static int waiting;
@@ -87,20 +73,12 @@ final class LatticeField {
                 return available = false;
             }
             try {
-                program = Shaders.link("lattice_open", Shaders.compile(GL43C.GL_COMPUTE_SHADER, "lattice_open.csh"));
+                program = new ComputePass.Program("lattice_open", "lattice_open.csh", "");
             } catch (RuntimeException e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion: the lattice's openness field is off", e);
                 problem = "its shader failed (see the log)";
                 return available = false;
             }
-            uSectionMin = GL20C.glGetUniformLocation(program, "u_SectionMin");
-            uLatticeMin = GL20C.glGetUniformLocation(program, "u_LatticeMin");
-            uLatticeSize = GL20C.glGetUniformLocation(program, "u_LatticeSize");
-            uLog2Width = GL20C.glGetUniformLocation(program, "u_Log2Width");
-            uProbeMask = GL20C.glGetUniformLocation(program, "u_ProbeMask");
-            uTag = GL20C.glGetUniformLocation(program, "u_Tag");
-            uReach = GL20C.glGetUniformLocation(program, "u_Reach");
-            GL15C.glGenQueries(queries);
             available = true;
             reset();
         }
@@ -167,9 +145,7 @@ final class LatticeField {
         if (!available()) {
             return;
         }
-        readTimer();
         int dispatched = 0;
-        int[] saved = null;
         for (int i = 0; i < offsets.length; i += 3) {
             int x = centreX + offsets[i];
             int y = centreY + offsets[i + 1];
@@ -190,91 +166,39 @@ final class LatticeField {
                 waiting++;
                 continue;
             }
-            if (saved == null) {
-                saved = bind();
+            if (dispatched == 0) {
+                bind();
             }
             int parity = ((x * 32 >> 7) & 1) | ((y * 32 >> 7) & 1) << 1 | ((z * 32 >> 7) & 1) << 2;
-            GL20C.glUniform3i(uSectionMin, x * 16, y * 16, z * 16);
-            GL20C.glUniform1f(uTag, (parity + 1) / 255.0F);
+            GL20C.glUniform3i(program.at("u_SectionMin"), x * 16, y * 16, z * 16);
+            GL20C.glUniform1f(program.at("u_Tag"), (parity + 1) / 255.0F);
             GL43C.glDispatchCompute(PROBES / SECTIONS / 8, PROBES / SECTIONS / 8, PROBES / SECTIONS / 8);
             slotSection[slot] = key;
             slotStamp[slot] = stamp;
             dispatched++;
             ready++;
         }
-        if (saved != null) {
+        if (dispatched > 0) {
             GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-            endTimer();
-            restore(saved);
+            pass.stopTimer();
+            pass.end();
         }
         baked = dispatched;
     }
 
-    /** Binds the program, the lattice and the field for baking; returns what was bound before. */
-    private static int[] bind() {
-        int[] saved = new int[3 + 2 + 2 * 6];
-        saved[0] = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
-        saved[1] = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        for (int unit = 0; unit < 2; unit++) {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            saved[2 + unit] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, unit == 0 ? Lattice.cellsTexture() : Lattice.shapeTexture());
-            int base = 5 + unit * 6;
-            saved[base] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_NAME, unit);
-            saved[base + 1] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LEVEL, unit);
-            saved[base + 2] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYERED, unit);
-            saved[base + 3] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_LAYER, unit);
-            saved[base + 4] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_ACCESS, unit);
-            saved[base + 5] = GL30C.glGetIntegeri(GL42C.GL_IMAGE_BINDING_FORMAT, unit);
-            GL42C.glBindImageTexture(unit, unit == 0 ? openA : openB, 0, true, 0, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
-        }
-        GL20C.glUseProgram(program);
-        GL20C.glUniform3i(uLatticeMin, Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(uLatticeSize, Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(uLog2Width, Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform1i(uProbeMask, PROBES - 1);
-        GL20C.glUniform1f(uReach, REACH);
-        startTimer();
-        return saved;
-    }
-
-    private static void restore(int[] saved) {
-        for (int unit = 0; unit < 2; unit++) {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, saved[2 + unit]);
-            int base = 5 + unit * 6;
-            if (saved[base] != 0) {
-                GL42C.glBindImageTexture(unit, saved[base], saved[base + 1], saved[base + 2] != 0, saved[base + 3], saved[base + 4], saved[base + 5]);
-            } else {
-                GL42C.glBindImageTexture(unit, 0, 0, false, 0, GL15C.GL_READ_ONLY, GL11C.GL_RGBA8);
-            }
-        }
-        GL13C.glActiveTexture(saved[1]);
-        GL20C.glUseProgram(saved[0]);
-    }
-
-    private static void startTimer() {
-        if (!pending[nextQuery]) {
-            GL33C.glQueryCounter(queries[nextQuery * 2], GL33C.GL_TIMESTAMP);
-        }
-    }
-
-    private static void endTimer() {
-        if (!pending[nextQuery]) {
-            GL33C.glQueryCounter(queries[nextQuery * 2 + 1], GL33C.GL_TIMESTAMP);
-            pending[nextQuery] = true;
-            nextQuery = (nextQuery + 1) % pending.length;
-        }
-    }
-
-    private static void readTimer() {
-        for (int i = 0; i < pending.length; i++) {
-            if (pending[i] && GL15C.glGetQueryObjecti(queries[i * 2 + 1], GL15C.GL_QUERY_RESULT_AVAILABLE) != 0) {
-                gpuNanos = GL33C.glGetQueryObjectui64(queries[i * 2 + 1], GL15C.GL_QUERY_RESULT)
-                        - GL33C.glGetQueryObjectui64(queries[i * 2], GL15C.GL_QUERY_RESULT);
-                pending[i] = false;
-            }
-        }
+    /** Binds the program, the lattice and the field for baking. */
+    private static void bind() {
+        pass.begin();
+        ComputePass.textures(Lattice.cellsTexture(), Lattice.shapeTexture());
+        ComputePass.image(0, openA, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
+        ComputePass.image(1, openB, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
+        GL20C.glUseProgram(program.id);
+        GL20C.glUniform3i(program.at("u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
+        GL20C.glUniform3i(program.at("u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
+        GL20C.glUniform1i(program.at("u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
+        GL20C.glUniform1i(program.at("u_ProbeMask"), PROBES - 1);
+        GL20C.glUniform1f(program.at("u_Reach"), REACH);
+        pass.startTimer();
     }
 
     /** For the status line. */
@@ -284,7 +208,7 @@ final class LatticeField {
         }
         return String.format("openness %d of %d sections%s, %d baked last frame%s", ready, offsets.length / 3,
                 waiting > 0 ? " (" + waiting + " waiting)" : "", baked,
-                gpuNanos < 0 ? "" : String.format(" (last bake %.2f ms GPU)", gpuNanos / 1.0e6));
+                pass.millis() == 0.0 ? "" : String.format(" (last bake %.2f ms GPU)", pass.millis()));
     }
 
     /**

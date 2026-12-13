@@ -11,11 +11,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
-import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.system.MemoryUtil;
@@ -64,14 +62,13 @@ final class FogFlow {
     private static final int PRESSURE = 3;
     private static final int PROJECT = 4;
     private static final int VIEW = 5;
-    private static final int UNITS = 4;
-    private static final int IMAGES = 2;
 
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW, true);
     private static boolean checked;
     private static boolean available;
     private static String problem;
-    private static final int[] programs = new int[STAGES.length];
+    private static final ComputePass.Program[] programs = new ComputePass.Program[STAGES.length];
+    private static final ComputePass pass = new ComputePass(4, 2);
 
     /** What the pack reads: the air's movement apart from the wind, and its fog. */
     private static int flow;
@@ -116,9 +113,6 @@ final class FogFlow {
     private static final int VIEW_SCALE = 4;
     static boolean viewShown;
 
-    private static final int[] queries = new int[2];
-    private static boolean pending;
-    private static double gpuMillis;
     private static long steps;
 
     private FogFlow() {
@@ -194,7 +188,6 @@ final class FogFlow {
                 for (int i = 0; i < VIEW; i++) {
                     programs[i] = program(i);
                 }
-                GL15C.glGenQueries(queries);
                 available = true;
             } catch (RuntimeException e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion: the fog's flow is off", e);
@@ -204,9 +197,9 @@ final class FogFlow {
         return available;
     }
 
-    private static int program(int stage) {
-        return Shaders.link(NAME + " " + STAGES[stage], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_flow.csh",
-                "#define " + STAGES[stage] + "\n" + (stage == MASK ? Shaders.source("lattice_air.glsl") : "")));
+    private static ComputePass.Program program(int stage) {
+        return new ComputePass.Program(NAME + " " + STAGES[stage], "fog_flow.csh",
+                "#define " + STAGES[stage] + "\n" + (stage == MASK ? Shaders.source("lattice_air.glsl") : ""));
     }
 
     private static int storage(int format, int filter) {
@@ -339,10 +332,10 @@ final class FogFlow {
         blasts = kept;
     }
 
-    private static void blastUniforms(int program) {
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Blasts"), blasts);
-        GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_BlastAt"), blastAt);
-        GL20C.glUniform1fv(GL20C.glGetUniformLocation(program, "u_BlastSpeed"), blastSpeed);
+    private static void blastUniforms(ComputePass.Program program) {
+        GL20C.glUniform1i(program.at("u_Blasts"), blasts);
+        GL20C.glUniform4fv(program.at("u_BlastAt"), blastAt);
+        GL20C.glUniform1fv(program.at("u_BlastSpeed"), blastSpeed);
     }
 
     /**
@@ -361,14 +354,13 @@ final class FogFlow {
         if (wanted != width) {
             allocate(wanted);
         }
-        readTimer();
         owed = paused ? 0.0 : Math.min(owed + passed, 2.0 * STEP);
         if (!first && owed < STEP && !viewShown) {
             return;
         }
         windX = (float) wind[0];
         windZ = (float) wind[1];
-        int[] saved = save();
+        pass.begin();
         try {
             if (first) {
                 owed = STEP;
@@ -381,7 +373,7 @@ final class FogFlow {
                 drawView(camera);
             }
         } finally {
-            restore(saved);
+            pass.end();
         }
     }
 
@@ -400,62 +392,56 @@ final class FogFlow {
         minZ = z;
         gatherMovers(level, partialTick);
         gatherBlasts();
-        boolean timed = !pending;
-        if (timed) {
-            GL33C.glQueryCounter(queries[0], GL33C.GL_TIMESTAMP);
-        }
+        pass.startTimer();
 
-        int program = use(MASK);
+        ComputePass.Program program = use(MASK);
         FogNear.windows(program);
-        textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture(), FogNear.passageTexture());
-        image(0, mask, GL15C.GL_WRITE_ONLY, GL30C.GL_RG8UI);
+        ComputePass.textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture(), FogNear.passageTexture());
+        ComputePass.image(0, mask, GL15C.GL_WRITE_ONLY, GL30C.GL_RG8UI);
         dispatch(8);
 
         program = use(MOVE);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Shift"), shiftX, shiftY, shiftZ);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_First"), first ? 1 : 0);
-        GL20C.glUniform1f(GL20C.glGetUniformLocation(program, "u_Step"), (float) STEP);
-        GL20C.glUniform1f(GL20C.glGetUniformLocation(program, "u_Time"), (float) (seconds % 4096.0));
-        GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "u_Wind"), windX, windZ);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Movers"), movers);
-        GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverAt"), moverAt);
-        GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverHalf"), moverHalf);
-        GL20C.glUniform4fv(GL20C.glGetUniformLocation(program, "u_MoverSpeed"), moverSpeed);
+        GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
+        GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
+        GL20C.glUniform1f(program.at("u_Step"), (float) STEP);
+        GL20C.glUniform1f(program.at("u_Time"), (float) (seconds % 4096.0));
+        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
+        GL20C.glUniform1i(program.at("u_Movers"), movers);
+        GL20C.glUniform4fv(program.at("u_MoverAt"), moverAt);
+        GL20C.glUniform4fv(program.at("u_MoverHalf"), moverHalf);
+        GL20C.glUniform4fv(program.at("u_MoverSpeed"), moverSpeed);
         blastUniforms(program);
-        textures(mask, velocity, 0);
-        image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
+        ComputePass.textures(mask, velocity, 0);
+        ComputePass.image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
 
         program = use(DIVERGE);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Shift"), shiftX, shiftY, shiftZ);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_First"), first ? 1 : 0);
+        GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
+        GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
         blastUniforms(program);
-        textures(mask, moved, pressures[pressure]);
+        ComputePass.textures(mask, moved, pressures[pressure]);
         pressure ^= 1;
-        image(0, divergence, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
-        image(1, pressures[pressure], GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
+        ComputePass.image(0, divergence, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
+        ComputePass.image(1, pressures[pressure], GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
         dispatch(8);
 
         program = use(PRESSURE);
-        int colour = GL20C.glGetUniformLocation(program, "u_Colour");
-        textures(mask, divergence, 0);
-        image(0, pressures[pressure], GL15C.GL_READ_WRITE, GL30C.GL_R32F);
+        int colour = program.at("u_Colour");
+        ComputePass.textures(mask, divergence, 0);
+        ComputePass.image(0, pressures[pressure], GL15C.GL_READ_WRITE, GL30C.GL_R32F);
         for (int i = 0; i < (first ? 4 : 1) * SWEEPS * 2; i++) {
             GL20C.glUniform1i(colour, i & 1);
             dispatch(8);
         }
 
         program = use(PROJECT);
-        GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "u_Wind"), windX, windZ);
-        textures(mask, moved, pressures[pressure]);
-        image(0, velocity, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
-        image(1, flow, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
+        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
+        ComputePass.textures(mask, moved, pressures[pressure]);
+        ComputePass.image(0, velocity, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
+        ComputePass.image(1, flow, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
 
-        if (timed) {
-            GL33C.glQueryCounter(queries[1], GL33C.GL_TIMESTAMP);
-            pending = true;
-        }
+        pass.stopTimer();
         first = false;
         steps++;
     }
@@ -502,7 +488,7 @@ final class FogFlow {
 
     /** Draws the picture of the flow: the window's level slice at the eyes, north up, and an upright one the way the camera looks. */
     private static void drawView(Vec3 camera) {
-        if (programs[VIEW] == 0) {
+        if (programs[VIEW] == null) {
             try {
                 programs[VIEW] = program(VIEW);
             } catch (RuntimeException e) {
@@ -512,11 +498,11 @@ final class FogFlow {
             }
         }
         VIEW_TEXTURE.allocate(width * VIEW_SCALE, (width + HEIGHT) * VIEW_SCALE);
-        int program = use(VIEW);
-        GL20C.glUniform2f(GL20C.glGetUniformLocation(program, "u_Wind"), windX, windZ);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Eye"), Mth.floor(camera.x) - minX, Mth.floor(camera.y) - minY, Mth.floor(camera.z) - minZ);
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Across"), viewAcross());
-        textures(mask, flow);
+        ComputePass.Program program = use(VIEW);
+        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
+        GL20C.glUniform3i(program.at("u_Eye"), Mth.floor(camera.x) - minX, Mth.floor(camera.y) - minY, Mth.floor(camera.z) - minZ);
+        GL20C.glUniform1i(program.at("u_Across"), viewAcross());
+        ComputePass.textures(mask, flow);
         GL42C.glBindImageTexture(0, VIEW_TEXTURE.glId(), 0, false, 0, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
         GL43C.glDispatchCompute(width * VIEW_SCALE / 8, (width + HEIGHT) * VIEW_SCALE / 8, 1);
         GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -555,23 +541,12 @@ final class FogFlow {
 
     // GL
 
-    private static int use(int stage) {
-        int program = programs[stage];
-        GL20C.glUseProgram(program);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Size"), width, HEIGHT, width);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_Min"), minX, minY, minZ);
+    private static ComputePass.Program use(int stage) {
+        ComputePass.Program program = programs[stage];
+        GL20C.glUseProgram(program.id);
+        GL20C.glUniform3i(program.at("u_Size"), width, HEIGHT, width);
+        GL20C.glUniform3i(program.at("u_Min"), minX, minY, minZ);
         return program;
-    }
-
-    private static void textures(int... ids) {
-        for (int unit = 0; unit < ids.length; unit++) {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, ids[unit]);
-        }
-    }
-
-    private static void image(int unit, int id, int access, int format) {
-        GL42C.glBindImageTexture(unit, id, 0, true, 0, access, format);
     }
 
     private static void dispatch(int local) {
@@ -579,53 +554,11 @@ final class FogFlow {
         GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
     }
 
-    private static int[] save() {
-        int[] saved = new int[2 + UNITS + IMAGES * 6];
-        saved[0] = GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
-        saved[1] = GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
-        for (int unit = 0; unit < UNITS; unit++) {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            saved[2 + unit] = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
-        }
-        int i = 2 + UNITS;
-        for (int unit = 0; unit < IMAGES; unit++) {
-            for (int name : new int[]{GL42C.GL_IMAGE_BINDING_NAME, GL42C.GL_IMAGE_BINDING_LEVEL, GL42C.GL_IMAGE_BINDING_LAYERED, GL42C.GL_IMAGE_BINDING_LAYER,
-                    GL42C.GL_IMAGE_BINDING_ACCESS, GL42C.GL_IMAGE_BINDING_FORMAT}) {
-                saved[i++] = GL30C.glGetIntegeri(name, unit);
-            }
-        }
-        return saved;
-    }
-
-    private static void restore(int[] saved) {
-        for (int unit = 0; unit < UNITS; unit++) {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, saved[2 + unit]);
-        }
-        for (int unit = 0; unit < IMAGES; unit++) {
-            int i = 2 + UNITS + unit * 6;
-            if (saved[i] != 0) {
-                GL42C.glBindImageTexture(unit, saved[i], saved[i + 1], saved[i + 2] != 0, saved[i + 3], saved[i + 4], saved[i + 5]);
-            } else {
-                GL42C.glBindImageTexture(unit, 0, 0, false, 0, GL15C.GL_READ_ONLY, GL11C.GL_RGBA8);
-            }
-        }
-        GL13C.glActiveTexture(saved[1]);
-        GL20C.glUseProgram(saved[0]);
-    }
-
-    private static void readTimer() {
-        if (pending && GL15C.glGetQueryObjecti(queries[1], GL15C.GL_QUERY_RESULT_AVAILABLE) != 0) {
-            gpuMillis = (GL33C.glGetQueryObjectui64(queries[1], GL15C.GL_QUERY_RESULT) - GL33C.glGetQueryObjectui64(queries[0], GL15C.GL_QUERY_RESULT)) / 1.0e6;
-            pending = false;
-        }
-    }
-
     static String status() {
         if (checked && !available) {
             return "flow off (" + problem + ")";
         }
         return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (the last a ball of %.1f blocks; last step %.2f ms GPU, %d a second)",
-                width, HEIGHT, width, steps, movers, blastsSeen, lastBall, gpuMillis, STEPS_PER_SECOND);
+                width, HEIGHT, width, steps, movers, blastsSeen, lastBall, pass.millis(), STEPS_PER_SECOND);
     }
 }
