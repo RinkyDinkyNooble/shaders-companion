@@ -249,7 +249,8 @@ final class FarImport {
             CompletableFuture<Optional<CompoundTag>> read;
             try {
                 read = saved.read(pos);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
+                // Another mod's hand in the server's chunk storage
                 failed++;
                 done++;
                 continue;

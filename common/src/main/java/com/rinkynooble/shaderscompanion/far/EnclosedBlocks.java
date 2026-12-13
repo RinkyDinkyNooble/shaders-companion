@@ -206,7 +206,7 @@ final class EnclosedBlocks {
         boolean solid;
         try {
             solid = state != null && LevelCalls.isSolid(state);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             // A modded block that wants a real world: never counted as hiding anything
             solid = false;
         }

@@ -24,7 +24,7 @@ public final class NeoForgeClientPlatform implements ClientPlatform {
             try {
                 model.collectParts(level, pos, state, random, out);
                 return;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 // A modded model that can't be asked from here: as it is alone
                 out.subList(size, out.size()).clear();
             }

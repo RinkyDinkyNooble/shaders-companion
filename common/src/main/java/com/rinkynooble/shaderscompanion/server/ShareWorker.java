@@ -163,7 +163,7 @@ final class ShareWorker {
             CompletableFuture<Optional<CompoundTag>> read;
             try {
                 read = saved.read(pos).copy().orTimeout(readTimeout, TimeUnit.MILLISECONDS);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 read = CompletableFuture.failedFuture(e);
             }
             read.whenComplete((tag, error) -> tasks.add(() -> {

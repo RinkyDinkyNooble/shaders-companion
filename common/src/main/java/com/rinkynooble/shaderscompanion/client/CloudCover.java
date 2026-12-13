@@ -156,7 +156,7 @@ final class CloudCover {
     private short ask(int x, int z) {
         try {
             return this.index(this.server.getUncachedNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(this.setup.sampleY), QuartPos.fromBlock(z)));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             // A modded biome source that can't be asked from here: the default climate
             return 0;
         }
