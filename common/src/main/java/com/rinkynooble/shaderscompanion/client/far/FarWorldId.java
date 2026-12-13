@@ -10,11 +10,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 
 /**
  * Which singleplayer world a far store belongs to. A store's folder is named after the save's folder, and Minecraft
- * gives a new world the folder name of a deleted one (the user's dev7 test: a new "TEST (1)" opened the far terrain of
- * an earlier, deleted "TEST (1)"). So the save holds an id ({@link WorldIds}, in its data folder, deleted with the
+ * gives a new world the folder name of a deleted one. So the save holds an id ({@link WorldIds}, in its data folder, deleted with the
  * world) and the store the same id ({@link #STORE_FILE}); a store with another id is another world's, and is deleted
- * before the store opens. A store from before 3.0.0-dev8 has no id: it is kept, and given the save's, unless its folder
- * is older than the save's folder (made for a world before this one).
+ * before the store opens. A store without an id is kept, and given the save's, unless its folder is older than the save's
+ * folder (made for a world before this one).
  */
 final class FarWorldId {
     /** In the store's folder ({@code shaderscompanion/lod/sp-<save>}): the id of the world it belongs to. */
@@ -34,12 +33,15 @@ final class FarWorldId {
     static void claim(Path lodRoot, Path storeRoot, Path saveRoot) {
         try {
             String worldId = WorldIds.readOrCreate(saveRoot);
+            String storeId = WorldIds.readId(storeRoot.resolve(STORE_FILE));
+            if (worldId.equals(storeId)) {
+                return;
+            }
             if (Files.isDirectory(storeRoot)) {
-                String storeId = WorldIds.readId(storeRoot.resolve(STORE_FILE));
                 String reason = null;
-                if (storeId != null && !storeId.equals(worldId)) {
+                if (storeId != null) {
                     reason = "it belongs to another world of the same name";
-                } else if (storeId == null && olderThan(storeRoot, saveRoot)) {
+                } else if (olderThan(storeRoot, saveRoot)) {
                     reason = "it was made before this world (for a deleted world of the same name)";
                 }
                 if (reason != null) {

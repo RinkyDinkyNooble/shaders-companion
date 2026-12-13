@@ -5,14 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.world.level.ChunkPos;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -21,12 +19,6 @@ class ShareSessionTest {
     private static final int VIEW = 10;
     private static final int NOW = 10_000;
     private ShareSession session;
-
-    /** The view distance is asked of Minecraft's ChunkMap, which needs the registries. */
-    @BeforeAll
-    static void game() {
-        TestGame.start();
-    }
 
     @BeforeEach
     void session() {

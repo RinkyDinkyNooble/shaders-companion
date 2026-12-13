@@ -49,11 +49,12 @@ final class Node {
     boolean dirty;
     /** A copy is on disk, or waiting to be written. */
     boolean stored;
+    /** Made while the stored copy couldn't be read: what it doesn't know may be in that one ({@link StoredNodes}). */
+    boolean partial;
     /** Coarser levels: the octants whose child changed since this node was last rebuilt from them (bit = octant). */
     int dirtyOctants;
-    /** When the next rebuild from the dirty octants may run (System.nanoTime), and whether it is in the rebuild queue. */
-    long rebuildDue;
-    boolean queued;
+    /** Coarser levels: the octants rebuilt since this node was last put among the stored ones ({@link StoreJournal}). */
+    int changedOctants;
 
     /** A new node: compact, every voxel unknown. */
     Node(int level, int x, int y, int z) {
@@ -176,6 +177,11 @@ final class Node {
         return x + 8 * (z + 8 * y);
     }
 
+    /** A chunk column's key, numbered as Minecraft's own ChunkPos longs. */
+    static long columnKey(int chunkX, int chunkZ) {
+        return chunkX & 0xFFFFFFFFL | (chunkZ & 0xFFFFFFFFL) << 32;
+    }
+
     /** Which of a level-0 node's 8 sections a section is (also the octant numbering: x, then y, then z bit). */
     static int sectionSlot(int sectionX, int sectionY, int sectionZ) {
         return (sectionX & 1) | (sectionY & 1) << 1 | (sectionZ & 1) << 2;
@@ -183,10 +189,23 @@ final class Node {
 
     /** The key of the node one level up that this node is an octant of. */
     long parentKey() {
-        return key(level + 1, x >> 1, y >> 1, z >> 1);
+        return parentKey(key);
+    }
+
+    static long parentKey(long key) {
+        return key(keyLevel(key) + 1, keyX(key) >> 1, keyY(key) >> 1, keyZ(key) >> 1);
     }
 
     int octantInParent() {
-        return (x & 1) | (y & 1) << 1 | (z & 1) << 2;
+        return octantInParent(key);
+    }
+
+    static int octantInParent(long key) {
+        return (keyX(key) & 1) | (keyY(key) & 1) << 1 | (keyZ(key) & 1) << 2;
+    }
+
+    /** The key of the node one level down in an octant of this one. */
+    static long childKey(long key, int octant) {
+        return key(keyLevel(key) - 1, 2 * keyX(key) + (octant & 1), 2 * keyY(key) + (octant >> 1 & 1), 2 * keyZ(key) + (octant >> 2 & 1));
     }
 }

@@ -45,8 +45,8 @@ final class MeshClasses {
      */
     static byte classOf(BlockState state, byte f) {
         if (state == null) {
-            // A line of states.txt that no longer parses: an unknown block, still a block
-            return FarMesher.SOLID;
+            // Gone with its mod: the game loads such blocks as air
+            return FarMesher.AIR;
         }
         int c;
         boolean invisible;

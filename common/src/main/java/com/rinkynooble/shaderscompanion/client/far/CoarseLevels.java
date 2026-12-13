@@ -3,8 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import java.util.Arrays;
 
 /**
- * The rules that build a coarser level from the one below (DESIGN "Building the coarser levels", M1-PLAN step 3). A
- * level L+1 voxel stands for a 2 x 2 x 2 group of level-L voxels, its children, all in one child node, so a child node
+ * The rules that build a coarser level from the one below. A level L+1 voxel stands for a 2 x 2 x 2 group of level-L voxels, its children, all in one child node, so a child node
  * fills one 16 x 16 x 16 octant of its parent and an octant can be rebuilt on its own. Per group:
  * <ul>
  * <li>Unknown children (id 0) don't vote; the voxel is unknown only when all 8 are, and then a fold leaves the
@@ -26,9 +25,8 @@ import java.util.Arrays;
  * are none.</li>
  * <li>Biome: the most common known one of the 2 x 2 x 2 child biome cells.</li>
  * </ul>
- * The plan's rules (M1-PLAN step 3) were the first version; the map dumps of M1a showed slopes turning to dirt and
- * stone, and lone trees and canopies thinning by half a level, which the decoration, see-through and face-above parts
- * answer (research/lod/M1.md). A compact child (one state and light) is read as if it had its arrays; the parent gets
+ * The parts about decorations, see-through solids and the face above keep slopes from turning to dirt and stone, and
+ * lone trees and canopies from thinning a level early. A compact child (one state and light) is read as if it had its arrays; the parent gets
  * its arrays before it is written. Worker thread only.
  */
 final class CoarseLevels {
@@ -38,7 +36,8 @@ final class CoarseLevels {
     private final int[] ids = new int[8];
     /** Per child of the group: 0 not exposed, 1 exposed, 2 exposed with its face above open. */
     private final int[] exposed = new int[8];
-    private final byte[] lights = new byte[8];
+    /** The light of the group last looked at ({@link #group}). */
+    private byte groupLight;
     private final int[] biomeVotes = new int[8];
     /** A compact child's one state and light, spread over arrays for the loops below (made on first use). */
     private int[] uniformState;
@@ -65,7 +64,7 @@ final class CoarseLevels {
     void fold(Node child, Node parent, int octant) {
         nodes.expand(parent);
         int[] state = child.state;
-        byte[] childLight = child.light;
+        byte[] light = child.light;
         if (state == null) {
             if (uniformState == null) {
                 uniformState = new int[Node.VOXELS];
@@ -74,115 +73,129 @@ final class CoarseLevels {
             Arrays.fill(uniformState, child.uniformState);
             Arrays.fill(uniformLight, child.uniformLight);
             state = uniformState;
-            childLight = uniformLight;
+            light = uniformLight;
         }
         for (int i = 0; i < Node.VOXELS; i++) {
             open[i] = (nodes.flags(state[i]) & (FarNodes.OPEN | FarNodes.THIN)) != 0;
         }
-        // The six nodes around the child, for the exposure of its border voxels: in memory, or else the masks of their
-        // faces read from disk (M1c; null both when none is stored: not open)
+        lookAround(child);
+        int ox = (octant & 1) * 16;
+        int oy = (octant >> 1 & 1) * 16;
+        int oz = (octant >> 2 & 1) * 16;
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    int result = group(state, light, x, y, z);
+                    // Nothing known here: the parent keeps what it had (the store never forgets terrain, and a child
+                    // made again after it left memory knows only part of what it held)
+                    if (result != StateIds.UNKNOWN) {
+                        int p = Node.index(ox + x, oy + y, oz + z);
+                        parent.known += parent.state[p] == StateIds.UNKNOWN ? 1 : 0;
+                        parent.state[p] = result;
+                        parent.light[p] = groupLight;
+                    }
+                }
+            }
+        }
+        foldBiomes(child, parent, ox / 4, oy / 4, oz / 4);
+    }
+
+    /**
+     * The six nodes around a child, for the exposure of its border voxels: in memory, or else the masks of their faces
+     * (null both when none is stored: not open).
+     */
+    private void lookAround(Node child) {
         west = nodes.neighbour(child, -1, 0, 0);
         east = nodes.neighbour(child, 1, 0, 0);
         down = nodes.neighbour(child, 0, -1, 0);
         up = nodes.neighbour(child, 0, 1, 0);
         north = nodes.neighbour(child, 0, 0, -1);
         south = nodes.neighbour(child, 0, 0, 1);
-        westMasks = west == null ? nodes.faceMasks(child.level, child.x - 1, child.y, child.z) : null;
-        eastMasks = east == null ? nodes.faceMasks(child.level, child.x + 1, child.y, child.z) : null;
-        downMasks = down == null ? nodes.faceMasks(child.level, child.x, child.y - 1, child.z) : null;
-        upMasks = up == null ? nodes.faceMasks(child.level, child.x, child.y + 1, child.z) : null;
-        northMasks = north == null ? nodes.faceMasks(child.level, child.x, child.y, child.z - 1) : null;
-        southMasks = south == null ? nodes.faceMasks(child.level, child.x, child.y, child.z + 1) : null;
-        int ox = (octant & 1) * 16;
-        int oy = (octant >> 1 & 1) * 16;
-        int oz = (octant >> 2 & 1) * 16;
-        int knownChange = 0;
-        for (int py = 0; py < 16; py++) {
-            for (int pz = 0; pz < 16; pz++) {
-                for (int px = 0; px < 16; px++) {
-                    // The 8 children, the top layer first
-                    int k = 0;
-                    int known = 0;
-                    int air = 0;
-                    int exposedSolid = 0;
-                    int faceUp = 0;
-                    int water = 0;
-                    int sky = 0;
-                    int block = 0;
-                    for (int dy = 1; dy >= 0; dy--) {
-                        for (int dz = 0; dz < 2; dz++) {
-                            for (int dx = 0; dx < 2; dx++, k++) {
-                                int x = 2 * px + dx;
-                                int y = 2 * py + dy;
-                                int z = 2 * pz + dz;
-                                int i = Node.index(x, y, z);
-                                int id = state[i];
-                                ids[k] = id;
-                                exposed[k] = 0;
-                                if (id == StateIds.UNKNOWN) {
-                                    continue;
-                                }
-                                known++;
-                                byte flags = nodes.flags(id);
-                                if (open[i]) {
-                                    int light = childLight[i];
-                                    sky = Math.max(sky, light >> 4 & 15);
-                                    block = Math.max(block, light & 15);
-                                }
-                                if (id == StateIds.AIR || (flags & FarNodes.THIN) != 0) {
-                                    air++;
-                                    continue;
-                                }
-                                if (dy == 1 && water == 0 && (flags & FarNodes.WATER) != 0) {
-                                    water = id;
-                                }
-                                if (y < 31 ? open[Node.index(x, y + 1, z)] : openIn(up, upMasks, 2, x, 0, z)) {
-                                    exposed[k] = 2;
-                                    faceUp++;
-                                } else if (exposed(x, y, z)) {
-                                    exposed[k] = 1;
-                                }
-                                if (exposed[k] > 0) {
-                                    exposedSolid += (flags & FarNodes.SHEER) != 0 ? 2 : 1;
-                                }
-                            }
-                        }
-                    }
-                    int result;
-                    if (known == 0) {
-                        // Nothing known here: the parent keeps what it had (the store never forgets terrain, and a
-                        // child made again after it left memory knows only part of what it held)
+        westMasks = west == null ? nodes.faceMasks.of(child.level, child.x - 1, child.y, child.z) : null;
+        eastMasks = east == null ? nodes.faceMasks.of(child.level, child.x + 1, child.y, child.z) : null;
+        downMasks = down == null ? nodes.faceMasks.of(child.level, child.x, child.y - 1, child.z) : null;
+        upMasks = up == null ? nodes.faceMasks.of(child.level, child.x, child.y + 1, child.z) : null;
+        northMasks = north == null ? nodes.faceMasks.of(child.level, child.x, child.y, child.z - 1) : null;
+        southMasks = south == null ? nodes.faceMasks.of(child.level, child.x, child.y, child.z + 1) : null;
+    }
+
+    /**
+     * The state of the parent voxel at (px, py, pz) of the octant, from its 2 x 2 x 2 children, and its light in {@link
+     * #groupLight}; {@link StateIds#UNKNOWN} when none of them is known.
+     */
+    private int group(int[] state, byte[] childLight, int px, int py, int pz) {
+        int k = 0;
+        int known = 0;
+        int air = 0;
+        int exposedSolid = 0;
+        int faceUp = 0;
+        int water = 0;
+        int sky = 0;
+        int block = 0;
+        // The top layer first
+        for (int dy = 1; dy >= 0; dy--) {
+            for (int dz = 0; dz < 2; dz++) {
+                for (int dx = 0; dx < 2; dx++, k++) {
+                    int x = 2 * px + dx;
+                    int y = 2 * py + dy;
+                    int z = 2 * pz + dz;
+                    int i = Node.index(x, y, z);
+                    int id = state[i];
+                    ids[k] = id;
+                    exposed[k] = 0;
+                    if (id == StateIds.UNKNOWN) {
                         continue;
-                    } else if (water != 0) {
-                        result = water;
-                    } else if (air * 2 > known && exposedSolid * 8 < known * 3) {
-                        result = StateIds.AIR;
-                    } else {
-                        result = vote(faceUp > 0 ? 2 : exposedSolid > 0 ? 1 : 0);
                     }
-                    int p = Node.index(ox + px, oy + py, oz + pz);
-                    knownChange += (result != StateIds.UNKNOWN ? 1 : 0) - (parent.state[p] != StateIds.UNKNOWN ? 1 : 0);
-                    parent.state[p] = result;
-                    parent.light[p] = (byte) (sky << 4 | block);
+                    known++;
+                    byte flags = nodes.flags(id);
+                    if (open[i]) {
+                        int light = childLight[i];
+                        sky = Math.max(sky, light >> 4 & 15);
+                        block = Math.max(block, light & 15);
+                    }
+                    if (id == StateIds.AIR || (flags & FarNodes.THIN) != 0) {
+                        air++;
+                        continue;
+                    }
+                    if (dy == 1 && water == 0 && (flags & FarNodes.WATER) != 0) {
+                        water = id;
+                    }
+                    if (y < 31 ? open[Node.index(x, y + 1, z)] : openIn(up, upMasks, 2, x, 0, z)) {
+                        exposed[k] = 2;
+                        faceUp++;
+                    } else if (exposed(x, y, z)) {
+                        exposed[k] = 1;
+                    }
+                    if (exposed[k] > 0) {
+                        exposedSolid += (flags & FarNodes.SHEER) != 0 ? 2 : 1;
+                    }
                 }
             }
         }
-        parent.known += knownChange;
-        // Biomes: each parent cell (4 x 4 x 4 parent voxels) from 2 x 2 x 2 child cells
-        for (int by = 0; by < 4; by++) {
-            for (int bz = 0; bz < 4; bz++) {
-                for (int bx = 0; bx < 4; bx++) {
-                    int k = 0;
-                    for (int dy = 0; dy < 2; dy++) {
-                        for (int dz = 0; dz < 2; dz++) {
-                            for (int dx = 0; dx < 2; dx++) {
-                                biomeVotes[k++] = child.biome(Node.biomeIndex(2 * bx + dx, 2 * by + dy, 2 * bz + dz));
-                            }
-                        }
+        groupLight = (byte) (sky << 4 | block);
+        if (known == 0) {
+            return StateIds.UNKNOWN;
+        }
+        if (water != 0) {
+            return water;
+        }
+        if (air * 2 > known && exposedSolid * 8 < known * 3) {
+            return StateIds.AIR;
+        }
+        return vote(faceUp > 0 ? 2 : exposedSolid > 0 ? 1 : 0);
+    }
+
+    /** Each parent biome cell (4 x 4 x 4 parent voxels) of the octant from 2 x 2 x 2 child cells. */
+    private void foldBiomes(Node child, Node parent, int ox, int oy, int oz) {
+        for (int y = 0; y < 4; y++) {
+            for (int z = 0; z < 4; z++) {
+                for (int x = 0; x < 4; x++) {
+                    for (int k = 0; k < 8; k++) {
+                        biomeVotes[k] = child.biome(Node.biomeIndex(2 * x + (k & 1), 2 * y + (k >> 2), 2 * z + (k >> 1 & 1)));
                     }
                     int biome = mostCommon(biomeVotes);
                     if (biome != BiomeIds.UNKNOWN) {
-                        parent.biome[Node.biomeIndex(ox / 4 + bx, oy / 4 + by, oz / 4 + bz)] = (short) biome;
+                        parent.biome[Node.biomeIndex(ox + x, oy + y, oz + z)] = (short) biome;
                     }
                 }
             }
@@ -253,7 +266,7 @@ final class CoarseLevels {
 
     /**
      * Whether a voxel of a neighbour node is open: from the node when it is in memory, else from its face masks
-     * ({@link FarNodes#faceMasks}: face 0 to 5 is the layer x 0, x 31, y 0, y 31, z 0, z 31), else not.
+     * ({@link FaceMasks}: face 0 to 5 is the layer x 0, x 31, y 0, y 31, z 0, z 31), else not.
      */
     private boolean openIn(Node node, long[] masks, int face, int x, int y, int z) {
         if (node != null) {

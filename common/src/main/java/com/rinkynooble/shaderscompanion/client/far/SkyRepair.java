@@ -1,10 +1,10 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 /**
- * Sky light repair (3.0.1): a world's saved light can be incomplete, leaving air with sky light 0 right next to sunlit
+ * Sky light repair: a world's saved light can be incomplete, leaving air with sky light 0 right next to sunlit
  * air, which the light engine never does (through air and decorations, sky light drops by at most 1 a block). Lost
  * Cities' highways show it: a deck along a chunk row whose light came in from one side only, 0 under its other, open
- * edge (the user's world, 3.0.0). The far mesher takes air with sky light 0 for a closed cave ({@link FarMesher#FILL})
+ * edge. The far mesher takes air with sky light 0 for a closed cave ({@link FarMesher#FILL})
  * and closed it with stone, a grey wall under the deck as far as the far terrain reached.
  * <p>
  * When a section is stored, its clear voxels (air and decorations, {@link FarNodes#CLEAR}) take at least the sky light
@@ -16,7 +16,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * the hash of what was captured, as with {@link HiddenVoxels}. Worker thread only.
  */
 final class SkyRepair {
-    /** Dev checks: the repair off, as before 3.0.1 (FarChecks.skyRepairOff). */
+    /** Dev checks of the newer versions: the repair off. */
     static volatile boolean off;
     private final FarNodes nodes;
     /** The voxels whose light went up and whose neighbours haven't been looked at since (each in it at most once). */
@@ -102,52 +102,24 @@ final class SkyRepair {
             int nsy = sy + (axis == 1 ? d : 0);
             int nsz = sz + (axis == 2 ? d : 0);
             Node n = storedInMemory(nsx, nsy, nsz);
-            if (n == null) {
-                continue;
-            }
-            int ox = (nsx & 1) * 16;
-            int oy = (nsy & 1) * 16;
-            int oz = (nsz & 1) * 16;
-            int inside = d > 0 ? 15 : 0;
-            int across = d > 0 ? 0 : 15;
             // First only whether the face breaks the rule anywhere (it seldom does)
-            boolean broken = false;
-            scan:
-            for (int a = 0; a < 16; a++) {
-                for (int b = 0; b < 16; b++) {
-                    int i = index(axis, inside, a, b);
-                    int s = spread((light[i] & 0xFF) >> 4, axis == 1 && d < 0);
-                    if (s < 1 || !clearId(ids[i])) {
-                        continue;
-                    }
-                    int u = Node.index(ox + coordX(axis, across, a), oy + coordY(axis, across, a, b), oz + coordZ(axis, across, b));
-                    if (clearId(n.state(u)) && n.light(u) >> 4 < s) {
-                        broken = true;
-                        break scan;
-                    }
-                }
-            }
-            if (!broken) {
+            if (n == null || !brokenAcross(axis, d, ids, light, n, (nsx & 1) * 16, (nsy & 1) * 16, (nsz & 1) * 16)) {
                 continue;
             }
-            int k = 0;
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++, k++) {
-                        int at = Node.index(ox + x, oy + y, oz + z);
-                        otherIds[k] = n.state(at);
-                        otherLight[k] = (byte) n.light(at);
-                    }
-                }
+            int from = Node.index((nsx & 1) * 16, (nsy & 1) * 16, (nsz & 1) * 16);
+            for (int k = 0; k < 4096; k++) {
+                int at = from + inNode(k);
+                otherIds[k] = n.state(at);
+                otherLight[k] = (byte) n.light(at);
             }
             if (!prepare(otherIds, otherLight)) {
                 continue;
             }
             for (int a = 0; a < 16; a++) {
                 for (int b = 0; b < 16; b++) {
-                    int i = index(axis, inside, a, b);
+                    int i = index(axis, d > 0 ? 15 : 0, a, b);
                     if (clearId(ids[i])) {
-                        raise(index(axis, across, a, b), spread((light[i] & 0xFF) >> 4, axis == 1 && d < 0), otherLight);
+                        raise(index(axis, d > 0 ? 0 : 15, a, b), spread((light[i] & 0xFF) >> 4, axis == 1 && d < 0), otherLight);
                     }
                 }
             }
@@ -156,20 +128,43 @@ final class SkyRepair {
                 continue;
             }
             nodes.expand(n);
-            k = 0;
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++, k++) {
-                        if (otherLight[k] != before[k]) {
-                            n.light[Node.index(ox + x, oy + y, oz + z)] = otherLight[k];
-                        }
-                    }
+            for (int k = 0; k < 4096; k++) {
+                if (otherLight[k] != before[k]) {
+                    n.light[from + inNode(k)] = otherLight[k];
                 }
             }
             nodes.lightChanged(n, now);
             raised += changed;
         }
         return raised;
+    }
+
+    /** Where a section's voxel lies in its node, from the section's first one on. */
+    private static int inNode(int k) {
+        return Node.index(k & 15, k >> 8, k >> 4 & 15);
+    }
+
+    /**
+     * Whether a section's face in direction {@code d} along the axis has a clear voxel whose sky light should have raised
+     * the one across it, in the section that starts at (ox, oy, oz) of the node {@code n}.
+     */
+    private boolean brokenAcross(int axis, int d, int[] ids, byte[] light, Node n, int ox, int oy, int oz) {
+        int inside = d > 0 ? 15 : 0;
+        int across = d > 0 ? 0 : 15;
+        for (int a = 0; a < 16; a++) {
+            for (int b = 0; b < 16; b++) {
+                int i = index(axis, inside, a, b);
+                int s = spread((light[i] & 0xFF) >> 4, axis == 1 && d < 0);
+                if (s < 1 || !clearId(ids[i])) {
+                    continue;
+                }
+                int u = Node.index(ox + coordX(axis, across, a), oy + coordY(axis, across, a, b), oz + coordZ(axis, across, b));
+                if (clearId(n.state(u)) && n.light(u) >> 4 < s) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** A level-0 node in memory holding a stored copy of the section, or null. */
