@@ -6,13 +6,6 @@ import com.rinkynooble.shaderscompanion.compat.ChunkFormat;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -31,14 +24,14 @@ import net.minecraft.world.level.storage.LevelResource;
  * The saved chunks of one server level, read for far terrain: by the client's singleplayer import (its integrated
  * server's levels) and by the server's far terrain sharing. Chunks are read through the server's own chunk storage
  * ({@link ChunkMap#read}: its IO worker, which also answers from writes still waiting), never from the region files
- * directly; only the region folder is listed, and a region file's first 8 KiB (its tables) read for the time each chunk
- * was written. Thread-safe: reading and decoding run on whichever worker asks, the codecs and registries being frozen.
- * Common code: nothing here touches the client.
+ * directly; those are only looked up for which there are and when each chunk was written ({@link RegionFolder}).
+ * Thread-safe: reading and decoding run on whichever worker asks, the codecs and registries being frozen. Common code:
+ * nothing here touches the client.
  */
 public final class SavedChunks implements ChunkSource {
     public final ServerLevel level;
     private final ChunkMap chunkMap;
-    private final Path regionFolder;
+    private final RegionFolder regions;
     public final int minSection;
     public final int sectionCount;
     private final ChunkDecoder decoder;
@@ -53,89 +46,21 @@ public final class SavedChunks implements ChunkSource {
     public SavedChunks(ServerLevel level) {
         this.level = level;
         this.chunkMap = level.getChunkSource().chunkMap;
-        this.regionFolder = DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT)).resolve("region");
+        this.regions = new RegionFolder(DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT)).resolve("region"));
         this.minSection = LevelCalls.lowestSection(level);
         this.sectionCount = level.getSectionsCount();
         this.biomeIds = LevelCalls.biomes(level).asHolderIdMap();
         this.decoder = new ChunkDecoder(minSection, sectionCount, level.dimensionType().hasSkyLight(), level.registryAccess());
     }
 
-    /** The dimension's region files (r.X.Z.mca, not empty). */
-    private List<Path> regionFiles() throws IOException {
-        List<Path> out = new ArrayList<>();
-        if (Files.isDirectory(regionFolder)) {
-            try (DirectoryStream<Path> files = Files.newDirectoryStream(regionFolder, "r.*.mca")) {
-                for (Path file : files) {
-                    if (regionKey(file) != Long.MIN_VALUE && Files.isRegularFile(file) && Files.size(file) > 0) {
-                        out.add(file);
-                    }
-                }
-            }
-        }
-        return out;
-    }
-
-    /** A region file's coordinates as a ChunkPos long, or Long.MIN_VALUE when the name isn't r.X.Z.mca. */
-    private static long regionKey(Path file) {
-        String[] parts = file.getFileName().toString().split("\\.");
-        if (parts.length != 4) {
-            return Long.MIN_VALUE;
-        }
-        try {
-            return ChunkCoords.pack(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
-        } catch (NumberFormatException e) {
-            return Long.MIN_VALUE;
-        }
-    }
-
-    /**
-     * Every saved chunk within {@code radius} chunks (a square) of a chunk, with the time its region file says it was
-     * written. A region file's first 8 KiB are its tables: 1,024 sector offsets (0: no chunk), then 1,024 timestamps in
-     * seconds. A file that can't be read whole is skipped (the server may be replacing it).
-     */
     @Override
     public void stamps(int centerX, int centerZ, int radius, StampSink sink) throws IOException {
-        int rx0 = (centerX - radius) >> 5;
-        int rx1 = (centerX + radius) >> 5;
-        int rz0 = (centerZ - radius) >> 5;
-        int rz1 = (centerZ + radius) >> 5;
-        ByteBuffer header = ByteBuffer.allocate(8192);
-        for (Path file : regionFiles()) {
-            long key = regionKey(file);
-            int rx = ChunkPos.getX(key);
-            int rz = ChunkPos.getZ(key);
-            if (rx < rx0 || rx > rx1 || rz < rz0 || rz > rz1) {
-                continue;
-            }
-            header.clear();
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
-                while (header.hasRemaining() && channel.read(header) >= 0) {
-                    // read on
-                }
-            } catch (IOException e) {
-                continue;
-            }
-            if (header.hasRemaining()) {
-                continue;
-            }
-            for (int i = 0; i < 1024; i++) {
-                int cx = rx * 32 + (i & 31);
-                int cz = rz * 32 + (i >> 5);
-                if (header.getInt(i * 4) == 0 || Math.abs(cx - centerX) > radius || Math.abs(cz - centerZ) > radius) {
-                    continue;
-                }
-                sink.accept(ChunkCoords.pack(cx, cz), header.getInt(4096 + i * 4));
-            }
-        }
+        regions.stamps(centerX, centerZ, radius, sink);
     }
 
     @Override
     public LongOpenHashSet regions() throws IOException {
-        LongOpenHashSet regions = new LongOpenHashSet();
-        for (Path file : regionFiles()) {
-            regions.add(regionKey(file));
-        }
-        return regions;
+        return regions.regions();
     }
 
     /** Asks the server's IO worker for a chunk's saved copy (any thread). */
