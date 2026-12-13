@@ -44,12 +44,7 @@ final class MirrorView {
     private static boolean active;
     private static final FloatBuffer infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.MIRROR_INFO_WIDTH * 4 * MAX_PLANES);
 
-    /** The textures keep a tile no plane has needed for this long. */
-    private static final long KEEP_TILE_NANOS = 10_000_000_000L;
-
-    /** This frame's tiles in the textures, and when the last of them was last needed. */
-    private static int tiles;
-    private static long tilesNeeded;
+    private static final TileCount tiles = new TileCount();
     // This frame's slots (the planes the pack asks for) and each tile's size (the screen's at mirrorScale)
     private static int slots = 1;
     private static int tileWidth;
@@ -155,7 +150,7 @@ final class MirrorView {
             }
             inactive = "no reflecting surface in view";
         } finally {
-            if (!active && tilesFor(0) == 0) {
+            if (!active && tiles.forPlanes(0, System.nanoTime()) == 0) {
                 freeTextures();
             }
             if (!active || !Config.MIRROR_SHADOWS.get()) {
@@ -173,26 +168,11 @@ final class MirrorView {
         feature.run(() -> drawTiles(camera, terrain, behindDemand.wanted(), farViews));
     }
 
-    /**
-     * How many tiles the textures hold this frame, for this many planes: more at once, one less when the last of them
-     * wasn't needed for a while.
-     */
-    private static int tilesFor(int planes) {
-        long now = System.nanoTime();
-        if (planes >= tiles) {
-            tiles = planes;
-            tilesNeeded = now;
-        } else if (now - tilesNeeded > KEEP_TILE_NANOS) {
-            tiles--;
-            tilesNeeded = now;
-        }
-        return tiles;
-    }
-
     private static void drawTiles(Vec3 camera, SodiumTerrain terrain, boolean behind, boolean farViews) {
-        int width = tileWidth * tilesFor(activePlanes());
+        int held = tiles.forPlanes(activePlanes(), System.nanoTime());
+        int width = tileWidth * held;
         if (target.ensureSize(width, tileHeight)) {
-            ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, tiles, slots, tileWidth, tileHeight);
+            ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, held, slots, tileWidth, tileHeight);
         }
         if (behind) {
             behindTarget.ensureSize(width, tileHeight);
@@ -315,7 +295,7 @@ final class MirrorView {
     }
 
     private static void freeTextures() {
-        tiles = 0;
+        tiles.clear();
         target.shrink();
         behindTarget.shrink();
     }

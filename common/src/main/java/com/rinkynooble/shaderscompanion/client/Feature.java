@@ -38,6 +38,11 @@ public final class Feature {
     /** The shader pack in use, a new object each time one is loaded (the tests have their own). */
     static Supplier<Object> pack = () -> Iris.getCurrentPack().orElse(null);
 
+    /** Why no feature runs now, or null (the tests have their own): no world, the mod turned off, no shader pack. */
+    static Supplier<String> offForAll = () -> Minecraft.getInstance().level == null ? "no world loaded"
+            : !Config.ENABLED.get() ? "turned off (/shaderscompanion on, or enabled in the config)"
+            : !IrisApi.getInstance().isShaderPackInUse() ? "no shader pack in use" : null;
+
     /** Features can be made on a chunk build thread, which is the first to ask some of them something. */
     private static final List<Feature> ALL = new CopyOnWriteArrayList<>();
 
@@ -75,7 +80,7 @@ public final class Feature {
 
     /** Does a frame's work, or unlinks the feature while it has none to do. Whether the work was done. */
     boolean frame(Work work) {
-        String why = offForAll();
+        String why = offForAll.get();
         if (why == null && this.setting != null && !this.setting.get()) {
             why = "turned off in the config (" + this.setting.name() + ")";
         }
@@ -89,13 +94,6 @@ public final class Feature {
             return false;
         }
         return this.run(work);
-    }
-
-    /** Why no feature runs now, or null: no world, the mod turned off, no shader pack. */
-    static String offForAll() {
-        return Minecraft.getInstance().level == null ? "no world loaded"
-                : !Config.ENABLED.get() ? "turned off (/shaderscompanion on, or enabled in the config)"
-                : !IrisApi.getInstance().isShaderPackInUse() ? "no shader pack in use" : null;
     }
 
     /** Does the work unless the feature waits after an error. Whether the work was done. */

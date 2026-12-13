@@ -90,7 +90,7 @@ public final class CubeView {
         collectAfterFrame = false;
         // Whether the pack reads the views, for the far store's next frame (set again below while it does)
         FarViews.viewsRead(false);
-        String off = Feature.offForAll();
+        String off = Feature.offForAll.get();
         if (off != null) {
             demand.reset();
             MirrorView.resetDemand();
