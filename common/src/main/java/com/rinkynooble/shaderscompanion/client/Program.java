@@ -8,12 +8,16 @@ import org.lwjgl.opengl.GL20C;
  * GL: a uniform only one of several variants uses can be set on them all. The program must be in use ({@link #use}).
  */
 public final class Program {
+    /** GL has -1 for a uniform the program doesn't have. */
+    private static final int NOT_ASKED = -2;
+
     private final int id;
     private final Object2IntOpenHashMap<String> locations = new Object2IntOpenHashMap<>();
 
     /** Links shaders ({@link Shaders#compile}) and deletes them; throws with GL's log when that fails. */
     public Program(String name, int... shaders) {
         this.id = Shaders.link(name, shaders);
+        this.locations.defaultReturnValue(NOT_ASKED);
     }
 
     public void use() {
@@ -21,7 +25,12 @@ public final class Program {
     }
 
     private int at(String uniform) {
-        return this.locations.computeIfAbsent(uniform, (String name) -> GL20C.glGetUniformLocation(this.id, name));
+        int location = this.locations.getInt(uniform);
+        if (location == NOT_ASKED) {
+            location = GL20C.glGetUniformLocation(this.id, uniform);
+            this.locations.put(uniform, location);
+        }
+        return location;
     }
 
     public void set(String uniform, int x) {

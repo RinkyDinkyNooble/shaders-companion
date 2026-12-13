@@ -11,7 +11,7 @@ import org.lwjgl.opengl.GL33C;
  * frame has a slot: timestamps ({@link #stamp}), a copy of a buffer of counters ({@link #counters}) and a fence after
  * them; once the GPU has passed the fence, {@link #poll} reads both and the slot is free. A frame that finds no free
  * slot isn't recorded. Timestamps, unlike a time-elapsed query, work while another program's query runs.
- * The caller saves the GL_COPY_READ_BUFFER and GL_COPY_WRITE_BUFFER bindings. Render thread.
+ * With counters, the caller saves the GL_COPY_READ_BUFFER and GL_COPY_WRITE_BUFFER bindings. Render thread.
  */
 public final class GpuReadback {
     private static final int SLOTS = 4;
@@ -40,6 +40,10 @@ public final class GpuReadback {
             this.nanos = new long[stamps];
             this.counters = new int[ints];
             GL15C.glGenQueries(this.queries);
+            if (ints == 0) {
+                this.buffer = 0;
+                return;
+            }
             this.buffer = GL15C.glGenBuffers();
             GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, this.buffer);
             GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, ints * 4L, GL15C.GL_STREAM_READ);
@@ -81,7 +85,7 @@ public final class GpuReadback {
     private Frame recording;
 
     /**
-     * @param ints   the counters of a frame
+     * @param ints   the counters of a frame (0: only times)
      * @param stamps its timestamps, at most 64
      */
     public GpuReadback(int ints, int stamps) {
