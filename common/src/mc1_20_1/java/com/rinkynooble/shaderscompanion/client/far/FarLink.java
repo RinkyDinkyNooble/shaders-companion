@@ -71,6 +71,12 @@ public final class FarLink implements FarNet.ClientSide {
     private static final int MAX_WORLD_IDS = 8;
     /** When the client last told the server to stop (a new reply waits out the server's limit on repeated replies). */
     private static long stoppedAt;
+    /** The server was told to stop because the disk is nearly full: asked again once it isn't. */
+    private static boolean diskFull;
+    private static long diskCheckedAt;
+    /** Set by the worker when it found enough room again. */
+    private static volatile boolean diskFreed;
+    private static final long DISK_CHECK = 30_000_000_000L;
 
     /** Made by the client's init (FarNet.client). */
     public FarLink() {
@@ -101,6 +107,7 @@ public final class FarLink implements FarNet.ClientSide {
         replied = false;
         accepted = false;
         declined = null;
+        diskFull = false;
         outbox.clear();
         ackBytes.set(0);
     }
@@ -117,14 +124,18 @@ public final class FarLink implements FarNet.ClientSide {
             return;
         }
         int r = radius;
+        // Where the player is now, not at the last tick: the server offers around them as soon as it has moved them
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.world.level.ChunkPos at = mc.player == null ? new net.minecraft.world.level.ChunkPos(playerChunkX, playerChunkZ) : mc.player.chunkPosition();
         w.post(worker -> {
             offersWaiting.decrementAndGet();
             FarFeed feed = worker.feed;
             FarNodes store = worker.store();
             FarNet.Want want = feed != null && store != null && feed.epoch == e
-                    ? feed.offer(store, message, playerChunkX, playerChunkZ, r, System.nanoTime())
+                    ? feed.offer(store, message, at.x, at.z, r, System.nanoTime())
                     : new FarNet.Want(e, message.id(), new long[0]);
             outbox.add(want);
+            stopIfFull(feed, store);
         });
     }
 
@@ -147,15 +158,32 @@ public final class FarLink implements FarNet.ClientSide {
             FarFeed feed = worker.feed;
             FarNodes store = worker.store();
             if (feed != null && store != null && feed.epoch == message.epoch()) {
-                long now = System.nanoTime();
-                feed.column(store, message, now);
-                String stop = feed.stopNow(store, now);
-                if (stop != null) {
-                    outbox.add(new FarNet.Stop(feed.epoch, stop.length() > 60 ? stop.substring(0, 60) : stop));
-                }
+                feed.column(store, message, System.nanoTime());
+                stopIfFull(feed, store);
             }
             ackBytes.addAndGet(size);
         });
+    }
+
+    /** Tells the server to stop when the store or the disk is full (worker thread). */
+    private static void stopIfFull(FarFeed feed, FarNodes store) {
+        String stop = feed == null || store == null ? null : feed.stopNow(store, System.nanoTime());
+        if (stop != null) {
+            outbox.add(new FarNet.Stop(feed.epoch, stop.length() > 60 ? stop.substring(0, 60) : stop));
+        }
+    }
+
+    /** While the disk is nearly full: looks again every 30 seconds, and asks the server again once there is room. */
+    private static void checkDisk(long now) {
+        FarWorker w = FarStore.worker;
+        if (diskFreed) {
+            diskFreed = false;
+            diskFull = false;
+            replied = false;
+        } else if (w != null && now - diskCheckedAt > DISK_CHECK) {
+            diskCheckedAt = now;
+            w.post(worker -> diskFreed = worker.feed != null && worker.store() != null && worker.feed.capReason(worker.store(), System.nanoTime()) == null);
+        }
     }
 
     /** The far store's world identity in multiplayer (main thread). */
@@ -196,6 +224,9 @@ public final class FarLink implements FarNet.ClientSide {
             outbox.add(new FarNet.Stop(epoch, "the far store is off"));
             replied = false;
         }
+        if (diskFull) {
+            checkDisk(now);
+        }
         if (hello != null && !replied && running && now - stoppedAt > 6_000_000_000L) {
             reply(mc);
         }
@@ -207,6 +238,11 @@ public final class FarLink implements FarNet.ClientSide {
                     accepted = false;
                     stoppedAt = now;
                     declined = "stopped: " + stop.reason();
+                    if (stop.reason().equals(FarFeed.DISK_FULL)) {
+                        diskFull = true;
+                        diskFreed = false;
+                        diskCheckedAt = now;
+                    }
                     if (!stop.reason().equals("the far store is off")) {
                         mc.gui.getChat().addMessage(Component.literal("Shaders Companion: no more far terrain from this server (" + stop.reason() + ")")
                                 .withStyle(ChatFormatting.GRAY));

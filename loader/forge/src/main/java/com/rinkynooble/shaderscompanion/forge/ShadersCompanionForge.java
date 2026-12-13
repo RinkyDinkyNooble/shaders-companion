@@ -11,6 +11,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.ChunkDataEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -29,6 +30,7 @@ public final class ShadersCompanionForge {
         ShadersCompanion.init();
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onServerStopping);
+        MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onLevelUnload);
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onLogin);
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onLogout);
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onChangedDimension);
@@ -47,6 +49,12 @@ public final class ShadersCompanionForge {
 
     private static void onServerStopping(ServerStoppingEvent event) {
         FarShare.serverStopping();
+    }
+
+    private static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            FarShare.levelUnloaded(level);
+        }
     }
 
     private static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {

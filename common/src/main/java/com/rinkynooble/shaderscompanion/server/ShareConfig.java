@@ -6,8 +6,7 @@ import com.rinkynooble.shaderscompanion.config.ConfigSpec;
 /**
  * The server's far terrain sharing settings, saved in config/shaderscompanion-common.toml (a dedicated server's, or the
  * game's own for a singleplayer world opened to LAN). The file is read again when it changes (checked about once a
- * second while a server runs): kbpsTotal, updates, hideEnclosed and cacheMb apply at once, the others to each player
- * from the next time they enter a level.
+ * second while a server runs) and every setting applies at once, to the players online too.
  */
 public final class ShareConfig {
     public static final ConfigSpec SPEC;
@@ -24,8 +23,11 @@ public final class ShareConfig {
     static {
         ConfigSpec.Builder builder = new ConfigSpec.Builder();
         builder.comment("Far terrain sharing: a server with Shaders Companion sends its players who have the mod (and the far store on) the world's saved",
-                "chunks around them for their far terrain, so they see what has been explored without going there. Nothing is sent from player to",
-                "player, no chunk is generated for it, and a player can turn it down (/shaderscompanion far server deny).").push("farShare");
+                "chunks around them for their far terrain, so they see what has been explored without going there. That shows every such player",
+                "the land and the buildings on it out to the radius below, far past the view distance. Where players hide their bases from each",
+                "other, set enabled to false or name the dimension in excludedDimensions. Nothing is sent from player to player, no chunk is",
+                "generated for it, and a player can turn it down (/shaderscompanion far server deny).",
+                "The file is read again when you save it, and changes apply at once to the players online.").push("farShare");
         SHARE = builder
                 .comment("Share the world's saved chunks with players who have Shaders Companion.")
                 .define("enabled", true);
@@ -42,14 +44,16 @@ public final class ShareConfig {
                 .comment("Send new and changed chunks as the server saves them (about 10 seconds after a change) to players for whom they are far terrain.")
                 .define("updates", true);
         HIDE_ENCLOSED = builder
-                .comment("Before sending, replace every block that can't be seen from open air (enclosed on all six sides by full blocks) with the",
-                        "rock around it, so far terrain never carries ores or hidden rooms deep in the ground (anti x-ray). Ores on cave walls still show.")
+                .comment("Before sending, replace what can't be seen from outside with the rock around it (against x-ray): blocks with full blocks on",
+                        "all six sides, such as ores, and rooms closed in by full blocks that lie inside one chunk (16 x 16 blocks). Rooms that cross",
+                        "a chunk border or have a door or a window are sent as they are, with what stands in them, and so are ores on cave walls.",
+                        "This doesn't hide bases.")
                 .define("hideEnclosed", true);
         LAN = builder
                 .comment("Also share when a singleplayer world is opened to LAN (with the players who join it).")
                 .define("lan", true);
         EXCLUDED_DIMENSIONS = builder
-                .comment("Dimensions never shared, by id (minecraft:the_nether).")
+                .comment("Dimensions never shared, by id: [\"minecraft:the_nether\"].")
                 .defineListAllowEmpty(List.of("excludedDimensions"), List::of, entry -> entry instanceof String);
         CACHE_MB = builder
                 .comment("Memory for columns already packed for sending, in MB (players near each other get the same columns).")

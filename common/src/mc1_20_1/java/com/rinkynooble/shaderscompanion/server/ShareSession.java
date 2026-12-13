@@ -51,16 +51,25 @@ final class ShareSession {
     record Plan(int epoch, int centerX, int centerZ, long[] chunks, int[] stamps) {
     }
 
-    /** A packed column from the worker (empty data: not complete or not saved after all). */
+    /** A packed column from the worker (empty data: not complete or not saved after all; null: it couldn't be read). */
     record Ready(int epoch, long pos, int stamp, byte[] data) {
+    }
+
+    /** What the server shares of a level with its players: whether at all, and the most it gives (chunks, KB a second). */
+    record Terms(boolean shares, int radius, int kbps) {
     }
 
     final java.util.UUID id;
     ServerPlayer player;
-    int epoch;
+    /** The player's chunk, as of this tick ({@link #moved}). */
+    int chunkX;
+    int chunkZ;
+    /** Read by the worker, which leaves out what an older epoch asked for. */
+    volatile int epoch;
     ResourceKey<Level> dimension;
     SavedChunks saved;
-    boolean shares;
+    /** What the last hello offered. */
+    Terms terms;
     boolean accepted;
     int radius;
     long bytesPerSecond;
@@ -112,6 +121,9 @@ final class ShareSession {
     long ticked;
     long skippedNotFar;
     long skippedOffered;
+    long notRead;
+    /** Whether the log has said that this player takes far terrain. */
+    boolean logged;
 
     ShareSession(java.util.UUID id) {
         this.id = id;
@@ -119,26 +131,16 @@ final class ShareSession {
     }
 
     /** A new hello: everything of the level before is let go (what the worker still sends back carries the old epoch). */
-    void reset(ServerPlayer player, SavedChunks saved, boolean shares) {
+    void reset(ServerPlayer player, SavedChunks saved, Terms terms) {
         this.player = player;
         this.epoch++;
         this.dimension = player.level().dimension();
         this.saved = saved;
-        this.shares = shares;
-        accepted = false;
+        this.terms = terms;
+        moved();
+        stopSending();
         planning = false;
-        plan = null;
-        planAt = 0;
-        again.clear();
-        againStamps.clear();
-        offered.clear();
-        pushes.clear();
-        offerChunks = null;
-        offerStamps = null;
-        wanted.clear();
-        wantedStamps.clear();
         plans.clear();
-        ready.clear();
         inFlight = 0;
         tokens = 0;
     }
@@ -163,12 +165,10 @@ final class ShareSession {
         ready.clear();
     }
 
-    int chunkX() {
-        return player.chunkPosition().x;
-    }
-
-    int chunkZ() {
-        return player.chunkPosition().z;
+    /** Takes the player's place (each tick). */
+    void moved() {
+        chunkX = player.chunkPosition().x;
+        chunkZ = player.chunkPosition().z;
     }
 
     /**
@@ -178,12 +178,12 @@ final class ShareSession {
     boolean farFor(long pos, int viewDistance) {
         int cx = ChunkPos.getX(pos);
         int cz = ChunkPos.getZ(pos);
-        long dx = cx - chunkX();
-        long dz = cz - chunkZ();
+        long dx = cx - chunkX;
+        long dz = cz - chunkZ;
         if (dx * dx + dz * dz > (long) radius * radius) {
             return false;
         }
-        return !ChunkMap.isChunkInRange(cx, cz, chunkX(), chunkZ(), Math.max(1, viewDistance - 2));
+        return !ChunkMap.isChunkInRange(cx, cz, chunkX, chunkZ, Math.max(1, viewDistance - 2));
     }
 
     /** A new or changed column of the player's level, saved now: offered before the plan's (at most {@link #MAX_PUSHES} wait). */
@@ -220,17 +220,19 @@ final class ShareSession {
             var it = pushes.long2IntEntrySet().fastIterator();
             while (it.hasNext() && n < FarNet.MAX_OFFER) {
                 var e = it.next();
+                // Both read before the entry is removed: removing moves another one into its place
                 long pos = e.getLongKey();
+                int stamp = e.getIntValue();
                 int last = offered.get(pos);
                 if (last != Integer.MIN_VALUE && nowSeconds - last < PUSH_INTERVAL) {
                     // Offered not long ago: it waits (the newest save time kept)
                     continue;
                 }
                 it.remove();
-                if (farFor(pos, viewDistance) && last != e.getIntValue()) {
+                if (farFor(pos, viewDistance) && last != stamp) {
                     chunks[n] = pos;
-                    stamps[n++] = e.getIntValue();
-                    offered.put(pos, e.getIntValue());
+                    stamps[n++] = stamp;
+                    offered.put(pos, stamp);
                     pushesOffered++;
                 }
             }
@@ -274,8 +276,11 @@ final class ShareSession {
         return new FarNet.Offer(epoch, offerId, offerChunks, offerStamps);
     }
 
-    /** The client's answer to the offer out: its wanted columns join the reads' queue. */
-    void want(FarNet.Want message) {
+    /**
+     * The client's answer to the offer out: its wanted columns join the reads' queue. One it turned down counts as
+     * offered (it has it), unless the player has left it behind meanwhile: then it is offered again when they are back.
+     */
+    void want(FarNet.Want message, int viewDistance) {
         if (offerChunks == null || message.id() != offerId) {
             return;
         }
@@ -284,10 +289,19 @@ final class ShareSession {
                 wanted.enqueue(offerChunks[i]);
                 wantedStamps.enqueue(offerStamps[i]);
                 wantedTotal++;
+            } else if (!farFor(offerChunks[i], viewDistance)) {
+                notOffered(offerChunks[i], offerStamps[i]);
             }
         }
         offerChunks = null;
         offerStamps = null;
+    }
+
+    /** A column offered with this save time no longer counts as offered: a later plan offers it again. */
+    void notOffered(long pos, int stamp) {
+        if (offered.get(pos) == stamp) {
+            offered.remove(pos);
+        }
     }
 
     boolean offerOut() {
@@ -300,9 +314,7 @@ final class ShareSession {
      */
     void offerTimedOut() {
         for (int i = 0; i < offerChunks.length; i++) {
-            if (offered.get(offerChunks[i]) == offerStamps[i]) {
-                offered.remove(offerChunks[i]);
-            }
+            notOffered(offerChunks[i], offerStamps[i]);
             if (again.size() < FarNet.MAX_OFFER) {
                 again.enqueue(offerChunks[i]);
                 againStamps.enqueue(offerStamps[i]);

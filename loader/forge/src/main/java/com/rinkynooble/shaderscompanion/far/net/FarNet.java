@@ -121,7 +121,8 @@ public final class FarNet {
 
     /** Whether a player's game has the channel (else nothing is sent to it). */
     public static boolean present(ServerPlayer player) {
-        return CHANNEL.isRemotePresent(player.connection.connection);
+        // A mod's stand-in player has no connection
+        return player.connection != null && CHANNEL.isRemotePresent(player.connection.connection);
     }
 
     // Bounded reads
@@ -286,7 +287,10 @@ public final class FarNet {
         }
     }
 
-    /** Client to server: send nothing more for this level (the player turned it off, or the client's disk cap is reached). */
+    /**
+     * Client to server: send nothing more for this level (the player turned it off, or the client's disk cap is reached).
+     * The reason is for the server's log, so it is read without line breaks and other control characters.
+     */
     public record Stop(int epoch, String reason) {
         void write(FriendlyByteBuf buf) {
             buf.writeVarInt(epoch);
@@ -294,7 +298,7 @@ public final class FarNet {
         }
 
         static Stop read(FriendlyByteBuf buf) {
-            return new Stop(buf.readVarInt(), buf.readUtf(64));
+            return new Stop(buf.readVarInt(), buf.readUtf(64).replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", " "));
         }
     }
 

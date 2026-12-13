@@ -25,6 +25,10 @@ import net.minecraft.world.level.Level;
 final class ShareWorker {
     /** Reads of all players in flight, at most. */
     static final int MAX_READS = 32;
+    /** A read not answered for this long has failed: a level closed while the server runs never answers (seconds). */
+    private static final int READ_TIMEOUT = 60;
+    /** Failures the log has in full, the first ones; the status command counts them all. */
+    private static final int FAILURES_LOGGED = 10;
 
     private record Key(ResourceKey<Level> dimension, long pos, int stamp, boolean hide) {
     }
@@ -70,9 +74,15 @@ final class ShareWorker {
             try {
                 task.run();
             } catch (Throwable t) {
-                failures++;
-                ShadersCompanion.LOGGER.warn("Shaders Companion far share: a task failed", t);
+                failed("a task", t);
             }
+        }
+    }
+
+    private void failed(String what, Throwable error) {
+        failures++;
+        if (failures <= FAILURES_LOGGED) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion far share: {} failed{}", what, failures == FAILURES_LOGGED ? " (the last one logged; /farshare counts them)" : "", error);
         }
     }
 
@@ -82,6 +92,9 @@ final class ShareWorker {
      */
     void plan(ShareSession session, int epoch, SavedChunks saved, int centerX, int centerZ, int radius) {
         tasks.add(() -> {
+            if (session.epoch != epoch) {
+                return;
+            }
             long[][] chunks = {new long[1024]};
             int[][] stamps = {new int[1024]};
             int[] n = {0};
@@ -100,7 +113,7 @@ final class ShareWorker {
                     }
                 });
             } catch (java.io.IOException e) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion far share: reading {}'s region files failed: {}", saved.level.dimension().location(), e.toString());
+                failed("reading the region files of " + saved.level.dimension().location(), e);
             }
             long[] order = SavedChunks.nearestFirst(chunks[0], n[0], centerX, centerZ, radius);
             int[] orderStamps = new int[order.length];
@@ -116,41 +129,43 @@ final class ShareWorker {
     /**
      * Packs a wanted column for a player: from the cache, or read through the server's chunk storage, checked (complete
      * and lit, brought up to the game's version) and packed. Not complete or not saved: an empty column (the client
-     * records the time and asks again only once it is saved again).
+     * records the time and asks again only once it is saved again). One that can't be read goes back as null.
      */
     void pack(ShareSession session, int epoch, SavedChunks saved, long pos, int stamp, boolean hide) {
         reads.incrementAndGet();
         session.reads.incrementAndGet();
         Key key = new Key(saved.level.dimension(), pos, stamp, hide);
         tasks.add(() -> {
+            if (session.epoch != epoch) {
+                done(session, null);
+                return;
+            }
             byte[] hit = cache.get(key);
             if (hit != null) {
                 cacheHits++;
-                done(session, epoch, pos, stamp, hit);
+                done(session, new ShareSession.Ready(epoch, pos, stamp, hit));
                 return;
             }
             java.util.concurrent.CompletableFuture<java.util.Optional<CompoundTag>> read;
             try {
-                read = saved.read(pos);
+                read = saved.read(pos).copy().orTimeout(READ_TIMEOUT, java.util.concurrent.TimeUnit.SECONDS);
             } catch (RuntimeException e) {
-                done(session, epoch, pos, stamp, new byte[0]);
-                return;
+                read = java.util.concurrent.CompletableFuture.failedFuture(e);
             }
             read.whenComplete((tag, error) -> tasks.add(() -> {
-                byte[] data = new byte[0];
+                // Null: not read. It is neither kept nor sent, so it is offered again
+                byte[] data = null;
                 try {
-                    if (error == null && tag != null && tag.isPresent() && !stopped) {
-                        data = packColumn(saved, tag.get(), pos, hide);
+                    if (error != null) {
+                        throw error;
                     }
-                    if (error == null) {
-                        // Kept even when empty (not complete): the next player near it isn't read for it again
-                        keep(key, data);
-                    }
-                } catch (RuntimeException e) {
-                    failures++;
-                    ShadersCompanion.LOGGER.warn("Shaders Companion far share: packing chunk {}, {} failed: {}", ChunkPos.getX(pos), ChunkPos.getZ(pos), e.toString());
+                    data = tag.isPresent() ? packColumn(saved, tag.get(), pos, hide) : new byte[0];
+                    // Kept even when empty (not complete): the next player near it isn't read for it again
+                    keep(key, data);
+                } catch (Throwable t) {
+                    failed("packing chunk " + ChunkPos.getX(pos) + ", " + ChunkPos.getZ(pos) + " of " + saved.level.dimension().location(), t);
                 } finally {
-                    done(session, epoch, pos, stamp, data);
+                    done(session, new ShareSession.Ready(epoch, pos, stamp, data));
                 }
             }));
         });
@@ -174,10 +189,13 @@ final class ShareWorker {
         return data;
     }
 
-    private void done(ShareSession session, int epoch, long pos, int stamp, byte[] data) {
+    /** A read is over, with the column for the session (null: nobody waits for it). */
+    private void done(ShareSession session, ShareSession.Ready ready) {
         reads.decrementAndGet();
         session.reads.decrementAndGet();
-        session.ready.add(new ShareSession.Ready(epoch, pos, stamp, data));
+        if (ready != null) {
+            session.ready.add(ready);
+        }
     }
 
     private void keep(Key key, byte[] data) {

@@ -21,8 +21,8 @@ import net.minecraft.world.level.ChunkPos;
  * which lets the server send the next ones: the server can't send faster than this worker stores.
  * <p>
  * Disk: what one server's stores take together (all its worlds and dimensions, {@code mp-<address>*}) is capped by
- * {@code farServerDiskMb}; past it nothing more is asked for and the server is told to stop. Taking from a server also
- * pauses while the disk has less than {@link #LOW_DISK} free, and goes on once it has {@link #DISK_OK}.
+ * {@code farServerDiskMb}; past it, or while the disk has less than {@link #LOW_DISK} free, nothing more is asked for and
+ * the server is told to stop. After a full disk it is asked again once {@link #DISK_OK} is free ({@link FarLink}).
  */
 final class FarFeed {
     /** Columns asked for and not arrived yet, at most (an offer past it is answered with nothing). */
@@ -41,6 +41,8 @@ final class FarFeed {
     private boolean lowDisk;
     private long freeCheckedAt;
     private boolean stopSent;
+    /** The reason for a stop that ends by itself. */
+    static final String DISK_FULL = "the disk has less than 2 GB free";
 
     // Statistics (worker thread; published by FarWorker)
     long offered;
@@ -83,7 +85,7 @@ final class FarFeed {
                 lowDisk = false;
             }
         }
-        return lowDisk ? "the disk has less than 2 GB free" : null;
+        return lowDisk ? DISK_FULL : null;
     }
 
     /**
@@ -120,17 +122,11 @@ final class FarFeed {
         return new FarNet.Want(epoch, offer.id(), bits);
     }
 
-    /** Whether the server should be told to stop now (the cap was reached; told once). */
+    /** Why the server should be told to stop now, or null (told once). */
     String stopNow(FarNodes store, long now) {
-        if (stopSent) {
-            return null;
-        }
-        String cap = capReason(store, now);
-        if (cap != null && !lowDisk) {
-            stopSent = true;
-            return cap;
-        }
-        return null;
+        String cap = stopSent ? null : capReason(store, now);
+        stopSent |= cap != null;
+        return cap;
     }
 
     /** A column arrived (worker thread): stored when it was asked for and reads cleanly. */
