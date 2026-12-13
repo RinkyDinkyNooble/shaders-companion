@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,8 +17,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import net.minecraft.world.level.block.Blocks;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /** A read or write that fails costs time, never what is stored, and the store goes on once the disk works again. */
@@ -29,14 +32,14 @@ class FailingDiskTest {
     private static void block(Path file) throws IOException {
         Files.createDirectories(file.getParent());
         if (Files.exists(file)) {
-            Files.move(file, file.resolveSibling("aside"));
+            Files.move(file, file.resolveSibling("aside." + file.getFileName()));
         }
         Files.createDirectory(file);
     }
 
     private static void unblock(Path file) throws IOException {
         Files.delete(file);
-        Path aside = file.resolveSibling("aside");
+        Path aside = file.resolveSibling("aside." + file.getFileName());
         if (Files.exists(aside)) {
             Files.move(aside, file);
         }
@@ -88,6 +91,81 @@ class FailingDiskTest {
         assertNull(store.nodes.diskTrouble());
         store.reopen();
         store.assertStored(first, second, elsewhere);
+    }
+
+    /** The import stamps as they are in the folder. */
+    private LongSet stamped() {
+        return new FarDisk(folder, new StateIds(), new BiomeIds(), TestStore.MIN_Y, TestStore.MAX_Y).readStamps(FarDisk.IMPORTED).keySet();
+    }
+
+    @Test
+    void aFileThatStaysUnwritableHoldsNothingElseBack() throws IOException {
+        TestStore store = new TestStore(folder);
+        block(region(0));
+        store.ingest(TestStore.section(0, 2, 0, Blocks.STONE, 1), TestStore.section(40, 2, 0, Blocks.STONE, 2));
+        store.nodes.markImported(Node.columnKey(0, 0), 1234);
+        store.nodes.markImported(Node.columnKey(40, 0), 1234);
+        store.pass(400);
+        assertNotNull(store.nodes.diskTrouble());
+        assertEquals(Set.of(Node.columnKey(40, 0)), stamped(), "what isn't on the disk isn't stamped");
+        // It is tried again in some minutes; the rest goes on
+        store.ingest(TestStore.section(60, 2, 0, Blocks.DIRT, 3));
+        store.nodes.markImported(Node.columnKey(60, 0), 1234);
+        store.nodes.stored.disk.lost.add(Node.key(1, 10, 0, 0));
+        store.pass(60);
+        assertNotNull(store.nodes.diskTrouble());
+        assertTrue(Files.isRegularFile(folder.resolve("L0").resolve("r.3.0.scf")));
+        assertEquals(Set.of(Node.columnKey(40, 0), Node.columnKey(60, 0)), stamped());
+        assertEquals(0, store.nodes.rebuildsWaiting(), "a damaged node is built again meanwhile");
+        unblock(region(0));
+        store.pass(311);
+        assertEquals(Set.of(Node.columnKey(0, 0), Node.columnKey(40, 0), Node.columnKey(60, 0)), stamped());
+        assertEquals(2, store.chat.size(), () -> "that it fails, and that it works again: " + store.chat);
+        store.reopen();
+        store.assertStored(TestStore.section(0, 2, 0, Blocks.STONE, 1), TestStore.section(40, 2, 0, Blocks.STONE, 2), TestStore.section(60, 2, 0, Blocks.DIRT, 3));
+    }
+
+    @Test
+    @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void whatIsGivenUpForOneFileIsMadeAgain() throws IOException {
+        TestStore store = new TestStore(folder);
+        block(region(1));
+        store.nodes.stored.memoryBytes = 0;
+        store.nodes.setCacheMb(0);
+        CapturedSection[] sections = new CapturedSection[40];
+        for (int i = 0; i < sections.length; i++) {
+            sections[i] = TestStore.section(i % 16, 2, i / 16, Blocks.STONE, i);
+        }
+        store.ingest(sections);
+        store.pass(60);
+        assertTrue(store.nodes.dropped[1] > 0);
+        assertEquals(0, store.nodes.dropped[0] + store.nodes.dropped[2], "the other files' nodes are written");
+        unblock(region(1));
+        store.pass(330);
+        store.nodes.setCacheMb(64);
+        store.reopen();
+        assertEquals(0, store.nodes.rebuildsWaiting());
+        store.assertStored(sections);
+        CrashedStoreTest.assertLevelsAgree(store);
+    }
+
+    @Test
+    void aFileThatStaysUnreadableHoldsNoOtherBack() throws IOException {
+        TestStore store = new TestStore(folder);
+        store.ingest(TestStore.section(0, 2, 0, Blocks.STONE, 1), TestStore.section(40, 2, 0, Blocks.STONE, 2));
+        store.nodes.close();
+        Path other = folder.resolve("L0").resolve("r.2.0.scf");
+        block(region(0));
+        block(other);
+        store.open();
+        assertNull(store.at(0, 5, 40, 5));
+        assertNull(store.at(0, 40 * 16 + 5, 40, 5));
+        List<Long> told = new ArrayList<>();
+        store.nodes.changeListener = told::add;
+        unblock(other);
+        store.pass(60);
+        assertEquals(List.of(Node.key(0, 20, 1, 0)), told);
+        assertNotNull(store.at(0, 40 * 16 + 5, 40, 5));
     }
 
     @Test
@@ -207,6 +285,10 @@ class FailingDiskTest {
             @Override
             public void dropped(long key, EncodedNode node) {
                 dropped.add(key);
+            }
+
+            @Override
+            public void writableAgain() {
             }
 
             @Override

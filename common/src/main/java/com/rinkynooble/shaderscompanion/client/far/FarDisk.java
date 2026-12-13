@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -543,8 +544,13 @@ final class FarDisk {
         return stamps;
     }
 
-    /** Writes a stamp file (to a new file, then moved over the old one). */
-    void writeStamps(String file, Long2IntOpenHashMap stamps) throws IOException {
+    /** Writes a stamp file without those of some columns (to a new file, then moved over the old one). */
+    void writeStamps(String file, Long2IntOpenHashMap all, LongSet without) throws IOException {
+        Long2IntOpenHashMap stamps = all;
+        if (!without.isEmpty()) {
+            stamps = all.clone();
+            stamps.keySet().removeAll(without);
+        }
         Path temporary = folder.resolve(file + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temporary)))) {
             out.writeInt(STAMPS_MAGIC);

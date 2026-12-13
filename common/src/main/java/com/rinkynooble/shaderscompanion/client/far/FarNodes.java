@@ -95,6 +95,8 @@ final class FarNodes {
     private final Long2ByteRBTreeMap unfinished = new Long2ByteRBTreeMap();
     /** Children of such nodes that couldn't be read. */
     private final LongOpenHashSet unreadChildren = new LongOpenHashSet();
+    /** Coarser nodes given up while they couldn't be written: unfinished again once they can. */
+    private final LongOpenHashSet givenUp = new LongOpenHashSet();
     /** Chunk columns with at least one section stored. */
     final LongOpenHashSet explored = new LongOpenHashSet();
     /** Chunk columns the client showed this session. */
@@ -113,6 +115,8 @@ final class FarNodes {
      */
     final Long2IntOpenHashMap servedAt;
     private boolean servedChanged;
+    /** The columns left out of the stamps when they were last written, as their level-0 nodes weren't on the disk. */
+    private int stampsLeftOut;
     private long lastWrite;
     private boolean changedSinceWrite;
 
@@ -325,7 +329,9 @@ final class FarNodes {
         @Override
         public void dropped(long key, EncodedNode node) {
             dropped[Node.keyLevel(key)]++;
-            if (stored.disk != null) {
+            if (stored.disk != null && Node.keyLevel(key) > 0) {
+                givenUp.add(key);
+            } else if (stored.disk != null) {
                 // The disk has an older copy, if any
                 lose(key);
             } else if (node.hashes() != null) {
@@ -333,6 +339,12 @@ final class FarNodes {
                     sectionsStored -= hash != 0 ? 1 : 0;
                 }
             }
+        }
+
+        @Override
+        public void writableAgain() {
+            givenUp.forEach(FarNodes.this::lose);
+            givenUp.clear();
         }
 
         @Override
@@ -346,6 +358,7 @@ final class FarNodes {
             for (long key : unreadChildren) {
                 StoreJournal.add(into, Node.parentKey(key), 1 << Node.octantInParent(key));
             }
+            givenUp.forEach(key -> into.put(key, (byte) 0xFF));
             for (Node node : cache.values()) {
                 StoreJournal.add(into, node.key, node.dirtyOctants | node.changedOctants);
             }
@@ -378,7 +391,7 @@ final class FarNodes {
     }
 
     int rebuildsWaiting() {
-        return rebuildsDue.size() + unfinished.size();
+        return rebuildsDue.size() + unfinished.size() + givenUp.size();
     }
 
     long bytesInMemory() {
@@ -508,7 +521,7 @@ final class FarNodes {
             stored.leaving(node);
         }
         if (stored.batchFull(now)) {
-            stored.write(now);
+            stored.write(now, false);
         }
     }
 
@@ -820,20 +833,22 @@ final class FarNodes {
         if (!rebuildsDue.isEmpty()) {
             wait = Math.min(wait, rebuildsDue.get(rebuildsDue.firstLongKey()) - now);
         }
-        if (stored.disk != null && somethingToWrite()) {
-            wait = Math.min(wait, Math.max(lastWrite + WRITE_INTERVAL - now, stored.nanosUntilWrite(now)));
-        }
-        return Math.max(0, wait);
+        return Math.max(0, Math.min(wait, nanosUntilWrite(now)));
     }
 
-    private boolean somethingToWrite() {
-        return changedSinceWrite || !stored.nothingWaits() || importedChanged || servedChanged;
+    /** Nanoseconds until something is to be written (Long.MAX_VALUE: nothing is). */
+    private long nanosUntilWrite(long now) {
+        if (stored.disk == null) {
+            return Long.MAX_VALUE;
+        }
+        boolean changed = changedSinceWrite || importedChanged || servedChanged;
+        return Math.max(lastWrite + WRITE_INTERVAL - now, changed ? stored.nanosUntilWritable(now) : stored.nanosUntilWrite(now));
     }
 
     /** Writes the changed nodes when it is time (every {@link #WRITE_INTERVAL}), and looks again at what couldn't be read. */
     void writeWhenDue(long now) {
         stored.retryReads(now);
-        if (now - lastWrite >= WRITE_INTERVAL && somethingToWrite() && stored.writable(now)) {
+        if (nanosUntilWrite(now) <= 0) {
             writeChanged(now, false);
         }
     }
@@ -861,16 +876,20 @@ final class FarNodes {
         servedChanged = true;
     }
 
+    /** Writes the stamps that changed; those of columns whose nodes still wait are left out until they are on the disk. */
     private void writeStamps() {
+        LongOpenHashSet unwritten = stored.unwrittenColumns();
+        boolean others = unwritten.size() != stampsLeftOut;
         try {
-            if (importedChanged) {
-                stored.disk.writeStamps(FarDisk.IMPORTED, importedAt);
+            if (importedChanged || others && !importedAt.isEmpty()) {
+                stored.disk.writeStamps(FarDisk.IMPORTED, importedAt, unwritten);
                 importedChanged = false;
             }
-            if (servedChanged) {
-                stored.disk.writeStamps(FarDisk.SERVED, servedAt);
+            if (servedChanged || others && !servedAt.isEmpty()) {
+                stored.disk.writeStamps(FarDisk.SERVED, servedAt, unwritten);
                 servedChanged = false;
             }
+            stampsLeftOut = unwritten.size();
         } catch (IOException e) {
             // The stamps only save reading chunks again
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: writing the import stamps of {} {} failed: {}", world, dimension, e.toString());
@@ -878,24 +897,24 @@ final class FarNodes {
     }
 
     /**
-     * Writes every changed node in memory (but those waiting for a rebuild, unless {@code all}) and, once everything is on
-     * the disk, the stamps: a stamp never says a column is stored when it isn't.
+     * Writes every changed node in memory (but those waiting for a rebuild, unless {@code last}: the store closes) and then
+     * the stamps: a stamp never says a column is stored when it isn't.
      */
-    private void writeChanged(long now, boolean all) {
+    private void writeChanged(long now, boolean last) {
         for (Node node : cache.values()) {
-            if (node.dirty && (all || !rebuildsDue.containsKey(node.key))) {
+            if (node.dirty && (last || !rebuildsDue.containsKey(node.key))) {
                 if (stored.put(node)) {
                     resize(node, Node::tryCompact);
                 }
                 written++;
                 if (stored.batchFull(now)) {
-                    stored.write(now);
+                    stored.write(now, false);
                 }
             }
         }
         changedSinceWrite = false;
         lastWrite = now;
-        if (stored.write(now)) {
+        if (stored.write(now, last)) {
             writeStamps();
         }
     }
@@ -924,7 +943,7 @@ final class FarNodes {
         }
         long rebuilt = System.nanoTime();
         writeChanged(start, true);
-        stored.close(start);
+        stored.closing();
         ShadersCompanion.LOGGER.info("Shaders Companion far store: closed {} {} ({} rebuilds waiting, run in {} ms; written in {} ms): {} sections stored, {} MB in {} region files",
                 world, dimension, waiting, (rebuilt - start) / 1_000_000, (System.nanoTime() - rebuilt) / 1_000_000, sectionsStored, stored.disk.fileBytes >> 20,
                 stored.disk.regionFiles);

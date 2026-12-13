@@ -46,7 +46,7 @@ class CrashedStoreTest {
     }
 
     /** Every coarser level holds exactly what its children would make of it again. */
-    private static void assertLevelsAgree(TestStore store) {
+    static void assertLevelsAgree(TestStore store) {
         for (int level = 1; level < Node.LEVELS; level++) {
             int size = Node.SIZE << level;
             for (int x = Math.floorDiv(-200, size); x <= Math.floorDiv(200, size); x++) {
