@@ -499,6 +499,7 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, read
 
 The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
 
+- Mirror textures (in development after 4.0.0, Minecraft 1.20.1): they hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. The rain cover is 1 x 1 while it isn't written.
 - Lattice block colours (in development after 4.0.0, Minecraft 1.20.1): `lattice_cells` has a second channel, `lattice_info` texel 5 names it; the first channel and the lattice's protocol are as before.
 - Fog protocol 3 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog"): styles of layers, weights per biome, the flow, closed vehicles, where it rains. Protocols 1 and 2 were in test builds only.
 - Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").

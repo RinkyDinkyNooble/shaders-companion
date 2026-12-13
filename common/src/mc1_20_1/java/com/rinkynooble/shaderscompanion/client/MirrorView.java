@@ -191,7 +191,7 @@ final class MirrorView {
     private static void drawTiles(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
         int width = tileWidth * tilesFor(activePlanes());
         if (target.ensureSize(width, tileHeight)) {
-            ShadersCompanion.LOGGER.info("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, tiles, slots, tileWidth, tileHeight);
+            ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, tiles, slots, tileWidth, tileHeight);
         }
         if (behind) {
             behindTarget.ensureSize(width, tileHeight);
