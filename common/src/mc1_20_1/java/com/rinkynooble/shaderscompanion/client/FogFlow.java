@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -38,6 +40,12 @@ final class FogFlow {
     /** The window moves in steps of this many blocks. */
     private static final int SNAP = 4;
     private static final int MOST_MOVERS = 16;
+    /**
+     * The fastest wind the flow runs with, in blocks a second. The air in it goes no faster than 8 along an axis (MOST in
+     * fog_flow.csh), which leaves room for the gusts and eddies of this one; a faster wind blows as this one near the
+     * camera, and only the fog's drift, which the pack adds, goes with all of it.
+     */
+    private static final double FASTEST_WIND = 5.0;
     /** Slower things don't count, and faster ones have been teleported (blocks a second). */
     private static final double SLOWEST = 1.0;
     private static final double FASTEST = 400.0;
@@ -336,8 +344,9 @@ final class FogFlow {
         if (!first && owed < STEP && !viewShown) {
             return;
         }
-        windX = (float) wind[0];
-        windZ = (float) wind[1];
+        double slowed = Math.min(1.0, FASTEST_WIND / Math.max(Math.hypot(wind[0], wind[1]), 1.0E-3));
+        windX = (float) (wind[0] * slowed);
+        windZ = (float) (wind[1] * slowed);
         pass.begin();
         try {
             if (first) {
@@ -368,7 +377,7 @@ final class FogFlow {
         minX = x;
         minY = y;
         minZ = z;
-        gatherMovers(level, partialTick);
+        gatherMovers(level, camera, partialTick);
         gatherBlasts();
         pass.startTimer();
 
@@ -424,54 +433,57 @@ final class FogFlow {
         steps++;
     }
 
-    /** What moves through the window, nearest the middle first as the level lists them, riders left to what they ride. */
-    private static void gatherMovers(ClientLevel level, float partialTick) {
+    /** What moves through the window, riders left to what they ride: in a crowd those that push the air most from where the camera is. */
+    private static void gatherMovers(ClientLevel level, Vec3 camera, float partialTick) {
         movers = 0;
         Arrays.fill(moverAt, 0.0F);
         AABB window = window();
-        Minecraft mc = Minecraft.getInstance();
-        Entity viewer = mc.getCameraEntity();
-        Entity own = viewer == null || mc.gameRenderer.getMainCamera().isDetached() ? null : viewer.getRootVehicle();
+        List<Entity> moving = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (movers == MOST_MOVERS) {
-                break;
-            }
-            if (entity.isPassenger() || entity.isSpectator()) {
-                continue;
-            }
-            double vx = (entity.getX() - entity.xo) * 20.0;
-            double vy = (entity.getY() - entity.yo) * 20.0;
-            double vz = (entity.getZ() - entity.zo) * 20.0;
-            double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-            AABB box = entity.getBoundingBox();
-            if (speed < SLOWEST || speed > FASTEST || !box.intersects(window)) {
-                continue;
-            }
-            int i = movers++ * 4;
-            // Where it is drawn this frame: its box is the tick's
-            double behind = partialTick - 1.0;
-            moverAt[i] = (float) ((box.minX + box.maxX) * 0.5 + vx * 0.05 * behind - minX);
-            moverAt[i + 1] = (float) ((box.minY + box.maxY) * 0.5 + vy * 0.05 * behind - minY);
-            moverAt[i + 2] = (float) ((box.minZ + box.maxZ) * 0.5 + vz * 0.05 * behind - minZ);
-            float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
-            moverAt[i + 3] = 0.5F * parts * parts;
-            // The faster it goes, the wider the air it takes along
-            float wide = (float) Math.min(1.5, speed * 0.05);
-            moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
-            moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
-            moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
-            moverSpeed[i] = (float) vx;
-            moverSpeed[i + 1] = (float) vy;
-            moverSpeed[i + 2] = (float) vz;
-            if (entity == own) {
-                // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
-                // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
-                double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
-                moverAt[i] -= (float) (vx / speed * reach);
-                moverAt[i + 1] -= (float) (vy / speed * reach);
-                moverAt[i + 2] -= (float) (vz / speed * reach);
+            double speed = velocity(entity).length();
+            if (!entity.isPassenger() && !entity.isSpectator() && speed >= SLOWEST && speed <= FASTEST && entity.getBoundingBox().intersects(window)) {
+                moving.add(entity);
             }
         }
+        Minecraft mc = Minecraft.getInstance();
+        Entity viewer = mc.getCameraEntity();
+        Entity seenFrom = viewer == null || mc.gameRenderer.getMainCamera().isDetached() ? null : viewer.getRootVehicle();
+        for (Entity entity : Movers.strongest(moving, MOST_MOVERS, viewer, camera)) {
+            addMover(entity, entity == seenFrom, partialTick);
+        }
+    }
+
+    /** Blocks a second over the last tick. */
+    private static Vec3 velocity(Entity entity) {
+        return new Vec3((entity.getX() - entity.xo) * 20.0, (entity.getY() - entity.yo) * 20.0, (entity.getZ() - entity.zo) * 20.0);
+    }
+
+    private static void addMover(Entity entity, boolean seenFrom, float partialTick) {
+        int i = movers++ * 4;
+        Vec3 velocity = velocity(entity);
+        double speed = velocity.length();
+        AABB box = entity.getBoundingBox();
+        // The faster it goes, the wider the air it takes along
+        float wide = (float) Math.min(1.5, speed * 0.05);
+        moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
+        moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
+        moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
+        moverSpeed[i] = (float) velocity.x;
+        moverSpeed[i + 1] = (float) velocity.y;
+        moverSpeed[i + 2] = (float) velocity.z;
+        // Where it is drawn this frame: its box is the tick's
+        Vec3 at = box.getCenter().add(velocity.scale(0.05 * (partialTick - 1.0)));
+        if (seenFrom) {
+            // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
+            // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
+            double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
+            at = at.subtract(velocity.scale(reach / speed));
+        }
+        float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
+        moverAt[i] = (float) (at.x - minX);
+        moverAt[i + 1] = (float) (at.y - minY);
+        moverAt[i + 2] = (float) (at.z - minZ);
+        moverAt[i + 3] = 0.5F * parts * parts;
     }
 
     // The debug view
