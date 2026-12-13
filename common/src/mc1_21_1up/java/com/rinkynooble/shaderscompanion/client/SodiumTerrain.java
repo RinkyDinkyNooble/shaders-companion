@@ -17,6 +17,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRend
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.irisshaders.iris.vertices.sodium.terrain.XHFPModelVertexType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -58,6 +59,8 @@ public final class SodiumTerrain {
     private static IntBuffer drawCounts;
     private static IntBuffer drawBaseVertices;
     private static PointerBuffer drawOffsets;
+    /** The indices of the largest draw {@link #gather} put there. */
+    private static int mostElements;
 
     /** The terrain vertex format last checked, its attributes (null when it can't be drawn; an optional one may be null) and why not. */
     private static ChunkVertexType checkedVertexType;
@@ -216,9 +219,7 @@ public final class SodiumTerrain {
         applyAttributes();
         GL20C.glUniform1i(uHasNormal, vertexAttributes[NORMAL_ATTRIBUTE] != null ? 1 : 0);
 
-        int originBlockX = (int) Math.floor(origin.x);
-        int originBlockY = (int) Math.floor(origin.y);
-        int originBlockZ = (int) Math.floor(origin.z);
+        BlockPos originBlock = BlockPos.containing(origin);
         TerrainRenderPass[] passes = translucent
                 ? new TerrainRenderPass[]{DefaultTerrainRenderPasses.TRANSLUCENT}
                 : new TerrainRenderPass[]{DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT};
@@ -242,74 +243,7 @@ public final class SodiumTerrain {
                     continue;
                 }
 
-                int draws = 0;
-                int maxElements = 0;
-                for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
-                    long mesh = storage.getDataPointer(index);
-                    int slices = SectionRenderDataUnsafe.getSliceMask(mesh);
-                    if (slices == 0) {
-                        continue;
-                    }
-                    int chunkX = region.getChunkX() + LocalSectionIndex.unpackX(index);
-                    int chunkY = region.getChunkY() + LocalSectionIndex.unpackY(index);
-                    int chunkZ = region.getChunkZ() + LocalSectionIndex.unpackZ(index);
-                    double sx = (chunkX << 4) - camera.x;
-                    double sy = (chunkY << 4) - camera.y;
-                    double sz = (chunkZ << 4) - camera.z;
-                    if (!seen.visible(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0)) {
-                        continue;
-                    }
-                    if (!pass.isTranslucent()) {
-                        slices &= visibleFacings(originBlockX, originBlockY, originBlockZ, chunkX, chunkY, chunkZ);
-                        if (slices == 0) {
-                            continue;
-                        }
-                    }
-                    if (draws + ModelQuadFacing.COUNT > MAX_DRAWS) {
-                        break;
-                    }
-                    ViewRenderer.sectionsDrawn++;
-                    long baseVertex = SectionRenderDataUnsafe.getBaseVertex(mesh);
-                    if (regionIndices && SectionRenderDataUnsafe.isLocalIndex(mesh)) {
-                        // A sorted section: its own indices, one run per facing in facing order
-                        long element = SectionRenderDataUnsafe.getBaseElement(mesh);
-                        for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
-                            long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, facing);
-                            int elements = (int) ((vertices >> 2) * 6L);
-                            if (elements > 0 && (slices >> facing & 1) != 0) {
-                                drawCounts.put(draws, elements);
-                                drawBaseVertices.put(draws, (int) baseVertex);
-                                drawOffsets.put(draws, element << 2);
-                                draws++;
-                                maxElements = Math.max(maxElements, elements);
-                                ViewRenderer.quadsDrawn += elements / 6;
-                            }
-                            baseVertex += vertices;
-                            element += elements;
-                        }
-                    } else {
-                        // Quads in the order of the section's facing list, all indexed by the same quad pattern
-                        long patternOffset = regionIndices ? SectionRenderDataUnsafe.getBaseElement(mesh) << 2 : 0L;
-                        long facingList = SectionRenderDataUnsafe.getFacingList(mesh);
-                        for (int slot = 0; slot < ModelQuadFacing.COUNT; slot++) {
-                            long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, slot);
-                            if (vertices == 0L) {
-                                continue;
-                            }
-                            int facing = (int) (facingList >>> slot * 8 & 0xFFL);
-                            int elements = (int) ((vertices >> 2) * 6L);
-                            if ((slices >> facing & 1) != 0) {
-                                drawCounts.put(draws, elements);
-                                drawBaseVertices.put(draws, (int) baseVertex);
-                                drawOffsets.put(draws, patternOffset);
-                                draws++;
-                                maxElements = Math.max(maxElements, elements);
-                                ViewRenderer.quadsDrawn += elements / 6;
-                            }
-                            baseVertex += vertices;
-                        }
-                    }
-                }
+                int draws = gather(region, storage, pass.isTranslucent(), regionIndices, seen, camera, originBlock);
                 if (draws == 0) {
                     continue;
                 }
@@ -325,7 +259,7 @@ public final class SodiumTerrain {
                     boundElements = elementBuffer;
                 }
                 if (!regionIndices) {
-                    QuadIndices.ensure(maxElements / 6);
+                    QuadIndices.ensure(mostElements / 6);
                 }
                 GL20C.glUniform3f(uRegionOffset, (float) (region.getOriginX() - origin.x), (float) (region.getOriginY() - origin.y),
                         (float) (region.getOriginZ() - origin.z));
@@ -342,6 +276,80 @@ public final class SodiumTerrain {
         if (boundElements != QuadIndices.buffer()) {
             QuadIndices.bind();
         }
+    }
+
+    /**
+     * Puts the draws of a region's chunk meshes that a view can see into the draw buffers, one per quad facing that can face
+     * the view's origin; returns how many ({@link #mostElements}: the indices of the largest).
+     */
+    private static int gather(RenderRegion region, SectionRenderDataStorage storage, boolean translucent, boolean regionIndices, BoxTest seen, Vec3 camera, BlockPos origin) {
+        int draws = 0;
+        mostElements = 0;
+        for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
+            long mesh = storage.getDataPointer(index);
+            int slices = SectionRenderDataUnsafe.getSliceMask(mesh);
+            if (slices == 0) {
+                continue;
+            }
+            int chunkX = region.getChunkX() + LocalSectionIndex.unpackX(index);
+            int chunkY = region.getChunkY() + LocalSectionIndex.unpackY(index);
+            int chunkZ = region.getChunkZ() + LocalSectionIndex.unpackZ(index);
+            double sx = (chunkX << 4) - camera.x;
+            double sy = (chunkY << 4) - camera.y;
+            double sz = (chunkZ << 4) - camera.z;
+            if (!seen.visible(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0)) {
+                continue;
+            }
+            if (!translucent) {
+                slices &= visibleFacings(origin, chunkX, chunkY, chunkZ);
+                if (slices == 0) {
+                    continue;
+                }
+            }
+            if (draws + ModelQuadFacing.COUNT > MAX_DRAWS) {
+                break;
+            }
+            ViewRenderer.sectionsDrawn++;
+            long baseVertex = SectionRenderDataUnsafe.getBaseVertex(mesh);
+            if (regionIndices && SectionRenderDataUnsafe.isLocalIndex(mesh)) {
+                // A sorted section: its own indices, one run per facing in facing order
+                long element = SectionRenderDataUnsafe.getBaseElement(mesh);
+                for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+                    long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, facing);
+                    int elements = (int) ((vertices >> 2) * 6L);
+                    if (elements > 0 && (slices >> facing & 1) != 0) {
+                        put(draws++, elements, baseVertex, element << 2);
+                    }
+                    baseVertex += vertices;
+                    element += elements;
+                }
+            } else {
+                // Quads in the order of the section's facing list, all indexed by the same quad pattern
+                long patternOffset = regionIndices ? SectionRenderDataUnsafe.getBaseElement(mesh) << 2 : 0L;
+                long facingList = SectionRenderDataUnsafe.getFacingList(mesh);
+                for (int slot = 0; slot < ModelQuadFacing.COUNT; slot++) {
+                    long vertices = SectionRenderDataUnsafe.getVertexCount(mesh, slot);
+                    if (vertices == 0L) {
+                        continue;
+                    }
+                    int facing = (int) (facingList >>> slot * 8 & 0xFFL);
+                    int elements = (int) ((vertices >> 2) * 6L);
+                    if ((slices >> facing & 1) != 0) {
+                        put(draws++, elements, baseVertex, patternOffset);
+                    }
+                    baseVertex += vertices;
+                }
+            }
+        }
+        return draws;
+    }
+
+    private static void put(int draw, int elements, long baseVertex, long indexOffset) {
+        drawCounts.put(draw, elements);
+        drawBaseVertices.put(draw, (int) baseVertex);
+        drawOffsets.put(draw, indexOffset);
+        mostElements = Math.max(mostElements, elements);
+        ViewRenderer.quadsDrawn += elements / 6;
     }
 
     /**
@@ -383,17 +391,17 @@ public final class SodiumTerrain {
     }
 
     /** The quad facings of a section that can face the view's origin (the same rule Sodium uses for the main view). */
-    private static int visibleFacings(int originX, int originY, int originZ, int chunkX, int chunkY, int chunkZ) {
+    private static int visibleFacings(BlockPos origin, int chunkX, int chunkY, int chunkZ) {
         int minX = chunkX << 4;
         int minY = chunkY << 4;
         int minZ = chunkZ << 4;
         int planes = 1 << ModelQuadFacing.UNASSIGNED.ordinal();
-        if (originX > minX - 3) planes |= 1 << ModelQuadFacing.POS_X.ordinal();
-        if (originY > minY - 3) planes |= 1 << ModelQuadFacing.POS_Y.ordinal();
-        if (originZ > minZ - 3) planes |= 1 << ModelQuadFacing.POS_Z.ordinal();
-        if (originX < minX + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_X.ordinal();
-        if (originY < minY + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_Y.ordinal();
-        if (originZ < minZ + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_Z.ordinal();
+        if (origin.getX() > minX - 3) planes |= 1 << ModelQuadFacing.POS_X.ordinal();
+        if (origin.getY() > minY - 3) planes |= 1 << ModelQuadFacing.POS_Y.ordinal();
+        if (origin.getZ() > minZ - 3) planes |= 1 << ModelQuadFacing.POS_Z.ordinal();
+        if (origin.getX() < minX + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_X.ordinal();
+        if (origin.getY() < minY + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_Y.ordinal();
+        if (origin.getZ() < minZ + 16 + 3) planes |= 1 << ModelQuadFacing.NEG_Z.ordinal();
         return planes;
     }
 }

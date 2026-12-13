@@ -178,18 +178,7 @@ public final class CubeView {
             lastFar = far;
             lastMaxDistance = maxDistance;
             boolean mirror = mirrorWanted && MirrorView.update(mc, camera, view, Frame.projection(), NEAR, far, maxDistance);
-            long entityStart = System.nanoTime();
-            collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);
-            // The mobs and block entities collected after the last frame, when that was the frame before this one
-            boolean current = entityHookFrame == hookFrame - 1 && entityLevel == mc.level;
-            if (!current) {
-                ViewRenderer.clearEntities();
-                entitiesDrawn = 0;
-                blockEntitiesDrawn = 0;
-                entitiesReused = 0;
-            }
-            ViewRenderer.setEntityOffset((float) (entityCamera.x - cameraPos.x), (float) (entityCamera.y - cameraPos.y), (float) (entityCamera.z - cameraPos.z));
-            playerNanos = System.nanoTime() - entityStart;
+            takeEntities(mc, camera, cameraPos, partialTick, mirror);
 
             ViewRenderer.beginFrame(NEAR, far);
             boolean farViews = FarViews.beginFrame(faces + (mirror ? MirrorView.activePlanes() : 0));
@@ -198,15 +187,7 @@ public final class CubeView {
                 if (cube) {
                     cubeTarget.bind();
                 }
-                for (int i = 0; i < faces; i++) {
-                    int face = nextFace;
-                    nextFace = (nextFace + 1) % 6;
-                    drawFace(face, size, cameraPos, maxDistance, far, terrain, farViews);
-                    faceOrigin[face][0] = cameraPos.x;
-                    faceOrigin[face][1] = cameraPos.y;
-                    faceOrigin[face][2] = cameraPos.z;
-                    faceFrame[face] = frameCounter;
-                }
+                drawFaces(faces, size, cameraPos, maxDistance, far, terrain, farViews);
                 mirrorStart = System.nanoTime();
                 if (mirror) {
                     MirrorView.draw(cameraPos, terrain, farViews);
@@ -233,6 +214,34 @@ public final class CubeView {
             GpuTimer.end();
             saved.restore();
             cpuNanos = System.nanoTime() - start;
+        }
+    }
+
+    /** The player as they are this frame, and the mobs and block entities collected after the last one, when that was the frame before. */
+    private static void takeEntities(Minecraft mc, Camera camera, Vec3 cameraPos, float partialTick, boolean mirror) {
+        long start = System.nanoTime();
+        collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);
+        boolean current = entityHookFrame == hookFrame - 1 && entityLevel == mc.level;
+        if (!current) {
+            ViewRenderer.clearEntities();
+            entitiesDrawn = 0;
+            blockEntitiesDrawn = 0;
+            entitiesReused = 0;
+        }
+        ViewRenderer.setEntityOffset((float) (entityCamera.x - cameraPos.x), (float) (entityCamera.y - cameraPos.y), (float) (entityCamera.z - cameraPos.z));
+        playerNanos = System.nanoTime() - start;
+    }
+
+    /** Draws the next faces in turn into the bound cube. */
+    private static void drawFaces(int faces, int size, Vec3 cameraPos, float maxDistance, float far, SodiumTerrain terrain, boolean farViews) {
+        for (int i = 0; i < faces; i++) {
+            int face = nextFace;
+            nextFace = (nextFace + 1) % 6;
+            drawFace(face, size, cameraPos, maxDistance, far, terrain, farViews);
+            faceOrigin[face][0] = cameraPos.x;
+            faceOrigin[face][1] = cameraPos.y;
+            faceOrigin[face][2] = cameraPos.z;
+            faceFrame[face] = frameCounter;
         }
     }
 
