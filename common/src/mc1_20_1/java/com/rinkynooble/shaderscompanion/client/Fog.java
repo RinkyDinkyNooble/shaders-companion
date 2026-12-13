@@ -51,6 +51,9 @@ public final class Fog {
     /** Seconds in which the ground gets wet in rain, and dries after it. */
     private static final double WETTING = 40.0;
     private static final double DRYING = 150.0;
+    /** Seconds in which the rain at the camera follows the map, and how far it may move in a frame before it is taken over. */
+    private static final double RAIN_EASE = 0.5;
+    private static final double RAIN_JUMP = 32.0;
 
     static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.FOG, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
 
@@ -76,6 +79,10 @@ public final class Fog {
     private static float rain;
     private static float thunder;
     private static float time;
+    /** The share of the rain that falls at the camera (NaN: take the map's as it is), and where the camera was then. */
+    private static float rainHere = Float.NaN;
+    private static double rainX;
+    private static double rainZ;
     private static final float[] info = new float[INFO_WIDTH * INFO_HEIGHT * 4];
     private static FloatBuffer infoBuffer;
     public static String status = "not started";
@@ -171,7 +178,7 @@ public final class Fog {
         FogGround.frame();
         Vec3 at = camera.getPosition();
         boolean near = FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
-        updateWeather(mc.level, partialTick);
+        updateWeather(mc.level, at, partialTick);
         double seconds = WorldClock.seconds();
         FogFlow.frame(mc.level, at, p.wind(1.0, 0.0), seconds, mc.isPaused(), partialTick);
         writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, camera, partialTick);
@@ -180,8 +187,8 @@ public final class Fog {
                 FogGround.status(), near ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
     }
 
-    /** The hour, the rain and how wet the ground is, for {@link #amount}. */
-    private static void updateWeather(ClientLevel world, float partialTick) {
+    /** The hour, the rain and how wet the ground is, for {@link #amount}; how much of the rain falls at the camera. */
+    private static void updateWeather(ClientLevel world, Vec3 camera, float partialTick) {
         rain = world.getRainLevel(partialTick);
         thunder = world.getThunderLevel(partialTick);
         time = world.dimensionType().hasFixedTime() ? 0.77F : world.getTimeOfDay(partialTick);
@@ -192,6 +199,21 @@ public final class Fog {
             wetness = rain;
         }
         wetness += (rain - wetness) * (1.0 - Math.exp(-elapsed / (rain > wetness ? WETTING : DRYING)));
+        if (!FogGround.filled()) {
+            rainHere = Float.NaN;
+            return;
+        }
+        // The map changes in steps as land becomes known: worked off, unless the camera was moved elsewhere
+        float there = FogGround.rainAt(camera.x, camera.z);
+        boolean jumped = Math.hypot(camera.x - rainX, camera.z - rainZ) > RAIN_JUMP;
+        rainHere = Float.isNaN(rainHere) || jumped ? there : rainHere + (there - rainHere) * (float) (1.0 - Math.exp(-elapsed / RAIN_EASE));
+        rainX = camera.x;
+        rainZ = camera.z;
+    }
+
+    /** The shader pack's uniform {@code scRainHere}: the share of the rain that falls at the camera, plus 1; 0 without a map. */
+    public static float rainUniform() {
+        return FogGround.filled() && !Float.isNaN(rainHere) ? 1.0F + rainHere : 0.0F;
     }
 
     /**
@@ -427,7 +449,12 @@ public final class Fog {
 
     /** What the fog's textures hold where the camera is, for the status command and the dev checks. */
     public static String here() {
-        Vec3 at = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        return at(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())
+                + (FogGround.filled() ? String.format(Locale.ROOT, "; the rain at the camera %.3f", rainHere) : "");
+    }
+
+    /** The same at any place. */
+    public static String at(Vec3 at) {
         int x = Mth.floor(at.x);
         int y = Mth.floor(at.y);
         int z = Mth.floor(at.z);

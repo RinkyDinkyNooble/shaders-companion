@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
+import com.rinkynooble.shaderscompanion.client.Fog;
 import com.rinkynooble.shaderscompanion.client.WorldClock;
 import net.irisshaders.iris.gl.uniform.FloatSupplier;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
@@ -11,13 +12,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Gives shader packs the world's clock beside Oculus's own {@code frameTimeCounter}: {@code uniform float scWorldClock}
- * (API.md, "World clock"). A uniform needs no texture unit, and a pack running without the mod reads 0 from it.
+ * Gives shader packs two uniforms beside Oculus's own {@code frameTimeCounter}: the world's clock, {@code uniform float
+ * scWorldClock} (API.md, "World clock"), and how much of the rain falls at the camera, {@code uniform float scRainHere}
+ * (API.md, "Fog"). A uniform needs no texture unit, and a pack running without the mod reads 0 from it.
  */
 @Mixin(value = SystemTimeUniforms.class, remap = false)
 public abstract class SystemTimeUniformsMixin {
     @Inject(method = "addSystemTimeUniforms", at = @At("TAIL"))
-    private static void shaderscompanion$worldClock(UniformHolder uniforms, CallbackInfo ci) {
+    private static void shaderscompanion$uniforms(UniformHolder uniforms, CallbackInfo ci) {
         uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "scWorldClock", (FloatSupplier) WorldClock::uniform);
+        uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, "scRainHere", (FloatSupplier) Fog::rainUniform);
     }
 }

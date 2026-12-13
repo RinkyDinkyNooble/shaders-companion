@@ -15,9 +15,11 @@ import net.minecraft.client.Screenshot;
 /**
  * -PdevScene=views -PdevWorld=&lt;a folder in run/saves&gt; -PdevViews=&lt;file&gt;: shots of places in a copy of a real world. A
  * line of the file is a view, "name x y z yaw pitch [key=value ...]" with the feet's position: time=6000, weather=clear, rain
- * or thunder, settle=200 (ticks before the shot), burst=N (N more shots on consecutive ticks), to=x,y,z,ticks (the camera
- * glides there, a shot every 5 ticks), cmd=... (a command with underscores for spaces, before the view), opt=NAME:VALUE,... (pack
- * options from this view on). # starts a comment.
+ * or thunder, settle=200 (ticks before the shot), burst=N (N more shots on consecutive ticks, or every=T ticks apart), to=x,y,z,ticks
+ * (the camera glides there, a shot every 5 ticks), cmd=... (a command with underscores for spaces, before the view), opt=NAME:VALUE,...
+ * (pack options from this view on), gui=true (the game's interface shown, for what the mod draws on it), probe=x,y,z (each
+ * burst shot logs what the fog's textures hold there). A line "+N command" belongs to the view above it: the command N ticks
+ * after its shot (-N before it); the mod's own commands work too. # starts a comment.
  * With -PdevToggle each view is taken in each of its rounds. Shots: "shaderscompanion-views-&lt;-PdevTag&gt;-&lt;name&gt;.png".
  */
 final class ViewsScene {
@@ -32,9 +34,16 @@ final class ViewsScene {
         String weather = "clear";
         int settle = 200;
         int burst;
+        int every = 1;
+        boolean gui;
+        double[] probe;
+        final List<Later> later = new ArrayList<>();
         double[] to;
         String command;
         String options;
+    }
+
+    private record Later(int tick, String command) {
     }
 
     private static final List<View> views = new ArrayList<>();
@@ -49,13 +58,23 @@ final class ViewsScene {
         mc.player.connection.sendCommand(String.format(Locale.ROOT, text, values));
     }
 
+    /** A command from the file: the server's, or one of the mod's own. */
+    private static void run(Minecraft mc, String text) {
+        if (!text.startsWith("shaderscompanion ") || !net.minecraftforge.client.ClientCommandHandler.runCommand(text)) {
+            mc.player.connection.sendCommand(text);
+        }
+    }
+
     static void start(Minecraft mc) {
         mc.options.hideGui = true;
         Path file = Path.of(System.getProperty("shaderscompanion.devViews", "views.txt"));
         try {
             for (String line : Files.readAllLines(file)) {
                 String text = line.strip();
-                if (!text.isEmpty() && !text.startsWith("#")) {
+                if (text.matches("[+-]\\d+ .*")) {
+                    int space = text.indexOf(' ');
+                    views.get(views.size() - 1).later.add(new Later(Integer.parseInt(text.substring(0, space)), text.substring(space + 1)));
+                } else if (!text.isEmpty() && !text.startsWith("#")) {
                     views.add(read(text.split("\\s+")));
                 }
             }
@@ -84,6 +103,12 @@ final class ViewsScene {
                 case "weather" -> v.weather = value;
                 case "settle" -> v.settle = Integer.parseInt(value);
                 case "burst" -> v.burst = Integer.parseInt(value);
+                case "every" -> v.every = Integer.parseInt(value);
+                case "gui" -> v.gui = Boolean.parseBoolean(value);
+                case "probe" -> {
+                    String[] parts = value.split(",");
+                    v.probe = new double[]{Double.parseDouble(parts[0]), Double.parseDouble(parts[1]), Double.parseDouble(parts[2])};
+                }
                 case "cmd" -> v.command = value.replace('_', ' ');
                 case "opt" -> v.options = value;
                 case "to" -> {
@@ -121,10 +146,11 @@ final class ViewsScene {
                 DevRun.setPackOptions(v.options);
             }
             mc.player.onUpdateAbilities();
+            mc.options.hideGui = !v.gui;
             command(mc, "time set %d", v.time);
             command(mc, "weather %s", v.weather);
             if (v.command != null) {
-                command(mc, v.command);
+                run(mc, v.command);
             }
             command(mc, "tp @s %.2f %.2f %.2f %.1f %.1f", v.x, v.y, v.z, v.yaw, v.pitch);
             return false;
@@ -139,14 +165,25 @@ final class ViewsScene {
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{}: {} | {} | timing {}", v.name, label, Fog.here(), String.join(" | ", DebugOverlay.statusLines()), DevRun.frameTiming());
         }
         int after = t - v.settle;
-        if (after > 0 && after <= v.burst) {
-            shot(mc, v, String.format(Locale.ROOT, "%s-b%03d", label, after));
+        int end = v.burst * v.every;
+        for (Later later : v.later) {
+            if (later.tick == after) {
+                run(mc, later.command);
+            }
+            end = Math.max(end, later.tick);
         }
-        int end = v.burst;
+        if (after > 0 && after <= v.burst * v.every && after % v.every == 0) {
+            shot(mc, v, String.format(Locale.ROOT, "%s-b%03d", label, after));
+            if (v.probe != null) {
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{} after {}: there {}", v.name, label, after,
+                        Fog.at(new net.minecraft.world.phys.Vec3(v.probe[0], v.probe[1], v.probe[2])));
+            }
+        }
         if (v.to != null) {
             int ticks = (int) v.to[3];
-            end = v.burst + ticks;
-            int moved = after - v.burst;
+            int still = end;
+            end += ticks;
+            int moved = after - still;
             if (moved > 0 && moved <= ticks) {
                 double share = moved / (double) ticks;
                 mc.player.setPos(v.x + (v.to[0] - v.x) * share, v.y + (v.to[1] - v.y) * share, v.z + (v.to[2] - v.z) * share);

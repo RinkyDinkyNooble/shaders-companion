@@ -717,6 +717,23 @@ final class FogGround {
         return s == null || !filled ? null : Arrays.copyOfRange(s, cell * VALUES, cell * VALUES + VALUES);
     }
 
+    /** The share of the rain that falls at a place (world x and z), as the texture gives it: between the four nearest chunks. */
+    static float rainAt(double x, double z) {
+        double u = x / TEXEL - 0.5;
+        double v = z / TEXEL - 0.5;
+        int cellX = (int) Math.floor(u);
+        int cellZ = (int) Math.floor(v);
+        float partX = (float) (u - cellX);
+        float partZ = (float) (v - cellZ);
+        float north = shownRain(cellX, cellZ) * (1.0F - partX) + shownRain(cellX + 1, cellZ) * partX;
+        float south = shownRain(cellX, cellZ + 1) * (1.0F - partX) + shownRain(cellX + 1, cellZ + 1) * partX;
+        return north * (1.0F - partZ) + south * partZ;
+    }
+
+    private static float shownRain(int x, int z) {
+        return shown[cell(x, z) * VALUES + 16];
+    }
+
     /** The map around the camera for a picture, 512 x 512 ABGR: red how much fog, green how far its top is above the ground, blue the ground's height. */
     static int[] picture() {
         float[] s = shown;
