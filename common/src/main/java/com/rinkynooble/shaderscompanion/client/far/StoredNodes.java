@@ -162,9 +162,12 @@ final class StoredNodes {
         return writing.failures == 0 ? 0 : Math.max(0, writing.at - now);
     }
 
-    /** Nanoseconds until some of what waits is to be written, or tried again (0: now; Long.MAX_VALUE: nothing waits). */
+    /**
+     * Nanoseconds until some of what waits is to be written, or tried again (0: now; Long.MAX_VALUE: nothing waits). While
+     * nothing can be written the next try is due also when all that waited was given up: the owner makes it again then.
+     */
     long nanosUntilWrite(long now) {
-        long wait = waitingBytes > heldBytes ? 0 : Long.MAX_VALUE;
+        long wait = waitingBytes > heldBytes || failing() ? 0 : Long.MAX_VALUE;
         for (HeldFile file : held.values()) {
             wait = Math.min(wait, Math.max(0, file.at - now));
         }

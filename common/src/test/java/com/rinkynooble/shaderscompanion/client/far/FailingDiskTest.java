@@ -150,6 +150,26 @@ class FailingDiskTest {
     }
 
     @Test
+    void whatIsGivenUpComesBackWithTheDiskAlone() throws IOException {
+        TestStore store = new TestStore(folder);
+        CapturedSection[] sections = {TestStore.section(0, 2, 0, Blocks.STONE, 1), TestStore.section(3, 2, 0, Blocks.DIRT, 2)};
+        store.ingest(sections);
+        store.pass(60);
+        block(folder.resolve(StoreJournal.FILE));
+        store.ingest(TestStore.section(0, 2, 0, Blocks.DIRT, 3));
+        store.pass(60);
+        // Something that didn't change leaves the cache while there is no memory for what waits
+        store.nodes.stored.memoryBytes = 0;
+        store.nodes.stored.leaving(new Node(0, 9, 9, 9));
+        assertTrue(store.nodes.stored.nothingWaits());
+        assertTrue(store.nodes.rebuildsWaiting() > 0);
+        unblock(folder.resolve(StoreJournal.FILE));
+        // Nothing changes from here on
+        store.pass(330);
+        assertEquals(0, store.nodes.rebuildsWaiting());
+    }
+
+    @Test
     void aFileThatStaysUnreadableHoldsNoOtherBack() throws IOException {
         TestStore store = new TestStore(folder);
         store.ingest(TestStore.section(0, 2, 0, Blocks.STONE, 1), TestStore.section(40, 2, 0, Blocks.STONE, 2));
