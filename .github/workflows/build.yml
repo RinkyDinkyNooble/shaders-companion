@@ -1,0 +1,46 @@
+# Every push and pull request: the unit tests on Minecraft 1.20.1, and that every other version still compiles with both
+# loaders. No jar is made, so the bundled shader pack isn't needed.
+name: build
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 1.20.1
+            tasks: ':mc1_20_1:forge:compileVerifyJava :mc1_20_1:forge:test'
+          - version: 1.21.1
+            tasks: ':mc1_21_1:neoforge:compileVerifyJava :mc1_21_1:fabric:compileVerifyJava'
+          - version: 1.21.11
+            tasks: ':mc1_21_11:neoforge:compileVerifyJava :mc1_21_11:fabric:compileVerifyJava'
+          - version: '26.1'
+            tasks: ':mc26_1:neoforge:compileVerifyJava :mc26_1:fabric:compileVerifyJava'
+          - version: '26.2'
+            tasks: ':mc26_2:neoforge:compileVerifyJava :mc26_2:fabric:compileVerifyJava'
+          - version: '26.3'
+            tasks: ':mc26_3:neoforge:compileVerifyJava :mc26_3:fabric:compileVerifyJava'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # The last one is JAVA_HOME, which Gradle runs on
+          java-version: |
+            17
+            25
+            21
+          cache: gradle
+      # gradle.properties names the JDKs by these variables
+      - run: |
+          echo "JDK17=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "JDK21=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "JDK25=$JAVA_HOME_25_X64" >> "$GITHUB_ENV"
+      - run: ./gradlew -Pmc=${{ matrix.version }} ${{ matrix.tasks }}
