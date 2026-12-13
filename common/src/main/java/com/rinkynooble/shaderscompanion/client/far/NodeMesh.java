@@ -20,6 +20,9 @@ package com.rinkynooble.shaderscompanion.client.far;
  * {@link FarMesher#cornerShading} is off), 30 zero, 31 planted ({@link FarMesher#PLANTED}: a level-0 up face with a
  * plant on it, which the far terrain leaves out; the shaders darken it).</li>
  * </ul>
+ * An inside face closes air the neighbour node takes as filled: the caves' ends below, and in a main range the end of
+ * dark air that was left open beside broken light ({@link FarMesher}).
+ * <p>
  * The in-plane axes: down and up faces u = x, v = z; north and south u = x, v = y; west and east u = z, v = y. A face
  * lies on the voxel's side in its direction: an up face of voxel y at height y + 1, a down face at y, and so on, in
  * voxels of {@code 2^level} blocks from the node's origin ({@link #x} * 32 * 2^level blocks, likewise y and z).
@@ -35,10 +38,10 @@ package com.rinkynooble.shaderscompanion.client.far;
  * nothing that faces it. First the walls, every direction together (opaque, then translucent): the faces of what the
  * cave runs through towards the dark air, and stone where the dark air meets unknown terrain. Then per direction the
  * cave's end on that side of the node, drawn only where the node beyond it doesn't draw its caves: stone on the inside
- * of the side's dark voxels.
+ * of the side's filled voxels.
  * <p>
  * <b>Palette</b>: per entry a store state id in bits 0-19 and a store biome id in bits 20-31 (biome 0 for states
- * without a tint provider, so their faces merge across biomes). Water-like voxels (water, kelp, seagrass) use the
+ * without a biome's tint, so their faces merge across biomes). Water-like voxels (water, kelp, seagrass) use the
  * water block's id; cave-filled air uses stone's. Colours come from {@link StateColors}.
  */
 public final class NodeMesh {

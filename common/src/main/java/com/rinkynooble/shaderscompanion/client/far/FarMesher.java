@@ -36,8 +36,8 @@ import java.util.zip.DataFormatException;
  * is, fogged as the chunk terrain's roof is).</li>
  * <li>{@link #UNKNOWN} (no data, inside a node or a whole neighbour node not stored): never drawn and hides every face,
  * at every level, so the edge of explored terrain and a node beside a missing one grow no walls into the void (they
- * would face away from anyone inside the explored area anyway). The world's top counts as open sky, its bottom as
- * unknown.</li>
+ * would face away from anyone inside the explored area anyway). What lies above the build height counts as open sky,
+ * whole nodes and the upper voxels of one that reaches past it ({@link #skyRow}); below the world is unknown.</li>
  * </ul>
  * <b>Border faces</b>: see {@link NodeMesh}. A face on the node's side whose neighbour voxel (same level) hides it is
  * a seam face, kept only where that neighbour voxel is within {@link #SKIRT_REACH} voxels of an open one (air or
@@ -55,7 +55,7 @@ final class FarMesher {
     static final int SHEER = 3;
     static final int SOLID = 4;
     static final int FILL = 5;
-    /** MeshClasses: the state has a tint provider, so its palette entries keep their biome. */
+    /** MeshClasses: a face of the state takes its biome's colour, so its palette entries keep their biome. */
     static final int TINTED = 8;
     /** MeshClasses: drawn in the translucent pass (water, stained glass, ice): its quads follow a range's opaque ones. */
     static final int TRANSLUCENT = 16;
@@ -224,11 +224,17 @@ final class FarMesher {
         return (short) (voxelClass(id, light, classes, classCount, fill) << 8 | light & 0xFF | (plant ? LAYER_PLANT : 0));
     }
 
+    /** The first of a node's 32 layers of voxels that lies above the build height (32: none). */
+    static int skyRow(int level, int nodeY, int buildHeight) {
+        long blocks = (long) buildHeight - (long) nodeY * (Node.SIZE << level);
+        return (int) Math.max(0, Math.min(Node.SIZE, blocks + (1 << level) - 1 >> level));
+    }
+
     /**
      * One side of a node with arrays as a face layer: index v * 32 + u with the side's in-plane axes (NodeMesh), one
-     * value when they are all the same.
+     * value when they are all the same; unknown voxels from {@code skyRow} up are open sky.
      */
-    static short[] layer(int[] state, byte[] light, int side, byte[] classes, int classCount, boolean fill) {
+    static short[] layer(int[] state, byte[] light, int side, int skyRow, byte[] classes, int classCount, boolean fill) {
         int axis = side >> 1;
         int base = SIDE_BASE[side];
         int su = SU[axis];
@@ -239,7 +245,7 @@ final class FarMesher {
         for (int v = 0; v < 32; v++) {
             for (int u = 0; u < 32; u++) {
                 int i = base + u * su + v * sv;
-                short value = layerValue(state[i], light[i], classes, classCount, fill);
+                short value = state[i] == StateIds.UNKNOWN && i >> 10 >= skyRow ? SKY_LAYER[0] : layerValue(state[i], light[i], classes, classCount, fill);
                 int m = v * 32 + u;
                 out[m] = value;
                 if (m == 0) {
@@ -330,6 +336,9 @@ final class FarMesher {
         private int stoneId;
         private boolean fill;
         private int level;
+        private int buildHeight;
+        /** {@link #unfillNearUnknown} opened dark air. */
+        private boolean opened;
         private boolean exposedReady;
         private boolean skirtAny;
         /** {@link #unfillNearUnknown} met dark air beside air lit more than the world's light allows. */
@@ -370,7 +379,9 @@ final class FarMesher {
             waterId = job.waterId;
             stoneId = job.stoneId;
             level = job.level;
-            fill = job.caveFill();
+            fill = job.fill;
+            buildHeight = job.buildHeight;
+            int skyRow = skyRow(level, Node.keyY(job.key), buildHeight);
             boolean uniform;
             int uniformState = job.uniformState;
             byte uniformLight = job.uniformLight;
@@ -410,12 +421,19 @@ final class FarMesher {
                 Arrays.fill(slices, draws(c) ? 1024 : 0);
                 Arrays.fill(hiders, hides(c) ? 1024 : 0);
             } else {
+                for (int i = skyRow << 10; i < Node.VOXELS; i++) {
+                    if (state[i] == StateIds.UNKNOWN) {
+                        state[i] = StateIds.AIR;
+                        light[i] = (byte) 0xF0;
+                    }
+                }
                 classify();
             }
             for (int d = 0; d < 6; d++) {
                 layers[d] = resolve(job.neighbours[d], OPPOSITE[d]);
             }
             brokenLight = false;
+            opened = false;
             if (fill && !uniform && !unfillOff) {
                 unfillNearUnknown();
             }
@@ -432,6 +450,9 @@ final class FarMesher {
             for (int d = 0; d < 6; d++) {
                 rangeStart[2 * d] = quads;
                 faces(d, uniform);
+                if (opened) {
+                    closeOpened(OPPOSITE[d]);
+                }
                 rangeCount[2 * d] = quads - rangeStart[2 * d];
                 rangeOpaque[2 * d] = opaqueFirst(rangeStart[2 * d], quads);
                 rangeStart[2 * d + 1] = quads;
@@ -529,7 +550,7 @@ final class FarMesher {
          * beside them horizontally, an unknown voxel (unknown below is the world's bottom, not unlit terrain; once the
          * neighbour is stored, this node is meshed again with it) or air lit more than the dark voxel could sit beside
          * ({@link #brokenBeside}). The reach is sky light's ({@link #UNKNOWN_REACH} blocks, in this level's voxels, at
-         * least one), through filled voxels.
+         * least one), through filled voxels of this node; the neighbours know nothing of it ({@link #closeOpened}).
          */
         private void unfillNearUnknown() {
             int reach = Math.max(1, (UNKNOWN_REACH + (1 << level) - 1) >> level);
@@ -596,6 +617,38 @@ final class FarMesher {
                 }
             }
             unfilled += tail;
+            opened = tail > 0;
+        }
+
+        /** Whether a voxel is dark air that was opened (dark air is filled otherwise, wherever anything is). */
+        private boolean opened(int i) {
+            return cls[i] == AIR && (light[i] & 0xF0) == 0;
+        }
+
+        /**
+         * The opened air's end on one side of the node: the neighbour takes it as filled and draws no face towards it, so
+         * the inside of the opened voxels does, in stone, unless the neighbour's voxel is open too (or unknown: no walls
+         * into the void).
+         */
+        private void closeOpened(int side) {
+            int axis = side >> 1;
+            int border = (side & 1) == 1 ? 31 : 0;
+            short[] layer = layers[side];
+            boolean any = false;
+            for (int v = 0; v < 32; v++) {
+                for (int u = 0; u < 32; u++) {
+                    int i = border * SA[axis] + v * SV[axis] + u * SU[axis];
+                    int m = v * 32 + u;
+                    mask[m] = -1;
+                    if (opened(i) && draws((layer.length == 1 ? layer[0] : layer[m]) >> 8 & 7)) {
+                        mask[m] = key(i, FILL, light[i] & 0xFF, FULL_SHADE);
+                        any = true;
+                    }
+                }
+            }
+            if (any) {
+                greedy(mask, OPPOSITE[side], border, true);
+            }
         }
 
         /**
@@ -754,7 +807,7 @@ final class FarMesher {
          * ({@link #unfillNearUnknown}), but not where the light is broken (a bridge's dark underside, not a cave).
          */
         private boolean dark(int i) {
-            return cls[i] == FILL || cls[i] == AIR && (light[i] & 0xF0) == 0 && !brokenLight;
+            return cls[i] == FILL || opened(i) && !brokenLight;
         }
 
         /**
@@ -808,8 +861,9 @@ final class FarMesher {
         }
 
         /**
-         * The caves' ends on one side of the node: the inside of its dark voxels there, but for those with lit air beyond
-         * (a cave mouth: the view goes out through it) or unknown terrain (closed with the walls).
+         * The caves' ends on one side of the node: the inside of its filled voxels there, but for those with lit air beyond
+         * (a cave mouth: the view goes out through it) or unknown terrain (closed with the walls). Opened ones are closed
+         * with the node's own faces ({@link #closeOpened}).
          */
         private void caveEnds(int d) {
             int axis = d >> 1;
@@ -822,7 +876,7 @@ final class FarMesher {
                     int m = v * 32 + u;
                     mask[m] = -1;
                     int nc = (layer.length == 1 ? layer[0] : layer[m]) >> 8 & 7;
-                    if (nc != AIR && nc != UNKNOWN && dark(i)) {
+                    if (cls[i] == FILL && draws(nc)) {
                         mask[m] = key(i, FILL, light[i] & 0xFF, FULL_SHADE);
                         any = true;
                     }
@@ -1104,7 +1158,7 @@ final class FarMesher {
             int bytes = 64;
             for (int side = 0; side < 6; side++) {
                 all[side] = nodeState == null ? new short[]{layerValue(uniformState, uniformLight, classes, classCount, fill)}
-                        : layer(nodeState, nodeLight, side, classes, classCount, fill);
+                        : layer(nodeState, nodeLight, side, skyRow(level, Node.keyY(key), buildHeight), classes, classCount, fill);
                 bytes += 16 + all[side].length * 2;
             }
             CachedLayers old = cache.remove(key);

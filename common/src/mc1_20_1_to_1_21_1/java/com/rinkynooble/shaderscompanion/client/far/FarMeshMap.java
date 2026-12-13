@@ -146,6 +146,11 @@ final class FarMeshMap {
                                 int i = Node.index(lx, ly, lz);
                                 int id = node == null ? StateIds.UNKNOWN : node.state(i);
                                 int light = node == null ? 0 : node.light(i);
+                                if (id == StateIds.UNKNOWN && (ny * Node.SIZE + ly) * voxel >= store.maxY) {
+                                    // Above the build height: open sky, as the mesher takes it
+                                    id = StateIds.AIR;
+                                    light = 0xF0;
+                                }
                                 int c = FarMesher.voxelClass(id, light, classes, classCount, fill);
                                 if (expectTop[p] == NONE) {
                                     if (FarMesher.face(c, lastClass[p])) {

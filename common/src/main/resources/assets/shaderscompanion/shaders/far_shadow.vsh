@@ -27,7 +27,8 @@ void main() {
     int level = records[base + 3];
     int dir = int((w0 >> 25) & 7u);
     ivec3 p = ivec3(w0 & 31u, (w0 >> 5) & 31u, (w0 >> 10) & 31u);
-    p[NORMAL_AXIS[dir]] += dir & 1;
+    // An inside face (word 0's bit 28) lies on the voxel's other side and looks into the voxel
+    p[NORMAL_AXIS[dir]] += (dir & 1) ^ int((w0 >> 28) & 1u);
     p[U_AXIS[dir]] += corner == 1 || corner == 2 ? int((w0 >> 15) & 31u) + 1 : 0;
     p[V_AXIS[dir]] += corner >= 2 ? int((w0 >> 20) & 31u) + 1 : 0;
     vec3 position = vec3(origin - u_CameraBlock + p * (1 << level)) - u_CameraFrac;

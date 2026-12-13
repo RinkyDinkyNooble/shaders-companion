@@ -46,17 +46,15 @@ final class MeshJob {
     boolean fill;
     /** Whether the mesh gets its caves too ({@link NodeMesh#caves}: a node around the chunk terrain's edge). */
     boolean caves;
+    /** The level's build height: what is unknown from here up is open sky. */
+    int buildHeight = Integer.MAX_VALUE;
     /** Where the result goes (a residency; null for the mesh map, which meshes inline). */
     FarResidency sink;
 
-    private MeshJob(long key, long version) {
+    MeshJob(long key, long version) {
         this.key = key;
         this.level = Node.keyLevel(key);
         this.version = version;
-    }
-
-    boolean caveFill() {
-        return fill;
     }
 
     /**
@@ -77,6 +75,7 @@ final class MeshJob {
         MeshJob job = new MeshJob(key, version);
         boolean fill = store.caveFill && level >= FarMesher.fillFromLevel;
         job.fill = fill;
+        job.buildHeight = store.maxY;
         Node node = store.peek(key);
         if (node != null) {
             if (node.known == 0) {
@@ -136,7 +135,7 @@ final class MeshJob {
             if (n != null) {
                 job.neighbours[d] = n.known == 0 ? FarMesher.UNKNOWN_LAYER
                         : n.compact() ? new short[]{FarMesher.layerValue(n.uniformState, n.uniformLight, classes, classCount, fill)}
-                        : FarMesher.layer(n.state, n.light, side, classes, classCount, fill);
+                        : FarMesher.layer(n.state, n.light, side, FarMesher.skyRow(level, y, store.maxY), classes, classCount, fill);
                 continue;
             }
             EncodedNode raw = store.stored.encoded(nk);
