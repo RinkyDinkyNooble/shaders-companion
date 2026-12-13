@@ -47,10 +47,15 @@ final class FogFlow {
     private static final int MOST_BLASTS = 4;
     private static final int BLAST_STEPS = 10;
     private static final float BLAST_SPEED = 8.0F;
+    /** Steps within which an explosion close by one still blowing is taken for the same; a later one blows anew. */
+    private static final int SAME_STEPS = 3;
     /** Explosions remembered, for how long and how far around: the game draws each with some 48 particles over 8 ticks. */
     private static final int MOST_HEARD = 16;
     private static final long HEARD_NANOS = 1_000_000_000L;
     private static final double HEARD_REACH = 8.0;
+    /** The same for the large particle, which comes with its explosion. */
+    private static final long EMITTER_NANOS = 100_000_000L;
+    private static final double EMITTER_REACH = 1.0;
 
     private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
@@ -94,6 +99,7 @@ final class FogFlow {
     // The blasts still blowing: where in the world, how many blocks their ball is in radius, steps so far
     private static int blasts;
     private static long blastsSeen;
+    private static float lastBall;
     private static final double[] blastX = new double[MOST_BLASTS];
     private static final double[] blastY = new double[MOST_BLASTS];
     private static final double[] blastZ = new double[MOST_BLASTS];
@@ -163,6 +169,10 @@ final class FogFlow {
 
     static int minZ() {
         return minZ;
+    }
+
+    private static AABB window() {
+        return new AABB(minX, minY, minZ, minX + width, minY + HEIGHT, minZ + width);
     }
 
     static float windX() {
@@ -242,44 +252,62 @@ final class FogFlow {
         blasts = 0;
     }
 
-    /**
-     * An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. {@code puff}: only a
-     * small explosion particle, one of those an explosion already known draws, or of a mod's own.
-     */
-    static void blast(double x, double y, double z, float power, boolean puff) {
-        if (width == 0) {
-            return;
-        }
-        long now = System.nanoTime();
-        if (puff) {
-            for (int i = 0; i < Math.min(heard, MOST_HEARD); i++) {
-                if (now - heardNanos[i] < HEARD_NANOS
-                        && Mth.square(heardAt[i * 3] - x) + Mth.square(heardAt[i * 3 + 1] - y) + Mth.square(heardAt[i * 3 + 2] - z) < HEARD_REACH * HEARD_REACH) {
-                    return;
-                }
-            }
-        } else {
+    /** An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. */
+    static void blast(double x, double y, double z, float power) {
+        if (width != 0) {
             int i = heard++ % MOST_HEARD;
-            heardNanos[i] = now;
+            heardNanos[i] = System.nanoTime();
             heardAt[i * 3] = x;
             heardAt[i * 3 + 1] = y;
             heardAt[i * 3 + 2] = z;
+            blow(x, y, z, power, false);
         }
-        float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
-        for (int i = 0; i < blasts; i++) {
-            // The same one told twice (its packet, its particles), or one of a mod's many particles: one blast, a little larger
-            double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
-            if (apart < blastBall[i] + 2.0) {
-                blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (puff && apart > 1.0 ? 0.15F : 0.0F), ball));
+    }
+
+    /**
+     * One of the game's explosion particles (render thread), {@code puff} a small one: an explosion already known draws it,
+     * or it is a mod's own and counts as one.
+     */
+    static void blastParticle(double x, double y, double z, boolean puff) {
+        long now = System.nanoTime();
+        for (int i = 0; i < Math.min(heard, MOST_HEARD); i++) {
+            if (now - heardNanos[i] < (puff ? HEARD_NANOS : EMITTER_NANOS)
+                    && Mth.square(heardAt[i * 3] - x) + Mth.square(heardAt[i * 3 + 1] - y) + Mth.square(heardAt[i * 3 + 2] - z) < Mth.square(puff ? HEARD_REACH : EMITTER_REACH)) {
                 return;
             }
         }
-        if (blasts < MOST_BLASTS) {
-            blastX[blasts] = x;
-            blastY[blasts] = y;
-            blastZ[blasts] = z;
-            blastBall[blasts] = ball;
-            blastSteps[blasts++] = 0;
+        if (puff) {
+            blow(x, y, z, 2.0F, true);
+        } else {
+            blast(x, y, z, 4.0F);
+        }
+    }
+
+    private static void blow(double x, double y, double z, float power, boolean puff) {
+        float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
+        if (width == 0 || !window().inflate(ball).contains(x, y, z)) {
+            return;
+        }
+        int at = blasts;
+        for (int i = 0; i < blasts; i++) {
+            double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
+            if (apart < blastBall[i] + 2.0) {
+                if (puff || blastSteps[i] <= SAME_STEPS) {
+                    // Several at once (a mod's many particles, a cluster): one blast, a little larger
+                    blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (puff && apart > 1.0 ? 0.15F : 0.0F), ball));
+                    return;
+                }
+                at = i;
+                break;
+            }
+        }
+        if (at < MOST_BLASTS) {
+            blastX[at] = x;
+            blastY[at] = y;
+            blastZ[at] = z;
+            blastBall[at] = ball;
+            blastSteps[at] = 0;
+            blasts = Math.max(blasts, at + 1);
             blastsSeen++;
         }
     }
@@ -299,7 +327,7 @@ final class FogFlow {
             blastAt[kept * 4] = (float) (blastX[kept] - minX);
             blastAt[kept * 4 + 1] = (float) (blastY[kept] - minY);
             blastAt[kept * 4 + 2] = (float) (blastZ[kept] - minZ);
-            blastAt[kept * 4 + 3] = blastBall[kept];
+            blastAt[kept * 4 + 3] = lastBall = blastBall[kept];
             blastSpeed[kept] = BLAST_SPEED * (1.0F - (blastSteps[kept] - 1) / (float) BLAST_STEPS);
             kept++;
         }
@@ -435,7 +463,7 @@ final class FogFlow {
     private static void gatherMovers(ClientLevel level, float partialTick) {
         movers = 0;
         Arrays.fill(moverAt, 0.0F);
-        AABB window = new AABB(minX, minY, minZ, minX + width, minY + HEIGHT, minZ + width);
+        AABB window = window();
         for (Entity entity : level.entitiesForRendering()) {
             if (movers == MOST_MOVERS) {
                 break;
@@ -587,7 +615,7 @@ final class FogFlow {
         if (checked && !available) {
             return "flow off (" + problem + ")";
         }
-        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (last step %.2f ms GPU, %d a second)",
-                width, HEIGHT, width, steps, movers, blastsSeen, gpuMillis, STEPS_PER_SECOND);
+        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (the last a ball of %.1f blocks; last step %.2f ms GPU, %d a second)",
+                width, HEIGHT, width, steps, movers, blastsSeen, lastBall, gpuMillis, STEPS_PER_SECOND);
     }
 }

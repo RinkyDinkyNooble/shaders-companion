@@ -385,13 +385,17 @@ public final class Fog {
         }
     }
 
-    /**
-     * An explosion the client hears of (its packet, or its particles): it blows the fog apart. {@code puff}: a small particle,
-     * which counts only where no explosion is known. Main thread only.
-     */
-    public static void explosion(double x, double y, double z, float power, boolean puff) {
+    /** An explosion the client hears of: it blows the fog apart. Ignored off the main thread. */
+    public static void explosion(double x, double y, double z, float power) {
         if (linked && !failed && Minecraft.getInstance().isSameThread()) {
-            FogFlow.blast(x, y, z, power, puff);
+            FogFlow.blast(x, y, z, power);
+        }
+    }
+
+    /** One of the game's explosion particles, {@code puff} a small one: an explosion of its own where none is known. */
+    public static void explosionParticle(double x, double y, double z, boolean puff) {
+        if (linked && !failed && Minecraft.getInstance().isSameThread()) {
+            FogFlow.blastParticle(x, y, z, puff);
         }
     }
 
