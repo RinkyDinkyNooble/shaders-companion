@@ -3,8 +3,10 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarGround;
 import java.nio.ShortBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -58,7 +60,8 @@ final class FogGround {
     /** The camera moving more chunks than this in a frame was put somewhere else; a map then waits this long for the land there. */
     private static final int JUMP = 2;
     private static final long ARRIVE_NANOS = 2_000_000_000L;
-    private static final int ROWS_PER_FRAME = 32;
+    /** A map is uploaded in pieces of this many rows, one a frame, those slices of it in which something changed. */
+    private static final int ROWS = 32;
     private static final long NONE = Long.MIN_VALUE;
     /** What falls on a cell while it rains: nothing (a desert), rain, snow, or not known (a biome the game doesn't have). */
     private static final byte FALLS_NOTHING = 0;
@@ -108,26 +111,55 @@ final class FogGround {
     private static final AtomicBoolean composing = new AtomicBoolean();
     private static volatile Result result;
     private static Result uploading;
-    private static int uploadRow;
+    private static int uploadPiece;
     private static ShortBuffer upload;
     private static boolean filled;
     private static final BlockPos.MutableBlockPos fallsAt = new BlockPos.MutableBlockPos();
     // For the status line
     private static int chunksRead;
     private static int tilesRead;
+    private static int maps;
+    private static int piecesSent;
     private static volatile long composeMillis;
 
-    // The worker's: what was shown last, to ease from
-    private static long[] shownKey;
-    private static float[] shown;
+    /** The worker's, while there is a map: what it shows, to ease from, and the fields the next one is worked out in. */
+    private static final class Work {
+        final long[] key = new long[SIZE * SIZE];
+        final float[] shown = new float[SIZE * SIZE * VALUES];
+        final short[] texels = new short[SIZE * SIZE * VALUES];
+        final byte[] falls = new byte[SIZE * SIZE];
+        final int[] nearest = new int[SIZE * SIZE];
+        private final List<float[]> fields = new ArrayList<>();
+        int fieldsUsed;
 
-    private static short[] composed;
+        Work() {
+            Arrays.fill(key, NONE);
+        }
+
+        /** A field of zeros for this map (the last one's are used again). */
+        float[] field() {
+            if (fieldsUsed == fields.size()) {
+                fields.add(new float[SIZE * SIZE]);
+            }
+            float[] field = fields.get(fieldsUsed++);
+            Arrays.fill(field, 0.0F);
+            return field;
+        }
+
+        float[] copy(float[] field) {
+            float[] copy = field();
+            System.arraycopy(field, 0, copy, 0, copy.length);
+            return copy;
+        }
+    }
+
+    private static volatile Work work;
 
     private static int texture;
     private static int textureSize;
 
-    /** {@code arrived}: the arrival whose land this map holds, -1 for none. */
-    private record Result(int generation, int centreX, int centreZ, long arrived, short[] texels, boolean settled) {
+    /** {@code arrived}: the arrival whose land this map holds, -1 for none; {@code changed}: per piece of rows, a bit per slice. */
+    private record Result(int generation, int centreX, int centreZ, long arrived, short[] texels, int[] changed, boolean settled) {
     }
 
     private FogGround() {
@@ -200,6 +232,8 @@ final class FogGround {
         result = null;
         chunksRead = 0;
         tilesRead = 0;
+        maps = 0;
+        piecesSent = 0;
         climateByName.clear();
         allocate(SIZE, SLICES);
     }
@@ -213,6 +247,7 @@ final class FogGround {
             filled = false;
             uploading = null;
             result = null;
+            Fog.WORKER.execute(() -> work = null);
         }
     }
 
@@ -427,8 +462,12 @@ final class FogGround {
                 && composing.compareAndSet(false, true)) {
             dirty = false;
             lastCompose = now;
-            composedX = centreX;
-            composedZ = centreZ;
+            if (moved || !filled) {
+                composedX = centreX;
+                composedZ = centreZ;
+            }
+            int cx = composedX;
+            int cz = composedZ;
             Land from = land;
             FogConfig.Profile p = profile;
             int g = generation;
@@ -440,9 +479,10 @@ final class FogGround {
             Fog.WORKER.execute(() -> {
                 try {
                     long start = System.nanoTime();
-                    result = compose(from, p, g, x, z, here, ease, arrival);
+                    result = compose(from, p, g, cx, cz, here, ease, arrival);
                     composeMillis = (System.nanoTime() - start) / 1_000_000;
                 } catch (Throwable t) {
+                    work = null;
                     ShadersCompanion.LOGGER.error("Shaders Companion fog: the ground map failed", t);
                 } finally {
                     composing.set(false);
@@ -452,28 +492,40 @@ final class FogGround {
         if (uploading == null && result != null) {
             uploading = result.generation == generation ? result : null;
             result = null;
-            uploadRow = 0;
+            uploadPiece = 0;
         }
         if (uploading != null) {
-            if (upload == null) {
-                upload = MemoryUtil.memAllocShort(SIZE * ROWS_PER_FRAME * 4);
+            while (uploadPiece < uploading.changed.length && uploading.changed[uploadPiece] == 0) {
+                uploadPiece++;
             }
-            try (PixelTransfer transfer = PixelTransfer.save3D()) {
-                GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-                for (int slice = 0; slice < SLICES; slice++) {
-                    upload.clear();
-                    upload.put(uploading.texels, (slice * SIZE + uploadRow) * SIZE * 4, SIZE * ROWS_PER_FRAME * 4).flip();
-                    GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, 0, uploadRow, slice, SIZE, ROWS_PER_FRAME, 1, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, upload);
-                }
+            if (uploadPiece < uploading.changed.length) {
+                upload(uploading, uploadPiece++);
             }
-            uploadRow += ROWS_PER_FRAME;
-            if (uploadRow >= SIZE) {
+            if (uploadPiece == uploading.changed.length) {
                 dirty |= !uploading.settled;
                 shownX = uploading.centreX;
                 shownZ = uploading.centreZ;
                 arrived = uploading.arrived == arrived ? 0L : arrived;
                 uploading = null;
                 filled = true;
+                maps++;
+            }
+        }
+    }
+
+    private static void upload(Result map, int piece) {
+        if (upload == null) {
+            upload = MemoryUtil.memAllocShort(SIZE * ROWS * 4);
+        }
+        try (PixelTransfer transfer = PixelTransfer.save3D()) {
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+            for (int slice = 0; slice < SLICES; slice++) {
+                if ((map.changed[piece] >> slice & 1) != 0) {
+                    upload.clear();
+                    upload.put(map.texels, (slice * SIZE + piece * ROWS) * SIZE * 4, SIZE * ROWS * 4).flip();
+                    GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, 0, 0, piece * ROWS, slice, SIZE, ROWS, 1, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, upload);
+                    piecesSent++;
+                }
             }
         }
     }
@@ -489,14 +541,22 @@ final class FogGround {
         int n = SIZE * SIZE;
         int minX = cx - SIZE / 2;
         int minZ = cz - SIZE / 2;
-        float[] known = new float[n];
-        float[] ground = new float[n];
-        float[] water = new float[n];
-        float[] moisture = new float[n];
+        Work w = work;
+        if (w == null) {
+            work = w = new Work();
+        }
+        w.fieldsUsed = 0;
+        float[] known = w.field();
+        float[] ground = w.field();
+        float[] water = w.field();
+        float[] moisture = w.field();
         int styles = p.styles.size();
-        float[][] weight = new float[styles][n];
-        float[][] tint = new float[3][n];
-        byte[] falls = new byte[n];
+        float[][] weight = new float[styles][];
+        for (int k = 0; k < styles; k++) {
+            weight[k] = w.field();
+        }
+        float[][] tint = {w.field(), w.field(), w.field()};
+        byte[] falls = w.falls;
         Arrays.fill(falls, FALLS_UNKNOWN);
         synchronized (from) {
             for (int z = 0; z < SIZE; z++) {
@@ -522,16 +582,16 @@ final class FogGround {
                 }
             }
         }
-        float[] near = known.clone();
-        float[] local = ground.clone();
+        float[] near = w.copy(known);
+        float[] local = w.copy(ground);
         blur(near, 1, 1);
         blur(local, 1, 1);
-        float[] wide = known.clone();
-        float[] around = ground.clone();
+        float[] wide = w.copy(known);
+        float[] around = w.copy(ground);
         // Three box blurs, 7 chunks to each side: about a Gaussian of 120 blocks, reaching some 300
         blur(wide, 7, 3);
         blur(around, 7, 3);
-        float[] middle = known.clone();
+        float[] middle = w.copy(known);
         blur(middle, 2, 2);
         blur(water, 2, 2);
         blur(moisture, 2, 2);
@@ -543,20 +603,14 @@ final class FogGround {
         }
         // What falls from the sky: every cell has some, so plain means: over about 100 blocks from edge to edge of a border,
         // and over some 500 for the clouds above it
-        float[] wets = new float[n];
-        float[] snows = new float[n];
-        spreadFalls(falls, atCamera, wets, snows);
-        float[] cover = wets.clone();
+        float[] wets = w.field();
+        float[] snows = w.field();
+        spreadFalls(falls, w.nearest, atCamera, wets, snows);
+        float[] cover = w.copy(wets);
         blur(wets, 2, 2);
         blur(snows, 2, 2);
         blur(cover, 7, 3);
-        if (shown == null) {
-            shown = new float[n * VALUES];
-            composed = new short[n * VALUES];
-            shownKey = new long[n];
-            Arrays.fill(shownKey, NONE);
-        }
-        short[] texels = composed;
+        int[] changed = new int[SIZE / ROWS];
         float[] value = new float[VALUES];
         boolean settled = true;
         for (int z = 0; z < SIZE; z++) {
@@ -592,24 +646,32 @@ final class FogGround {
                 value[18] = clamp(cover[i]);
                 value[19] = 0.0F;
                 long key = key(minX + x, minZ + z);
-                boolean same = ease && shownKey[cell] == key;
-                shownKey[cell] = key;
-                for (int c = 0; c < VALUES; c++) {
-                    float v = value[c];
-                    if (same) {
-                        float old = shown[cell * VALUES + c];
-                        float apart = v - old;
-                        if (Math.abs(apart) > (c < 2 ? 0.25F : 0.01F)) {
-                            v = old + apart * 0.4F;
-                            settled = false;
-                        }
+                boolean same = ease && w.key[cell] == key;
+                w.key[cell] = key;
+                for (int slice = 0; slice < SLICES; slice++) {
+                    // How far the texel is from the one shown, in quarters of a block or hundredths: up to 1 it stays
+                    int first = slice * 4;
+                    int at = cell * VALUES + first;
+                    float apart = 0.0F;
+                    for (int c = 0; c < 4 && same; c++) {
+                        apart = Math.max(apart, Math.abs(value[first + c] - w.shown[at + c]) * (first + c < 2 ? 4.0F : 100.0F));
                     }
-                    shown[cell * VALUES + c] = v;
-                    texels[((c >> 2) * n + cell) * 4 + (c & 3)] = Half.of(v);
+                    if (same && apart <= 1.0F) {
+                        continue;
+                    }
+                    boolean part = apart * 0.6F > 1.0F;
+                    settled &= !part;
+                    for (int c = 0; c < 4; c++) {
+                        float old = w.shown[at + c];
+                        float v = part ? old + (value[first + c] - old) * 0.4F : value[first + c];
+                        w.shown[at + c] = v;
+                        w.texels[(slice * n + cell) * 4 + c] = Half.of(v);
+                    }
+                    changed[cell / SIZE / ROWS] |= 1 << slice;
                 }
             }
         }
-        return new Result(g, cx, cz, arrival, texels, settled);
+        return new Result(g, cx, cz, arrival, w.texels, changed, settled);
     }
 
     /**
@@ -618,9 +680,8 @@ final class FogGround {
      * the mean of all known land, so a patch at the edge of the loaded chunks doesn't decide for the kilometres behind it.
      * While few cells are known that mean leans on what falls where the camera is ({@code atCamera}).
      */
-    private static void spreadFalls(byte[] falls, byte atCamera, float[] wet, float[] snow) {
+    private static void spreadFalls(byte[] falls, int[] nearest, byte atCamera, float[] wet, float[] snow) {
         int n = falls.length;
-        int[] nearest = new int[n];
         int known = 0;
         float meanWet = 0.0F;
         float meanSnow = 0.0F;
@@ -741,15 +802,15 @@ final class FogGround {
     }
 
     static String status() {
-        return level == null ? "ground map not started" : String.format(Locale.ROOT, "ground map %s (%d chunks and %d far tiles read, last worked out in %d ms)",
-                filled ? "ready" : "filling", chunksRead, tilesRead, composeMillis);
+        return level == null ? "ground map not started" : String.format(Locale.ROOT, "ground map %s (%d chunks and %d far tiles read; %d maps, %d MB uploaded, the last worked out in %d ms)",
+                filled ? "ready" : "filling", chunksRead, tilesRead, maps, (long) piecesSent * SIZE * ROWS * 8 >> 20, composeMillis);
     }
 
     /** The shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint and 1, what falls: {share, snow, wide, 0}), or null. */
     static float[] valueForChecks(int blockX, int blockZ) {
-        float[] s = shown;
+        Work w = work;
         int cell = cell(blockX >> 4, blockZ >> 4);
-        return s == null || !filled ? null : Arrays.copyOfRange(s, cell * VALUES, cell * VALUES + VALUES);
+        return w == null || !filled ? null : Arrays.copyOfRange(w.shown, cell * VALUES, cell * VALUES + VALUES);
     }
 
     /**
@@ -772,17 +833,19 @@ final class FogGround {
     }
 
     private static float shownRain(int x, int z) {
+        Work w = work;
         int cell = cell(x, z);
-        return shownKey[cell] == key(x, z) ? shown[cell * VALUES + 16] : Float.NaN;
+        return w != null && w.key[cell] == key(x, z) ? w.shown[cell * VALUES + 16] : Float.NaN;
     }
 
     /** The map around the camera for a picture, 512 x 512 ABGR: red how much fog, green how far its top is above the ground, blue the ground's height. */
     static int[] picture() {
-        float[] s = shown;
+        Work w = work;
         int[] pixels = new int[SIZE * SIZE];
-        if (s == null) {
+        if (w == null) {
             return pixels;
         }
+        float[] s = w.shown;
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
                 int cell = cell(shownX - SIZE / 2 + x, shownZ - SIZE / 2 + z) * VALUES;
@@ -797,11 +860,12 @@ final class FogGround {
 
     /** Where rain (blue) and snow (white) fall around the camera, and what stays dry (sand), 512 x 512 ABGR, shaded by the ground's height. */
     static int[] rainPicture() {
-        float[] s = shown;
+        Work w = work;
         int[] pixels = new int[SIZE * SIZE];
-        if (s == null) {
+        if (w == null) {
             return pixels;
         }
+        float[] s = w.shown;
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
                 int cell = cell(shownX - SIZE / 2 + x, shownZ - SIZE / 2 + z) * VALUES;
