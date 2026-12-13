@@ -41,8 +41,8 @@ public final class FarNet {
     /** The widest radius anyone may ask for or offer, in chunks (8,192 blocks). */
     public static final int MAX_RADIUS = 512;
 
-    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(new ResourceLocation(ShadersCompanion.MOD_ID, "far"), () -> Integer.toString(PROTOCOL),
-            version -> true, version -> true);
+    /** Made with {@link #register}: the messages themselves need no running game. */
+    private static SimpleChannel channel;
 
     /** The client's handlers (set by the client's init; null on a dedicated server). */
     public interface ClientSide {
@@ -73,20 +73,21 @@ public final class FarNet {
 
     /** Registers the messages (once, at mod construction, on both sides). */
     public static void register() {
+        channel = NetworkRegistry.newSimpleChannel(new ResourceLocation(ShadersCompanion.MOD_ID, "far"), () -> Integer.toString(PROTOCOL), version -> true, version -> true);
         int id = 0;
-        CHANNEL.messageBuilder(Hello.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Hello::write).decoder(Hello::read)
+        channel.messageBuilder(Hello.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Hello::write).decoder(Hello::read)
                 .consumerMainThread((m, c) -> toClient(c, () -> client.hello(m))).add();
-        CHANNEL.messageBuilder(Reply.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Reply::write).decoder(Reply::read)
+        channel.messageBuilder(Reply.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Reply::write).decoder(Reply::read)
                 .consumerMainThread((m, c) -> toServer(c, p -> server.reply(p, m))).add();
-        CHANNEL.messageBuilder(Offer.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Offer::write).decoder(Offer::read)
+        channel.messageBuilder(Offer.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Offer::write).decoder(Offer::read)
                 .consumerMainThread((m, c) -> toClient(c, () -> client.offer(m))).add();
-        CHANNEL.messageBuilder(Want.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Want::write).decoder(Want::read)
+        channel.messageBuilder(Want.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Want::write).decoder(Want::read)
                 .consumerMainThread((m, c) -> toServer(c, p -> server.want(p, m))).add();
-        CHANNEL.messageBuilder(Column.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Column::write).decoder(Column::read)
+        channel.messageBuilder(Column.class, id++, NetworkDirection.PLAY_TO_CLIENT).encoder(Column::write).decoder(Column::read)
                 .consumerNetworkThread((java.util.function.BiConsumer<Column, Supplier<NetworkEvent.Context>>) (m, c) -> toClient(c, () -> client.column(m))).add();
-        CHANNEL.messageBuilder(Ack.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Ack::write).decoder(Ack::read)
+        channel.messageBuilder(Ack.class, id++, NetworkDirection.PLAY_TO_SERVER).encoder(Ack::write).decoder(Ack::read)
                 .consumerMainThread((m, c) -> toServer(c, p -> server.ack(p, m))).add();
-        CHANNEL.messageBuilder(Stop.class, id, NetworkDirection.PLAY_TO_SERVER).encoder(Stop::write).decoder(Stop::read)
+        channel.messageBuilder(Stop.class, id, NetworkDirection.PLAY_TO_SERVER).encoder(Stop::write).decoder(Stop::read)
                 .consumerMainThread((m, c) -> toServer(c, p -> server.stop(p, m))).add();
     }
 
@@ -116,13 +117,18 @@ public final class FarNet {
 
     /** Sends a message to a player (any thread). */
     public static void send(ServerPlayer player, Object message) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
+        channel.send(PacketDistributor.PLAYER.with(() -> player), message);
+    }
+
+    /** Sends a message to the server the player is on (main thread). */
+    public static void sendToServer(Object message) {
+        channel.sendToServer(message);
     }
 
     /** Whether a player's game has the channel (else nothing is sent to it). */
     public static boolean present(ServerPlayer player) {
         // A mod's stand-in player has no connection
-        return player.connection != null && CHANNEL.isRemotePresent(player.connection.connection);
+        return player.connection != null && channel.isRemotePresent(player.connection.connection);
     }
 
     // Bounded reads

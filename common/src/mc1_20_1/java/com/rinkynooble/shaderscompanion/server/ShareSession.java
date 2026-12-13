@@ -51,7 +51,7 @@ final class ShareSession {
     record Plan(int epoch, int centerX, int centerZ, long[] chunks, int[] stamps) {
     }
 
-    /** A packed column from the worker (empty data: not complete or not saved after all; null: it couldn't be read). */
+    /** A packed column from the worker (empty data: not complete or not saved after all, or {@link ShareWorker#NOT_READ}). */
     record Ready(int epoch, long pos, int stamp, byte[] data) {
     }
 

@@ -27,6 +27,8 @@ final class ShareWorker {
     static final int MAX_READS = 32;
     /** A read not answered for this long has failed: a level closed while the server runs never answers (seconds). */
     private static final int READ_TIMEOUT = 60;
+    /** The data of a column that couldn't be read (this array itself; another empty one says the chunk isn't complete). */
+    static final byte[] NOT_READ = new byte[0];
     /** Failures the log has in full, the first ones; the status command counts them all. */
     private static final int FAILURES_LOGGED = 10;
 
@@ -129,7 +131,8 @@ final class ShareWorker {
     /**
      * Packs a wanted column for a player: from the cache, or read through the server's chunk storage, checked (complete
      * and lit, brought up to the game's version) and packed. Not complete or not saved: an empty column (the client
-     * records the time and asks again only once it is saved again). One that can't be read goes back as null.
+     * records the time and asks again only once it is saved again). One that can't be read
+     * goes back as {@link #NOT_READ} and isn't kept.
      */
     void pack(ShareSession session, int epoch, SavedChunks saved, long pos, int stamp, boolean hide) {
         reads.incrementAndGet();
@@ -153,8 +156,7 @@ final class ShareWorker {
                 read = java.util.concurrent.CompletableFuture.failedFuture(e);
             }
             read.whenComplete((tag, error) -> tasks.add(() -> {
-                // Null: not read. It is neither kept nor sent, so it is offered again
-                byte[] data = null;
+                byte[] data = NOT_READ;
                 try {
                     if (error != null) {
                         throw error;

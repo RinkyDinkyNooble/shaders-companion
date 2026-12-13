@@ -316,7 +316,7 @@ public final class FarShare implements FarNet.ServerSide {
                 session.ready.poll();
                 continue;
             }
-            if (ready.data() == null) {
+            if (ready.data() == ShareWorker.NOT_READ) {
                 session.ready.poll();
                 session.notOffered(ready.pos(), ready.stamp());
                 session.notRead++;
