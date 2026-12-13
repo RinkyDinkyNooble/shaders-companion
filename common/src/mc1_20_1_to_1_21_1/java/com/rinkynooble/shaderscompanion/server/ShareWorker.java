@@ -8,7 +8,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -25,9 +29,9 @@ import net.minecraft.world.level.Level;
 final class ShareWorker {
     /** Reads of all players in flight, at most. */
     static final int MAX_READS = 32;
-    /** A read not answered for this long has failed: a level closed while the server runs never answers (seconds). */
+    /** A read not answered for this long is given up: a level closed while the server runs never answers (seconds). */
     private static final int READ_TIMEOUT = 60;
-    /** The data of a column that couldn't be read (this array itself; another empty one says the chunk isn't complete). */
+    /** The data of a column whose read was given up (this array itself; another empty one says the chunk isn't complete). */
     static final byte[] NOT_READ = new byte[0];
     /** Failures the log has in full, the first ones; the status command counts them all. */
     private static final int FAILURES_LOGGED = 10;
@@ -131,8 +135,8 @@ final class ShareWorker {
     /**
      * Packs a wanted column for a player: from the cache, or read through the server's chunk storage, checked (complete
      * and lit, brought up to the game's version) and packed. Not complete or not saved: an empty column (the client
-     * records the time and asks again only once it is saved again). One that can't be read
-     * goes back as {@link #NOT_READ} and isn't kept.
+     * records the time and asks again only once it is saved again). A read without an answer is given up after a minute
+     * ({@link #NOT_READ}): the column is offered again.
      */
     void pack(ShareSession session, int epoch, SavedChunks saved, long pos, int stamp, boolean hide) {
         reads.incrementAndGet();
@@ -149,28 +153,38 @@ final class ShareWorker {
                 done(session, new ShareSession.Ready(epoch, pos, stamp, hit));
                 return;
             }
-            java.util.concurrent.CompletableFuture<java.util.Optional<CompoundTag>> read;
+            CompletableFuture<Optional<CompoundTag>> read;
             try {
-                read = saved.read(pos).copy().orTimeout(READ_TIMEOUT, java.util.concurrent.TimeUnit.SECONDS);
+                read = saved.read(pos).copy().orTimeout(READ_TIMEOUT, TimeUnit.SECONDS);
             } catch (RuntimeException e) {
-                read = java.util.concurrent.CompletableFuture.failedFuture(e);
+                read = CompletableFuture.failedFuture(e);
             }
             read.whenComplete((tag, error) -> tasks.add(() -> {
                 byte[] data = NOT_READ;
                 try {
-                    if (error != null) {
-                        throw error;
+                    if (!(error instanceof TimeoutException)) {
+                        data = packOrNone(saved, tag, error, pos, hide);
+                        // Kept even when empty: the next player near it isn't read for it again
+                        keep(key, data);
                     }
-                    data = tag.isPresent() ? packColumn(saved, tag.get(), pos, hide) : new byte[0];
-                    // Kept even when empty (not complete): the next player near it isn't read for it again
-                    keep(key, data);
-                } catch (Throwable t) {
-                    failed("packing chunk " + ChunkPos.getX(pos) + ", " + ChunkPos.getZ(pos) + " of " + saved.level.dimension().location(), t);
                 } finally {
                     done(session, new ShareSession.Ready(epoch, pos, stamp, data));
                 }
             }));
         });
+    }
+
+    /** A column's bytes; none when its chunk isn't saved, isn't complete or can't be read or packed (it is offered again once saved again). */
+    private byte[] packOrNone(SavedChunks saved, Optional<CompoundTag> tag, Throwable error, long pos, boolean hide) {
+        try {
+            if (error != null) {
+                throw error;
+            }
+            return tag.isPresent() ? packColumn(saved, tag.get(), pos, hide) : new byte[0];
+        } catch (Throwable t) {
+            failed("packing chunk " + ChunkPos.getX(pos) + ", " + ChunkPos.getZ(pos) + " of " + saved.level.dimension().location(), t);
+            return new byte[0];
+        }
     }
 
     private byte[] packColumn(SavedChunks saved, CompoundTag tag, long pos, boolean hide) {

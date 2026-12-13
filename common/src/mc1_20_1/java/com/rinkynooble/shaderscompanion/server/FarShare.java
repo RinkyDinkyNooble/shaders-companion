@@ -369,7 +369,7 @@ public final class FarShare implements FarNet.ServerSide {
                 worker.packed, worker.packed == 0 ? 0.0 : worker.packNanos / 1.0e6 / worker.packed, worker.cacheHits, worker.cacheBytes() >> 20, worker.queued(),
                 worker.reads.get(), worker.failures));
         for (ShareSession s : sessions.values()) {
-            lines.add(String.format("%s in %s: %s; %d columns sent (%.1f MB), %d not complete, %d not readable; last plan %d columns around %d, %d%s; %d offered (%d new or changed; "
+            lines.add(String.format("%s in %s: %s; %d columns sent (%.1f MB), %d not complete, %d reads given up; last plan %d columns around %d, %d%s; %d offered (%d new or changed; "
                             + "%d left out as the game's own chunks, %d as offered before), %d wanted, %d to offer, %d waiting to be read; epoch %d, %d plans queued (epochs %s), removed %s, ticked %d",
                     s.player.getGameProfile().getName(), s.dimension.location(), !s.terms.shares() ? "not shared here" : s.accepted ? "taking it" : "not taking it",
                     s.columnsSent, s.bytesSent / 1048576.0, s.notComplete, s.notRead, s.lastPlan, s.planCenterX, s.planCenterZ, s.planning ? " (planning)" : "", s.offeredTotal,
