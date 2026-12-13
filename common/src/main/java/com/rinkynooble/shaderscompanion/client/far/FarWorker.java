@@ -262,10 +262,13 @@ final class FarWorker {
                         store.ingest(section, now);
                     }
                 } else if (task instanceof FarImport.Loaded loaded) {
-                    if (store != null && loaded.owner() == importer && importer != null) {
-                        importer.accept(loaded, store, now);
-                    } else if (store != null && loaded.owner() == autoImporter && autoImporter != null) {
-                        autoImporter.accept(loaded, store, now);
+                    FarImport owner = loaded.owner();
+                    if (store != null && (owner == importer || owner == autoImporter)) {
+                        owner.accept(loaded, store, now);
+                        String notice = owner.notice();
+                        if (notice != null) {
+                            messages.add(notice);
+                        }
                     }
                 } else if (task != null) {
                     ((Consumer<FarWorker>) task).accept(this);

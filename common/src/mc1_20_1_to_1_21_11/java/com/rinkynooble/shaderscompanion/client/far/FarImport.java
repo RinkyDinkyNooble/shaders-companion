@@ -82,6 +82,7 @@ final class FarImport {
     long sectionsUnchanged;
     long sectionsOnDisk;
     final int[] decodeErrors = new int[1];
+    private boolean unlitTold;
     long decodeNanos;
     long storeNanos;
     // The store's cache counters when the import started
@@ -214,7 +215,7 @@ final class FarImport {
         }
         tag = current;
         // Not complete or not lit yet: stamped too, since the chunk is saved again when that changes
-        SavedChunks.Status status = SavedChunks.check(tag);
+        SavedChunks.Status status = saved.check(tag);
         if (status != SavedChunks.Status.COMPLETE) {
             if (status == SavedChunks.Status.NOT_FULL) {
                 notFull++;
@@ -243,6 +244,16 @@ final class FarImport {
         sections += decoded.size();
         complete++;
         store.markImported(loaded.pos(), readAt);
+    }
+
+    /** Something the player should know that came up since this was last asked, or null. */
+    String notice() {
+        if (unlitTold || !saved.unlit()) {
+            return null;
+        }
+        unlitTold = true;
+        return "Far terrain: nearly all of this world's saved chunks say they have no light, so they can't be read (a mod may save the light in its own way). "
+                + "Only the chunks you load are added";
     }
 
     /** The command's import has read everything (the auto import never finishes: it stops with its store). */

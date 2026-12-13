@@ -159,7 +159,7 @@ final class ShareWorker {
     private byte[] packColumn(SavedChunks saved, CompoundTag tag, long pos, boolean hide) {
         long start = System.nanoTime();
         CompoundTag current = saved.upgraded(tag);
-        if (SavedChunks.check(current) != SavedChunks.Status.COMPLETE) {
+        if (saved.check(current) != SavedChunks.Status.COMPLETE) {
             return new byte[0];
         }
         int[] errors = new int[1];

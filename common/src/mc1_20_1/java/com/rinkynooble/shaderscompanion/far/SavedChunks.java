@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.far;
 
-import com.mojang.serialization.Codec;
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -12,24 +12,14 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
+import net.minecraft.core.IdMap;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.Biomes;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkStatus;
-import net.minecraft.world.level.chunk.DataLayer;
-import net.minecraft.world.level.chunk.PalettedContainer;
-import net.minecraft.world.level.chunk.PalettedContainerRO;
 import net.minecraft.world.level.chunk.storage.ChunkStorage;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
@@ -64,13 +54,15 @@ public final class SavedChunks {
     private final Path regionFolder;
     public final int minSection;
     public final int sectionCount;
-    public final boolean hasSky;
     private final int dataVersion;
-    private final Codec<PalettedContainer<BlockState>> blockCodec;
-    private final Codec<PalettedContainerRO<Holder<Biome>>> biomeCodec;
-    private final Holder<Biome> plains;
+    private final ChunkDecoder decoder;
     /** The level's biome ids, as its chunk packets send them (the far terrain's columns use the same). */
-    public final net.minecraft.core.IdMap<Holder<Biome>> biomeIds;
+    public final IdMap<Holder<Biome>> biomeIds;
+    /** Complete chunks that say they have no light before {@link #unlit} can tell. */
+    private static final int UNLIT_CHUNKS = 200;
+    private int lit;
+    private int notLit;
+    private boolean unlitLogged;
 
     public SavedChunks(ServerLevel level) {
         this.level = level;
@@ -78,14 +70,10 @@ public final class SavedChunks {
         this.regionFolder = DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT)).resolve("region");
         this.minSection = level.getMinSection();
         this.sectionCount = level.getSectionsCount();
-        this.hasSky = level.dimensionType().hasSkyLight();
         this.dataVersion = SharedConstants.getCurrentVersion().getDataVersion().getVersion();
-        this.blockCodec = PalettedContainer.codecRW(Block.BLOCK_STATE_REGISTRY, BlockState.CODEC, PalettedContainer.Strategy.SECTION_STATES,
-                Blocks.AIR.defaultBlockState());
-        Registry<Biome> registry = level.registryAccess().registryOrThrow(Registries.BIOME);
-        this.plains = registry.getHolderOrThrow(Biomes.PLAINS);
-        this.biomeIds = registry.asHolderIdMap();
-        this.biomeCodec = PalettedContainer.codecRO(biomeIds, registry.holderByNameCodec(), PalettedContainer.Strategy.SECTION_BIOMES, plains);
+        Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
+        this.biomeIds = biomes.asHolderIdMap();
+        this.decoder = new ChunkDecoder(minSection, sectionCount, level.dimensionType().hasSkyLight(), biomes);
     }
 
     /** The dimension's region files (r.X.Z.mca, not empty). */
@@ -182,99 +170,30 @@ public final class SavedChunks {
                 level.getChunkSource().getGenerator().getTypeNameForDataFixer());
     }
 
-    /** Whether a saved chunk (brought up to date) is complete and lit. */
-    public static Status check(CompoundTag tag) {
-        if (ChunkStatus.byName(tag.getString("Status")) != ChunkStatus.FULL) {
-            return Status.NOT_FULL;
-        }
-        return tag.getBoolean("isLightOn") ? Status.COMPLETE : Status.NOT_LIT;
-    }
-
     /**
-     * The sections of a saved chunk, decoded as vanilla's {@code ChunkSerializer.read} does: the block states and biomes
-     * with the same codecs (a section without states is air, without biomes the fallback, plains), the {@code BlockLight}
-     * and {@code SkyLight} arrays. A section without a sky array is dark where the light engine keeps light for it (within
-     * a section of one with blocks): the game saves every array but the ones that are 0 throughout. Elsewhere it has the
-     * sky light from above, as the light engine reads it and as {@link CapturedSection#capture} copies it: the bottom row
-     * of the first section above that has light kept for it (the chunk keeps one above the top), or 15. Sections that fail
-     * to decode are left out and counted in {@code errors[0]}.
+     * Whether a saved chunk (brought up to date) is complete and lit. Says once in the log when nearly every complete one
+     * says it isn't: a mod then saves light in a way of its own, and nothing can be read ({@link #unlit}). One thread asks.
      */
-    public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
-        ListTag list = chunk.getList("sections", Tag.TAG_COMPOUND);
-        // By section y, from one below the bottom to one above the top (the light engine's range)
-        CompoundTag[] byY = new CompoundTag[sectionCount + 2];
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag tag = list.getCompound(i);
-            int at = tag.getByte("Y") - minSection + 1;
-            if (at >= 0 && at < byY.length) {
-                byY[at] = tag;
-            }
+    public Status check(CompoundTag tag) {
+        Status status = ChunkDecoder.check(tag);
+        lit += status == Status.COMPLETE ? 1 : 0;
+        notLit += status == Status.NOT_LIT ? 1 : 0;
+        if (!unlitLogged && unlit()) {
+            unlitLogged = true;
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {} of the {} complete saved chunks read in {} say they have no light, so they are left out of the far terrain. "
+                    + "Does a mod save the world's light in its own way?", notLit, notLit + lit, level.dimension().location());
         }
-        // Each section's blocks (null: only air), and by byY's index which sections the light engine keeps light for
-        List<PalettedContainer<BlockState>> blocks = new ArrayList<>(sectionCount);
-        boolean[] failed = new boolean[sectionCount];
-        boolean[] lightKept = new boolean[byY.length];
-        for (int index = 0; index < sectionCount; index++) {
-            CompoundTag tag = byY[index + 1];
-            PalettedContainer<BlockState> states = null;
-            if (tag != null && tag.contains("block_states", Tag.TAG_COMPOUND)) {
-                Optional<PalettedContainer<BlockState>> parsed = blockCodec.parse(NbtOps.INSTANCE, tag.getCompound("block_states"))
-                        .resultOrPartial(message -> errors[0]++);
-                failed[index] = parsed.isEmpty();
-                states = parsed.orElse(null);
-                if (states != null && !states.maybeHas(state -> !state.isAir())) {
-                    states = null;
-                }
-            }
-            blocks.add(states);
-            if (states != null || failed[index]) {
-                Arrays.fill(lightKept, index, index + 3, true);
-            }
-        }
-        List<CapturedSection> out = new ArrayList<>(sectionCount);
-        for (int index = 0; index < sectionCount; index++) {
-            if (failed[index]) {
-                continue;
-            }
-            CompoundTag tag = byY[index + 1];
-            PalettedContainerRO<Holder<Biome>> biomeContainer = null;
-            if (tag != null && tag.contains("biomes", Tag.TAG_COMPOUND)) {
-                biomeContainer = biomeCodec.parse(NbtOps.INSTANCE, tag.getCompound("biomes")).resultOrPartial(message -> errors[0]++).orElse(null);
-            }
-            Object[] biomes = CapturedSection.biomesOf(biomeContainer, plains);
-            DataLayer block = savedLayer(tag, "BlockLight");
-            DataLayer sky = null;
-            byte[] column = null;
-            int uniform = 0;
-            if (hasSky) {
-                sky = savedLayer(tag, "SkyLight");
-                if (sky == null && !lightKept[index + 1]) {
-                    uniform = 15;
-                    for (int above = index + 2; above < byY.length; above++) {
-                        DataLayer layer = savedLayer(byY[above], "SkyLight");
-                        if (layer != null) {
-                            column = CapturedSection.bottomRow(layer);
-                            break;
-                        }
-                        if (lightKept[above]) {
-                            uniform = 0;
-                            break;
-                        }
-                    }
-                }
-            }
-            out.add(new CapturedSection(generation, chunkX, minSection + index, chunkZ, blocks.get(index), null, null, biomes, block, sky, column, uniform, false));
-        }
-        return out;
+        return status;
     }
 
-    /** A saved light array (read only: it is the server's own tag's array), or null. */
-    private static DataLayer savedLayer(CompoundTag section, String name) {
-        if (section == null || !section.contains(name, Tag.TAG_BYTE_ARRAY)) {
-            return null;
-        }
-        byte[] data = section.getByteArray(name);
-        return data.length == DataLayer.SIZE ? new DataLayer(data) : null;
+    /** Whether nearly every complete chunk read so far says it has no light (asked of enough of them to tell). */
+    public boolean unlit() {
+        return notLit >= UNLIT_CHUNKS && lit < notLit / 20;
+    }
+
+    /** The sections of a saved chunk ({@link ChunkDecoder#decode}); those that fail to decode are left out and counted in {@code errors[0]}. */
+    public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
+        return decoder.decode(chunk, chunkX, chunkZ, generation, errors);
     }
 
     /**
