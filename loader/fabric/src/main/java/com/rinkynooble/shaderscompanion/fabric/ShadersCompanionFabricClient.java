@@ -1,11 +1,12 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import com.rinkynooble.shaderscompanion.far.net.FarPayload;
+import java.util.stream.Collectors;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -13,10 +14,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
-import net.minecraft.resources.Identifier;
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModDependency;
@@ -33,7 +31,7 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
         requireOnClient("sodium", "Sodium");
         ClientPlayNetworking.registerGlobalReceiver(FarPayload.TYPE, (payload, context) -> FarNet.toClient(payload.message()));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientInit.clientSetup());
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"), (graphics, deltaTracker) -> DebugOverlay.render(new HudCanvas(graphics)));
+        FabricHud.onTop(DebugOverlay::render);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ClientCommands.register(dispatcher,
                 FabricClientCommandSource::sendFeedback));
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientInit.clientTick());
@@ -55,7 +53,7 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
         boolean ok = mod != null && (wanted == null || wanted.matches(mod.getMetadata().getVersion()));
         if (!ok) {
             String range = wanted == null ? "" : " " + wanted.getVersionRequirements().stream().map(Object::toString)
-                    .collect(java.util.stream.Collectors.joining(" or "));
+                    .collect(Collectors.joining(" or "));
             throw new IllegalStateException("Shaders Companion needs " + name + range + " on the client"
                     + (mod == null ? " (not installed)" : " (found " + mod.getMetadata().getVersion().getFriendlyString() + ")"));
         }
