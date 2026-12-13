@@ -66,6 +66,38 @@ configure(loaderProjects) {
         }
     }
 
+    // Unit tests (JUnit 5), run by `test` and by every build of the lines settings.gradle turns them on for: no game
+    // runs, Minecraft's classes are only on the classpath
+    if (line.tests) {
+        repositories {
+            mavenCentral()
+        }
+        sourceSets {
+            test {
+                java.srcDirs = (folders(common, 'test', 'test_') + folders(own, 'test', 'test_')).collect { new File(it, 'java') }
+                resources.srcDirs = (folders(common, 'test', 'test_') + folders(own, 'test', 'test_')).collect { new File(it, 'resources') }
+                compileClasspath += sourceSets.main.compileClasspath
+                runtimeClasspath += sourceSets.main.runtimeClasspath
+            }
+        }
+        dependencies {
+            testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+        }
+        tasks.named('test', Test).configure {
+            useJUnitPlatform()
+            // Minecraft's logging writes its logs folder to the working directory
+            workingDir = layout.buildDirectory.dir('test-run').get().asFile
+            doFirst {
+                workingDir.mkdirs()
+            }
+            testLogging {
+                events 'failed'
+                exceptionFormat = 'full'
+            }
+        }
+    }
+
     // The bundled shader pack (see gradle.properties): ABZA Shader's companion zip (its reflection options on in every
     // preset), stored without spaces in its name
     tasks.named('processResources', ProcessResources).configure {

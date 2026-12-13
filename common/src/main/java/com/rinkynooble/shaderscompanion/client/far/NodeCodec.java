@@ -28,6 +28,8 @@ final class NodeCodec {
     private static final int LIGHT_UNIFORM = 0;
     private static final int LIGHT_SKY = 1;
     private static final int LIGHT_BOTH = 2;
+    /** The most a blob holds before the deflater: every voxel and biome cell its own palette entry of 5 bytes, both light arrays. */
+    private static final int MAX_RAW = 1 + 5 + 5 * Node.VOXELS + 1 + 2 * Node.VOXELS + 5 + 5 * Node.BIOME_CELLS + 1 + 2 * Node.BIOME_CELLS + 1 + Node.VOXELS;
 
     private final Deflater deflater;
     private final Inflater inflater = new Inflater();
@@ -269,6 +271,9 @@ final class NodeCodec {
         int n = 0;
         while (!inflater.finished()) {
             if (n == raw.length) {
+                if (n > MAX_RAW) {
+                    throw new DataFormatException("blob inflates past " + n + " bytes");
+                }
                 raw = Arrays.copyOf(raw, raw.length * 2);
             }
             int got = inflater.inflate(raw, n, raw.length - n);
@@ -368,6 +373,9 @@ final class NodeCodec {
         }
         for (int i = 0; i < size; i++) {
             palette[i] = getVarint();
+            if (palette[i] < 0) {
+                throw new DataFormatException("id " + palette[i]);
+            }
         }
         return size;
     }
