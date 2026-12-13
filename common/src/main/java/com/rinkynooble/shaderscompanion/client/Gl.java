@@ -13,12 +13,12 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL33C;
 
 /**
- * GL binds that hold whatever Minecraft's record of the GL state says. GlStateManager skips a bind it believes is
- * already in place (the texture of each unit and the active unit; Iris adds the program and the framebuffers), so
- * once that record is out of step with GL (another mod's direct GL call, a texture deleted while bound) a bind made
- * through it can silently do nothing: an upload then lands in another texture, or one of this mod's textures stays
- * bound where the game expects its own. Each bind here goes through GlStateManager, which keeps its record right, and
- * then to GL itself. Every other GL state call of the mod goes through here too, to GlStateManager, which moved and
+ * GL binds and switches that hold whatever Minecraft's record of the GL state says. GlStateManager skips a call it
+ * believes changes nothing (the texture of each unit and the active unit, blending, the depth test and the like; Iris
+ * adds the program and the framebuffers), so once that record is out of step with GL (another mod's direct GL call, a
+ * texture deleted while bound) a call made through it can silently do nothing: an upload then lands in another texture,
+ * one of this mod's textures stays bound where the game expects its own, or a data texture is written blended. Each
+ * call here goes through GlStateManager, which keeps its record right, and then to GL itself. GlStateManager moved and
  * changed between Minecraft lines: the calls into it are in {@link GlCalls}, one variant per group of lines.
  */
 public final class Gl {
@@ -92,7 +92,7 @@ public final class Gl {
         return GlCalls.depthTextureId(target);
     }
 
-    // Minecraft's GL state calls, all through here (to GlStateManager, through GlCalls)
+    // Minecraft's GL state calls, all through here (to GlStateManager, through GlCalls, and those it keeps a record of to GL)
 
     public static void bindVertexArray(int array) {
         GlCalls.bindVertexArray(array);
@@ -108,10 +108,12 @@ public final class Gl {
 
     public static void viewport(int x, int y, int width, int height) {
         GlCalls.viewport(x, y, width, height);
+        GL11C.glViewport(x, y, width, height);
     }
 
     public static void scissorBox(int x, int y, int width, int height) {
         GlCalls.scissorBox(x, y, width, height);
+        GL11C.glScissor(x, y, width, height);
     }
 
     public static void texParameter(int target, int name, int value) {
@@ -120,14 +122,17 @@ public final class Gl {
 
     public static void depthFunc(int func) {
         GlCalls.depthFunc(func);
+        GL11C.glDepthFunc(func);
     }
 
     public static void depthMask(boolean mask) {
         GlCalls.depthMask(mask);
+        GL11C.glDepthMask(mask);
     }
 
     public static void colorMask(boolean red, boolean green, boolean blue, boolean alpha) {
         GlCalls.colorMask(red, green, blue, alpha);
+        GL11C.glColorMask(red, green, blue, alpha);
     }
 
     /** A new GL texture name (through GlStateManager, which counts them). */
@@ -141,10 +146,12 @@ public final class Gl {
 
     public static void enableBlend() {
         GlCalls.enableBlend();
+        GL11C.glEnable(GL11C.GL_BLEND);
     }
 
     public static void disableBlend() {
         GlCalls.disableBlend();
+        GL11C.glDisable(GL11C.GL_BLEND);
     }
 
     public static void blendFuncSeparate(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
@@ -153,26 +160,32 @@ public final class Gl {
 
     public static void enableDepthTest() {
         GlCalls.enableDepthTest();
+        GL11C.glEnable(GL11C.GL_DEPTH_TEST);
     }
 
     public static void disableDepthTest() {
         GlCalls.disableDepthTest();
+        GL11C.glDisable(GL11C.GL_DEPTH_TEST);
     }
 
     public static void enableCull() {
         GlCalls.enableCull();
+        GL11C.glEnable(GL11C.GL_CULL_FACE);
     }
 
     public static void disableCull() {
         GlCalls.disableCull();
+        GL11C.glDisable(GL11C.GL_CULL_FACE);
     }
 
     public static void enableScissorTest() {
         GlCalls.enableScissorTest();
+        GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
     }
 
     public static void disableScissorTest() {
         GlCalls.disableScissorTest();
+        GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
     }
 
     // Minecraft keeps no record of the stencil test's switch (and since 1.21.5 none of the stencil state): straight to GL
@@ -187,14 +200,17 @@ public final class Gl {
 
     public static void stencilFunc(int func, int ref, int mask) {
         GlCalls.stencilFunc(func, ref, mask);
+        GL11C.glStencilFunc(func, ref, mask);
     }
 
     public static void stencilOp(int fail, int depthFail, int pass) {
         GlCalls.stencilOp(fail, depthFail, pass);
+        GL11C.glStencilOp(fail, depthFail, pass);
     }
 
     public static void stencilMask(int mask) {
         GlCalls.stencilMask(mask);
+        GL11C.glStencilMask(mask);
     }
 
     /** Binds a 2D texture on the active unit. */
