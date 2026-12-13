@@ -25,8 +25,15 @@ final class MirrorView {
     /** The views' field of view is this much wider than the screen's (as a tangent), so slightly bent reflection rays at the screen's edge stay in it. */
     static final float MARGIN = 1.1F;
 
-    static String status = "no reflecting surface in view";
     static long cpuNanos;
+    /** Why no plane is mirrored now, while {@link #active} is false. */
+    private static String inactive = "";
+
+    /** The mirror views' own work; what they share with the cube is under {@link CubeView}'s. */
+    private static final Feature feature = new Feature("Planar Mirrors", MirrorView::unlink);
+    /** Whether the pack reads the mirror view, and its surfaces behind water and glass. */
+    private static final TextureDemand demand = new TextureDemand(CompanionTexture.MIRROR);
+    private static final TextureDemand behindDemand = new TextureDemand(CompanionTexture.MIRROR_BEHIND);
 
     /** The views' textures, and the copy of their opaque surfaces taken before water and glass are drawn over them. */
     private static final ViewTarget target = new ViewTarget("mirror", CubeTextures.MIRROR_ALBEDO, CubeTextures.MIRROR_DATA, CubeTextures.MIRROR_DISTANCE);
@@ -36,8 +43,7 @@ final class MirrorView {
     /** Whether the pack reads mirror_info_N, for N from 2 (index N). */
     private static final TextureDemand[] planeDemands = new TextureDemand[MAX_PLANES + 1];
     private static boolean active;
-    private static boolean linked;
-    private static FloatBuffer infoBuffer;
+    private static final FloatBuffer infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.MIRROR_INFO_WIDTH * 4 * MAX_PLANES);
 
     // This frame's slots (the planes the pack asks for) and each tile's size (the screen's at mirrorScale)
     private static int slots = 1;
@@ -50,26 +56,37 @@ final class MirrorView {
             views[slot] = new MirrorPlaneView(slot);
         }
         for (int planes = 2; planes <= MAX_PLANES; planes++) {
-            planeDemands[planes] = new TextureDemand(CompanionTexture.mirrorPlanesGroup(planes), true);
+            planeDemands[planes] = new TextureDemand(CompanionTexture.mirrorPlanesGroup(planes));
         }
     }
 
     private MirrorView() {
     }
 
-    /** Counts this frame's requests: how many planes the pack asks for (the most of the names it binds; 1 by default). */
-    static int updatePlaneDemand() {
-        int planes = 1;
+    /**
+     * Counts this frame's requests: whether the pack reads the mirror view (and the config has it on), and how many
+     * planes it asks for (the most of the names it binds; 1 by default).
+     */
+    static boolean updateDemand() {
+        boolean read = demand.update();
+        behindDemand.update();
+        slots = 1;
         for (int n = 2; n <= MAX_PLANES; n++) {
             if (planeDemands[n].update()) {
-                planes = n;
+                slots = n;
             }
         }
-        return planes;
+        if (read && Config.MIRROR.get()) {
+            return true;
+        }
+        feature.stop(read ? "turned off in the config (" + Config.MIRROR.name() + ")" : "the shader pack doesn't read the mirror view");
+        return false;
     }
 
     /** No shader pack in use: the next request counts as new. */
-    static void resetPlaneDemand() {
+    static void resetDemand() {
+        demand.reset();
+        behindDemand.reset();
         for (int n = 2; n <= MAX_PLANES; n++) {
             planeDemands[n].reset();
         }
@@ -79,23 +96,31 @@ final class MirrorView {
      * Finds this frame's mirror planes and sets up a view for each. Returns false when there is no reflecting surface
      * worth mirroring in view (or the camera is under water).
      *
-     * @param planes     how many planes the pack asks for
      * @param view       the main view's rotation (the pose the world is drawn with)
      * @param projection the main view's projection
      */
-    static boolean update(Minecraft mc, Camera camera, Matrix4f view, Matrix4f projection, float near, float far, float maxDistance, int planes) {
+    static boolean update(Minecraft mc, Camera camera, Matrix4f view, Matrix4f projection, float near, float far, float maxDistance) {
         long start = System.nanoTime();
+        deactivate();
+        feature.run(() -> setUp(mc, camera, view, projection, near, far, maxDistance));
+        cpuNanos = System.nanoTime() - start;
+        return active;
+    }
+
+    private static void deactivate() {
+        active = false;
+        for (MirrorPlaneView planeView : views) {
+            planeView.deactivate();
+        }
+    }
+
+    private static void setUp(Minecraft mc, Camera camera, Matrix4f view, Matrix4f projection, float near, float far, float maxDistance) {
         try {
-            active = false;
-            slots = planes;
-            for (MirrorPlaneView planeView : views) {
-                planeView.deactivate();
-            }
             MirrorPlaneSearch.checkLevel(mc.level);
             if (camera.getFluidInCamera() != FogType.NONE) {
-                status = "camera under water, in lava or in powder snow";
+                inactive = "camera under water, in lava or in powder snow";
                 MirrorPlaneSearch.forget();
-                return false;
+                return;
             }
             Vec3 cameraPos = camera.getPosition();
             MirrorPlaneSearch.find(mc, camera, cameraPos, view, projection, slots);
@@ -120,28 +145,32 @@ final class MirrorView {
                     }
                 }
             }
-            status = active ? describe() : "no reflecting surface in view";
-            return active;
+            inactive = "no reflecting surface in view";
         } finally {
             if (!active || !Config.MIRROR_SHADOWS.get()) {
                 MirrorShadows.clear();
             }
-            cpuNanos = System.nanoTime() - start;
         }
     }
 
     /**
-     * Draws this frame's views, each into its tile; the rest of every tile says "not drawn". With {@code behind} (the
-     * pack reads them), the opaque surfaces are copied before water and glass are drawn over them: what lies behind
-     * those, for shading them as water and glass.
+     * Draws this frame's views, each into its tile; the rest of every tile says "not drawn". While the pack reads them,
+     * the opaque surfaces are copied before water and glass are drawn over them: what lies behind those, for shading
+     * them as water and glass.
      */
-    static void draw(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
+    static void draw(Vec3 camera, RenderRegionManager regions, boolean farViews) {
+        feature.run(() -> drawTiles(camera, regions, behindDemand.wanted(), farViews));
+    }
+
+    private static void drawTiles(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
         int width = tileWidth * slots;
         if (target.ensureSize(width, tileHeight)) {
             ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} tiles of {} x {})", width, tileHeight, slots, tileWidth, tileHeight);
         }
         if (behind) {
             behindTarget.ensureSize(width, tileHeight);
+        } else if (behindTarget.holdsMemory()) {
+            behindTarget.shrink();
         }
         target.bind();
         GlStateManager._viewport(0, 0, width, tileHeight);
@@ -155,30 +184,9 @@ final class MirrorView {
         }
     }
 
-    /**
-     * Shrinks the views' textures to one texel while nothing is drawn into them: all of them when the mirror view isn't
-     * drawn (turned off, or the pack doesn't read it), the copies behind water and glass when the pack doesn't read
-     * those. A frame without a reflecting surface in view keeps them. Called after the frame's drawing, on the render
-     * thread; the GL state is put back.
-     */
-    static void shrinkUnused(boolean mirrorDrawn, boolean behindDrawn) {
-        boolean mirror = !mirrorDrawn && target.holdsMemory();
-        boolean behind = !behindDrawn && behindTarget.holdsMemory();
-        if (!mirror && !behind) {
-            return;
-        }
-        GlState saved = GlState.capture();
-        try {
-            if (mirror) {
-                target.shrink();
-            }
-            if (behind) {
-                behindTarget.shrink();
-            }
-        } finally {
-            saved.restore();
-        }
-        ShadersCompanion.LOGGER.debug("Shaders Companion: {} shrunk while unused", mirror ? "mirror view textures" : "mirror view textures behind water and glass");
+    /** For the debug overlay and the status command. */
+    static String status() {
+        return feature.off() != null ? feature.off() : active ? describe() : inactive;
     }
 
     private static String describe() {
@@ -236,8 +244,8 @@ final class MirrorView {
      * size 0 for an empty slot, all relative to this frame's camera.
      */
     static void writeInfo(int frameCounter, float near, float far, float terrainRange, float farRange) {
-        if (infoBuffer == null) {
-            infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.MIRROR_INFO_WIDTH * 4 * MAX_PLANES);
+        if (feature.failing()) {
+            return;
         }
         infoBuffer.clear();
         for (int slot = 0; slot < MAX_PLANES; slot++) {
@@ -249,7 +257,7 @@ final class MirrorView {
         }
         infoBuffer.flip();
         CubeTextures.MIRROR_INFO.writeRows(infoBuffer, CubeTextures.MIRROR_INFO_WIDTH, MAX_PLANES);
-        linked = true;
+        feature.link();
     }
 
     private static void putEmptyRow() {
@@ -259,30 +267,23 @@ final class MirrorView {
         }
     }
 
-    /** Marks the mirror view unusable (size 0 in every row) after a frame without drawing. */
-    static void unlink() {
-        active = false;
-        for (MirrorPlaneView planeView : views) {
-            planeView.deactivate();
-        }
+    /** The frame's shared work stopped ({@link CubeView}), and with it the mirror view. */
+    static void stopWithCube() {
+        feature.stop("nothing is drawn (see the first line)");
+    }
+
+    /** Marks the mirror view unusable (size 0 in every row) and frees its textures. */
+    private static void unlink() {
+        deactivate();
         MirrorShadows.clear();
-        if (!linked) {
-            return;
-        }
-        linked = false;
-        if (infoBuffer == null) {
-            return;
-        }
+        MirrorPlaneSearch.checkLevel(null);
         infoBuffer.clear();
         for (int slot = 0; slot < MAX_PLANES; slot++) {
             putEmptyRow();
         }
         infoBuffer.flip();
         CubeTextures.MIRROR_INFO.writeRows(infoBuffer, CubeTextures.MIRROR_INFO_WIDTH, MAX_PLANES);
-    }
-
-    /** Whether the info texture says a mirror view may be there (so {@link #unlink} would write to it). */
-    static boolean linked() {
-        return linked;
+        target.shrink();
+        behindTarget.shrink();
     }
 }

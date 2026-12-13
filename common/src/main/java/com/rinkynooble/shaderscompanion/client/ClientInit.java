@@ -73,9 +73,7 @@ public final class ClientInit {
     /** A level is unloaded (either side; only the client's counts). */
     public static void levelUnloaded(LevelAccessor level) {
         if (level.isClientSide()) {
-            CubeView.forgetWorld();
-            RainCover.forgetWorld();
-            Lattice.forgetWorld();
+            Feature.worldUnloaded();
             FarStore.forgetWorld();
         }
     }

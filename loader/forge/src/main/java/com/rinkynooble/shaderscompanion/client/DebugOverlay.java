@@ -214,10 +214,13 @@ public final class DebugOverlay {
         }));
     }
 
-    /** Turns all of the mod's drawing on or off, now and in the config file. */
+    /** Turns all of the mod's drawing on or off, now and in the config file; on also starts what stopped after errors again. */
     private static int setEnabled(CommandSourceStack source, boolean enabled) {
         Config.ENABLED.set(enabled);
         Config.ENABLED.save();
+        if (enabled) {
+            Feature.turnedOn();
+        }
         source.sendSuccess(() -> Component.literal(enabled
                 ? "Shaders Companion on: the extra views are drawn while the shader pack reads them"
                 : "Shaders Companion off: no extra views are drawn, and reflections fall back to the shader pack's own"), false);
@@ -227,7 +230,7 @@ public final class DebugOverlay {
     public static String[] statusLines() {
         String gpu = GpuTimer.nanos < 0 ? "n/a" : String.format("%.2f ms", GpuTimer.nanos / 1.0e6);
         return new String[]{
-                "Shaders Companion: " + (CubeView.hookCalled ? CubeView.status : "frame hook not running (another mod may block it)"),
+                "Shaders Companion: " + CubeView.status(),
                 String.format("Faces %d px, %d per frame; CPU %.2f ms (entities %.2f, mirror view %.2f + plane search %.2f), GPU %s", CubeView.faceSize,
                         Config.FACES_PER_FRAME.get(), CubeView.cpuNanos / 1.0e6, (CubeView.playerNanos + CubeView.collectNanos) / 1.0e6, CubeView.mirrorNanos / 1.0e6,
                         MirrorView.cpuNanos / 1.0e6, gpu),
@@ -237,10 +240,10 @@ public final class DebugOverlay {
                         CubeView.blockEntitiesDrawn, CubeView.entitiesReused, CubeView.entityMemory(),
                         FarViews.drewThisFrame() ? "drawn, out to " + FarViews.range() + " blocks (Far terrain line)"
                                 : !Config.FAR_TERRAIN_IN_VIEWS.get() ? "turned off in the config (farTerrainInViews)" : "not drawn (see the Far terrain line)"),
-                String.format("Mirror view: %s%s", MirrorView.status, MirrorView.active() && CubeView.mirrorPlayerDrawn ? ", your player in it" : ""),
-                "Rain cover: " + RainCover.status,
+                String.format("Mirror view: %s%s", MirrorView.status(), MirrorView.active() && CubeView.mirrorPlayerDrawn ? ", your player in it" : ""),
+                "Rain cover: " + RainCover.status(),
                 "World clock: " + WorldClock.status(),
-                "Clouds: " + Clouds.status,
+                "Clouds: " + Clouds.status(),
                 "Fog: " + Fog.status(),
                 "Lattice: " + Lattice.status(),
                 "Materials: " + Materials.status,

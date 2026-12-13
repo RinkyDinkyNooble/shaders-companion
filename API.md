@@ -35,6 +35,8 @@ The mod draws the cube only while the active pack binds these textures, and the 
 
 `texelFetch(scInfo, ivec2(0, 0), 0)` is `(4242, protocol, face size, frame counter)`. The cube is usable when the first value is 4242, the protocol is the one the pack was written for (2), and the face size is above 0. `api/shaderscompanion.glsl` has `sc_linked()`.
 
+The same goes for everything below: each interface has a first value (its magic) that is there only while the mod keeps it up to date. While it is turned off, not read by the pack, without a world, or stopped after an error, that value is 0 (the cube's and the mirror view's magic stays, with a size of 0), and what the textures hold means nothing: fall back to whatever the pack does without the mod. Check it every frame, since an error in one interface stops that one alone, at any moment; the mod tries it again after a while, and the magic is back when it works.
+
 ## Layout
 
 All four cube textures are one atlas of 3 x 2 faces, `3N x 2N` pixels for faces of `N` pixels (`faceSize` in the mod's config, 512 by default). Face `i` is at column `i % 3`, row `i / 3`, with row 0 at texture coordinate v = 0 (OpenGL's bottom row).
@@ -159,7 +161,7 @@ Where rain falls to: Minecraft's `MOTION_BLOCKING` heightmap, the one the game s
 - `v >> 12` is a tag, `((x >> 9) & 15) | (((z >> 9) & 15) << 4)` of the column the texel holds; when it isn't the tag of the column you asked for, the texel holds a column 512 blocks away: unknown.
 - `(v & 4095) - 2048` is the lowest free height above the column's highest block that stops rain (Minecraft's `getFirstAvailable`). A surface point is in the rain when it is at or above that height minus half a block (the top of a bottom slab is half a block below it); test a point pushed a little off the surface along its normal, so side faces read the column in front of them.
 
-Row 512 is the header: texel 0 is 4242 (0 while the mod isn't writing it), texel 1 the protocol (1), texel 2 the window size (512). Check the texture's size first: without the mod, Oculus binds Minecraft's 16 x 16 missing texture. Chunks entering the window are read at once and every chunk again within 32 frames, for blocks placed or broken; written only while the pack binds it.
+Row 512 is the header: texel 0 is 4242, texel 1 the protocol (1), texel 2 the window size (512). Check the texture's size first: while the mod isn't writing it, it is 1 x 1, and without the mod Oculus binds Minecraft's 16 x 16 missing texture. Chunks entering the window are read at once and every chunk again within 32 frames, for blocks placed or broken; written only while the pack binds it.
 
 ## Lattice (2.0.0)
 
@@ -238,7 +240,7 @@ The averages are the far terrain's: the textures' pixels of the block's model we
 
 `lattice_info` texel 5: `(4245, protocol 1, 0, 0)`; magic 0 while the lattice isn't kept, and from versions before 4.1.0.
 
-**Updates.** Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures. Video memory: 40 MB at 128, 160 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
+**Updates.** Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures; half a second after it stops binding them their memory is freed. Video memory: 40 MB at 128, 160 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
 
 ## Material classes (2.0.0)
 

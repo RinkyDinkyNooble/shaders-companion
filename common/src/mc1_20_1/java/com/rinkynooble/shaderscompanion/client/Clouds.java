@@ -15,7 +15,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntSupplier;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -66,7 +65,7 @@ public final class Clouds {
         return thread;
     });
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.CLOUDS, true);
+    private static final Feature feature = new Feature("Volumetric Cloudscapes", Config.CLOUDS, new TextureDemand(CompanionTexture.CLOUDS), Clouds::unlink);
     private static int shapeTexture;
     private static int detailTexture;
     private static int disturbTexture;
@@ -84,8 +83,6 @@ public final class Clouds {
     private static byte[] noise2d;
 
     // The link
-    private static boolean failed;
-    private static boolean linked;
     private static ClientLevel level;
     private static CloudConfig.Profile profile;
     private static int configVersion = -1;
@@ -104,7 +101,7 @@ public final class Clouds {
     private static FloatBuffer infoBuffer;
 
     // For the status line
-    public static String status = "not started";
+    private static String running = "";
     private static long frameNanos;
     private static long frameNanosMax;
     private static long frameNanosMaxShown;
@@ -161,15 +158,8 @@ public final class Clouds {
 
     /** Each frame before the world is drawn (render thread). */
     public static void frame(Camera camera, float partialTick) {
-        if (failed) {
-            return;
-        }
         long start = System.nanoTime();
-        try {
-            frameUnguarded(Minecraft.getInstance(), camera, partialTick);
-        } catch (Throwable t) {
-            fail(t);
-        }
+        feature.frame(() -> work(Minecraft.getInstance(), camera, partialTick));
         frameNanos = System.nanoTime() - start;
         frameNanosMax = Math.max(frameNanosMax, frameNanos);
         frameNanosSum += frameNanos;
@@ -186,23 +176,16 @@ public final class Clouds {
         }
     }
 
-    private static void frameUnguarded(Minecraft mc, Camera camera, float partialTick) {
-        if (mc.level == null || !Config.ENABLED.get() || !Config.CLOUDS.get() || !IrisApi.getInstance().isShaderPackInUse()) {
-            demand.reset();
-            unlink();
-            status = mc.level == null ? "no world loaded" : !Config.ENABLED.get() ? "turned off (the mod is off)"
-                    : !Config.CLOUDS.get() ? "turned off in the config (clouds)" : "no shader pack in use";
-            return;
-        }
-        if (!demand.update()) {
-            unlink();
-            status = "the shader pack doesn't read them (its own clouds)";
-            return;
-        }
+    /** For the debug overlay and the status command. */
+    static String status() {
+        return feature.off() != null ? feature.off() : running;
+    }
+
+    private static void work(Minecraft mc, Camera camera, float partialTick) {
         updateNoise();
         String dimension = mc.level.dimension().location().toString();
         CloudConfig.Profile p = CloudConfig.profile(dimension);
-        if (!linked || level != mc.level || configVersion != CloudConfig.version() || p != profile) {
+        if (!feature.linked() || level != mc.level || configVersion != CloudConfig.version() || p != profile) {
             start(mc.level, p);
         }
         double seconds = WorldClock.seconds();
@@ -240,7 +223,7 @@ public final class Clouds {
         long infoStart = System.nanoTime();
         writeInfo(noiseReady ? MAGIC : 0.0F, noiseReady ? p : null);
         part(2, System.nanoTime() - infoStart);
-        status = statusLine(p, dimension);
+        running = statusLine(p, dimension);
     }
 
     /** The most a part of the frame took this second: 0 the map, 1 the wakes, 2 the info texture. */
@@ -250,7 +233,7 @@ public final class Clouds {
 
     /** A new link, dimension or config: the map and the wakes start over. */
     private static void start(ClientLevel world, CloudConfig.Profile p) {
-        linked = true;
+        feature.link();
         level = world;
         profile = p;
         configVersion = CloudConfig.version();
@@ -277,72 +260,48 @@ public final class Clouds {
         }
     }
 
-    /** No longer read (or no world, no pack): the info says so, and the next link starts over. */
+    /** The info says the clouds aren't kept; the next frame with work starts over, noise that wasn't all there too. */
     private static void unlink() {
-        if (!linked) {
-            return;
-        }
-        linked = false;
         level = null;
-        CloudClimate.stop();
         writeInfo(0.0F, null);
-    }
-
-    /** The world is unloading. */
-    public static void forgetWorld() {
-        unlink();
-        level = null;
         CloudClimate.stop();
-        CloudDisturbance.clear();
+        noiseStep = 0;
+        if (noiseJob != null && noiseJob.isCompletedExceptionally()) {
+            noiseJob = null;
+        }
     }
 
     /** The end of each client tick: entities carve the clouds, loaded chunks give their biomes (multiplayer), the config is checked for changes. */
     public static void clientTick() {
-        if (failed) {
-            return;
-        }
-        try {
-            if (++ticks % 40 == 0 && CloudConfig.changedOnDisk()) {
-                CloudConfig.load();
-            }
-            Minecraft mc = Minecraft.getInstance();
-            CloudConfig.Profile p = profile;
-            if (!linked || p == null || mc.level == null || mc.level != level) {
-                CloudDisturbance.stampsLastTick = 0;
-                CloudDisturbance.entitiesLastTick = 0;
-                return;
-            }
-            // Entities are where they will be drawn at the next tick, and were where they were at the last one: the wind's
-            // offsets of those moments by the clock the clouds are drawn with
-            double now = WorldClock.seconds() + 0.05;
-            double before = Double.isNaN(lastStampSeconds) ? now - 0.05 : lastStampSeconds;
-            lastStampSeconds = now;
-            double beforeX = floorMod(p.windX() * before, WRAP);
-            double beforeZ = floorMod(p.windZ() * before, WRAP);
-            double nowX = floorMod(p.windX() * now, WRAP);
-            double nowZ = floorMod(p.windZ() * now, WRAP);
-            if (Math.abs(nowX - beforeX) < WRAP / 2 && Math.abs(nowZ - beforeZ) < WRAP / 2) {
-                // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
-                CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now - 0.05, CloudDisturbance.CLOCK_PERIOD), now);
-            }
-            Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
-            CloudClimate.tick(mc.level, camera.x, camera.z);
-        } catch (Throwable t) {
-            fail(t);
-        }
+        feature.run(Clouds::tick);
     }
 
-    /** Stops the clouds for the session after an error; the info says so, and the pack draws its own. */
-    private static void fail(Throwable t) {
-        failed = true;
-        status = "stopped after an error: " + t;
-        ShadersCompanion.LOGGER.error("Shaders Companion stopped the clouds after an error", t);
-        try {
-            CloudClimate.stop();
-            writeInfo(0.0F, null);
-        } catch (Throwable ignored) {
-            // The info keeps what it had
+    private static void tick() {
+        if (++ticks % 40 == 0 && CloudConfig.changedOnDisk()) {
+            CloudConfig.load();
         }
+        Minecraft mc = Minecraft.getInstance();
+        CloudConfig.Profile p = profile;
+        if (!feature.linked() || p == null || mc.level == null || mc.level != level) {
+            CloudDisturbance.stampsLastTick = 0;
+            CloudDisturbance.entitiesLastTick = 0;
+            return;
+        }
+        // Entities are where they will be drawn at the next tick, and were where they were at the last one: the wind's
+        // offsets of those moments by the clock the clouds are drawn with
+        double now = WorldClock.seconds() + 0.05;
+        double before = Double.isNaN(lastStampSeconds) ? now - 0.05 : lastStampSeconds;
+        lastStampSeconds = now;
+        double beforeX = floorMod(p.windX() * before, WRAP);
+        double beforeZ = floorMod(p.windZ() * before, WRAP);
+        double nowX = floorMod(p.windX() * now, WRAP);
+        double nowZ = floorMod(p.windZ() * now, WRAP);
+        if (Math.abs(nowX - beforeX) < WRAP / 2 && Math.abs(nowZ - beforeZ) < WRAP / 2) {
+            // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
+            CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now - 0.05, CloudDisturbance.CLOCK_PERIOD), now);
+        }
+        Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
+        CloudClimate.tick(mc.level, camera.x, camera.z);
     }
 
     private static double floorMod(double value, double period) {
@@ -516,10 +475,10 @@ public final class Clouds {
     /** {@code /shaderscompanion clouds status}. */
     public static List<String> statusLines() {
         List<String> lines = new ArrayList<>();
-        lines.add("Clouds: " + status);
+        lines.add("Clouds: " + status());
         lines.add("Config: " + CloudConfig.FILE + ", profiles: " + (CloudConfig.profiles().isEmpty() ? "none" : String.join(", ", CloudConfig.profiles().keySet()))
                 + (CloudConfig.problems().isEmpty() ? "" : "; " + CloudConfig.problems().size() + " problems, the first: " + CloudConfig.problems().get(0)));
-        if (linked) {
+        if (feature.linked()) {
             lines.add("Info: " + infoForChecks());
         }
         return lines;
@@ -548,7 +507,7 @@ public final class Clouds {
     /** Dev checks: biomes from the loaded chunks only (the multiplayer path) from the next start on. */
     public static void loadedChunksOnlyForChecks(boolean on) {
         loadedChunksOnly = on;
-        linked = false;
+        configVersion = -1;
     }
 
     /** The layer of a dimension's profile, (base, top), or null without one: for the dev scene. */
@@ -582,7 +541,7 @@ public final class Clouds {
             save(channels(detailSlice, CloudNoise.DETAIL), CloudNoise.DETAIL * 4, CloudNoise.DETAIL, 8, new File(folder, prefix + "-detail.png"));
         }
         CloudConfig.Profile p = profile;
-        if (linked && p != null) {
+        if (feature.linked() && p != null) {
             Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
             save(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, CloudDisturbance.SZ, 2, new File(folder, prefix + "-disturb.png"));
         }

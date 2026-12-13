@@ -17,7 +17,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
@@ -87,16 +86,13 @@ public final class Fluids {
             # Each liquid the mod finds is added below once, commented out, with the values it read: remove the # to change them.
             """;
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.FLUIDS);
-    private static boolean failed;
+    private static final Feature feature = new Feature("Adaptive Fluids", null, new TextureDemand(CompanionTexture.FLUIDS), Fluids::unlink);
     /** The slots' values (rows 1 to 4), set when a pipeline is built and uploaded on the next frame. */
     private static float[] tableRows;
     private static boolean uploadPending;
     private static final Map<FluidType, Integer> slots = new IdentityHashMap<>();
     private static final List<Entry> entries = new ArrayList<>();
     private static FloatBuffer cameraRow;
-    /** Whether row 0 holds a camera row (magic set), which {@link #unlink} zeroes. */
-    private static boolean linked;
     private static int frame;
     private static int cameraSlot;
     private static long enteredNanos;
@@ -530,26 +526,12 @@ public final class Fluids {
 
     /** Called from the frame hook before the world is rendered: uploads the table and the camera's liquid. */
     public static void update(Camera camera) {
-        if (failed) {
-            return;
-        }
-        try {
-            updateUnguarded(Minecraft.getInstance(), camera);
-        } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped writing the fluid table after an error", t);
-        }
+        feature.frame(() -> work(Minecraft.getInstance(), camera));
     }
 
-    private static void updateUnguarded(Minecraft mc, Camera camera) {
-        if (mc.level == null || !Config.ENABLED.get() || !IrisApi.getInstance().isShaderPackInUse()) {
-            demand.reset();
-            unlink();
-            return;
-        }
-        if (!demand.update() || tableRows == null) {
-            unlink();
+    private static void work(Minecraft mc, Camera camera) {
+        if (tableRows == null) {
+            feature.stop("no table");
             return;
         }
         CubeTextures.FLUID_TABLE.allocate(SLOTS, ROWS);
@@ -623,17 +605,16 @@ public final class Fluids {
             org.lwjgl.opengl.GL11C.glTexSubImage2D(org.lwjgl.opengl.GL11C.GL_TEXTURE_2D, 0, 0, 0, 4, 1, org.lwjgl.opengl.GL11C.GL_RGBA,
                     org.lwjgl.opengl.GL11C.GL_FLOAT, cameraRow);
         }
-        linked = true;
+        feature.link();
         LensDrops.upload(CubeTextures.FLUID_TABLE.glId());
     }
 
-    /** Takes the drops off the lens and, once, zeroes the camera row (magic 0: the pack reads no table). */
+    /** Zeroes the camera row (magic 0: the pack reads no table); the camera is in no liquid and left none, and the lens is clear. */
     private static void unlink() {
+        cameraSlot = 0;
+        lastSlot = 0;
+        lastSeconds = 0.0F;
         LensDrops.clear();
-        if (!linked) {
-            return;
-        }
-        linked = false;
         if (cameraRow == null) {
             cameraRow = MemoryUtil.memAllocFloat(16);
         }
@@ -648,18 +629,10 @@ public final class Fluids {
         }
     }
 
-    /** Lets the world go (it is unloading): the camera is in no liquid and left none, and the lens is clear. */
-    public static void forgetWorld() {
-        cameraSlot = 0;
-        lastSlot = 0;
-        lastSeconds = 0.0F;
-        LensDrops.clear();
-    }
-
     /** For the debug overlay: the table's state and the liquid the camera is in. */
     static String statusLine() {
         String camera = cameraSlot == 0 || cameraSlot > entries.size() ? "" : "; camera in " + entries.get(cameraSlot - 1).id;
-        return status + camera + LensDrops.status();
+        return status + (tableRows == null || feature.off() == null ? "" : "; " + feature.off()) + camera + LensDrops.status();
     }
 
     static float linear(float encoded) {

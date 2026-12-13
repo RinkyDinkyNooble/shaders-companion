@@ -132,9 +132,10 @@ final class ViewRenderer {
 
     /** Creates the programs, buffers and vertex arrays on first use. */
     static void ensureResources() {
-        if (program != null) {
+        if (entityProgram != null) {
             return;
         }
+        ViewProgram entities = new ViewProgram("cube_entity", ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
         program = new ViewProgram("cube_terrain", ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
         uRegionOffset = program.uniform("u_RegionOffset");
         uTranslucent = program.uniform("u_Translucent");
@@ -146,8 +147,7 @@ final class ViewRenderer {
         }
         GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
 
-        entityProgram = new ViewProgram("cube_entity", ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
-        uEntityTranslucent = entityProgram.uniform("u_Translucent");
+        uEntityTranslucent = entities.uniform("u_Translucent");
         entityBuffer = GL15C.glGenBuffers();
         entityVertexArray = createEntityVertexArray(entityBuffer);
         playerBuffer = GL15C.glGenBuffers();
@@ -155,13 +155,14 @@ final class ViewRenderer {
         GlStateManager._glBindVertexArray(0);
         Gl.useProgram(program.id);
         GL20C.glUniform1i(program.uniform("u_BlockAtlas"), 0);
-        Gl.useProgram(entityProgram.id);
-        GL20C.glUniform1i(entityProgram.uniform("u_Texture"), 0);
+        Gl.useProgram(entities.id);
+        GL20C.glUniform1i(entities.uniform("u_Texture"), 0);
 
         drawCounts = MemoryUtil.memAllocInt(MAX_DRAWS);
         drawBaseVertices = MemoryUtil.memAllocInt(MAX_DRAWS);
         drawOffsets = MemoryUtil.memCallocPointer(MAX_DRAWS);
         matrixBuffer = MemoryUtil.memAllocFloat(16);
+        entityProgram = entities;
     }
 
     /** A vertex array over an entity buffer, in {@link EntityCapture}'s vertex layout, with the shared quad indices. */

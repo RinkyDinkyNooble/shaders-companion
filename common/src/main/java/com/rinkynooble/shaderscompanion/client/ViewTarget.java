@@ -29,24 +29,28 @@ final class ViewTarget {
         this.colours = colours;
     }
 
-    /** Gives the textures and the depth buffer this size; true when they were (re)allocated. */
+    /** Gives the textures and the depth buffer this size; true when they were (re)allocated. Throws when the driver can't. */
     boolean ensureSize(int newWidth, int newHeight) {
+        if (newWidth == this.width && newHeight == this.height) {
+            return false;
+        }
         if (this.framebuffer == 0) {
             this.framebuffer = GL30C.glGenFramebuffers();
             this.depthBuffer = this.depth ? GL30C.glGenRenderbuffers() : 0;
         }
-        if (newWidth == this.width && newHeight == this.height) {
-            return false;
-        }
+        this.width = newWidth;
+        this.height = newHeight;
         for (CompanionTexture texture : this.colours) {
             texture.allocate(newWidth, newHeight);
         }
-        int previousFramebuffer = GL11C.glGetInteger(GL30C.GL_FRAMEBUFFER_BINDING);
+        int previousDraw = GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
+        int previousRead = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, this.framebuffer);
         if (this.depth) {
+            int previousBuffer = GL11C.glGetInteger(GL30C.GL_RENDERBUFFER_BINDING);
             GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, this.depthBuffer);
             GL30C.glRenderbufferStorage(GL30C.GL_RENDERBUFFER, GL30C.GL_DEPTH24_STENCIL8, newWidth, newHeight);
-            GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, 0);
+            GL30C.glBindRenderbuffer(GL30C.GL_RENDERBUFFER, previousBuffer);
             GL30C.glFramebufferRenderbuffer(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_STENCIL_ATTACHMENT, GL30C.GL_RENDERBUFFER, this.depthBuffer);
         }
         for (int i = 0; i < this.drawBuffers.length; i++) {
@@ -59,12 +63,11 @@ final class ViewTarget {
         }
         GL20C.glDrawBuffers(this.drawBuffers);
         int complete = GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER);
-        Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, previousFramebuffer);
+        Gl.bindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER, previousDraw);
+        Gl.bindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, previousRead);
         if (complete != GL30C.GL_FRAMEBUFFER_COMPLETE) {
             throw new IllegalStateException(this.name + " framebuffer incomplete: 0x" + Integer.toHexString(complete));
         }
-        this.width = newWidth;
-        this.height = newHeight;
         return true;
     }
 

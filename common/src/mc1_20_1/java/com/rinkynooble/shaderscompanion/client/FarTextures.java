@@ -54,9 +54,9 @@ public final class FarTextures {
             GL11C.GL_LINEAR, true);
 
     /** Whether the pack binds the info texture under either name; nothing counts as bound before the pack asks again. */
-    private static final TextureDemand jittered = new TextureDemand(CompanionTexture.FAR_INFO, true);
-    private static final TextureDemand still = new TextureDemand(CompanionTexture.FAR_INFO_STILL, true);
-    private static final TextureDemand shadowDemand = new TextureDemand(CompanionTexture.FAR_SHADOW, true);
+    private static final TextureDemand jittered = new TextureDemand(CompanionTexture.FAR_INFO);
+    private static final TextureDemand still = new TextureDemand(CompanionTexture.FAR_INFO_STILL);
+    private static final TextureDemand shadowDemand = new TextureDemand(CompanionTexture.FAR_SHADOW);
     private static int demand;
     private static boolean shadowWanted;
     private static int shadowWidth;

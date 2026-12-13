@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -66,6 +67,7 @@ public final class DoorLight {
     public static boolean raw;
 
     // Main thread from here
+    private static final Feature feature = new Feature("Door Light Sealing", DoorLight::unlink);
     private static ClientLevel level;
     /** The client level's light engines, told from the integrated server's (it runs the same classes). */
     private static Object blockEngine;
@@ -76,14 +78,13 @@ public final class DoorLight {
     /** Sections whose light or blocks changed since the last pass. */
     private static final LongOpenHashSet changed = new LongOpenHashSet();
     private static long ticks;
-    private static boolean leakFixBefore;
     private static long firstChange = -1;
     private static long lastChange = -1;
     private static List<Group> groups = List.of();
     private static final Map<Block, Boolean> doorBlocks = new IdentityHashMap<>();
     private static final BlockPos.MutableBlockPos from = new BlockPos.MutableBlockPos();
     private static final BlockPos.MutableBlockPos to = new BlockPos.MutableBlockPos();
-    private static String status = "no closed doors";
+    private static String lastPass = "no closed doors";
 
     /** Doors whose reaches touch, and the corrected cells worked out for them. */
     private static final class Group {
@@ -209,44 +210,23 @@ public final class DoorLight {
 
     /** Every client tick, after {@link LightLeaks#tick}. */
     static void tick(Minecraft mc) {
+        feature.run(() -> work(mc));
+    }
+
+    private static void work(Minecraft mc) {
         ticks++;
-        boolean leakFix = LightLeaks.active;
-        ClientLevel wanted = leakFix && PackOptions.on(OPTION) ? mc.level : null;
-        boolean leakFixChanged = leakFix != leakFixBefore;
-        leakFixBefore = leakFix;
-        if (wanted != level) {
-            // A new world, the light leak fix turned on or off (which rebuilds every chunk mesh by itself), or the
-            // pack's option. Turned on, the passes rebuild the meshes they change; turned off, the meshes that hold
-            // corrected light are built again here
-            if (wanted == null && level != null && level == mc.level && !leakFixChanged) {
-                LongOpenHashSet rebuild = new LongOpenHashSet();
-                for (long cell : cells.keySet()) {
-                    markAround(rebuild, cell);
-                }
-                for (long door : closedDoors) {
-                    markAround(rebuild, door);
-                }
-                for (long section : rebuild) {
-                    mc.levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
-                }
-            }
-            level = wanted;
-            doorsBySection.clear();
-            toScan.clear();
-            changed.clear();
-            groups = List.of();
-            publish(NONE, new LongOpenHashSet(), new LongOpenHashSet());
-            firstChange = lastChange = -1;
-            blockEngine = skyEngine = null;
-            status = "no closed doors";
-            if (level != null) {
-                blockEngine = level.getLightEngine().getLayerListener(LightLayer.BLOCK);
-                skyEngine = level.getLightEngine().getLayerListener(LightLayer.SKY);
-                scanLoaded(mc);
-            }
+        String off = mc.level == null ? "no world loaded" : !LightLeaks.active ? "off (light leak fix off)"
+                : !PackOptions.on(OPTION) ? "off (the shader pack's " + OPTION + " is off)" : null;
+        if (off != null) {
+            feature.stop(off);
             return;
         }
-        if (level == null) {
+        if (level != mc.level) {
+            level = mc.level;
+            blockEngine = level.getLightEngine().getLayerListener(LightLayer.BLOCK);
+            skyEngine = level.getLightEngine().getLayerListener(LightLayer.SKY);
+            scanLoaded(mc);
+            feature.link();
             return;
         }
         for (int budget = 512; budget > 0 && !toScan.isEmpty(); budget--) {
@@ -257,7 +237,35 @@ public final class DoorLight {
         if (firstChange < 0 || !toScan.isEmpty() || ticks - lastChange < 3 && ticks - firstChange < 20) {
             return;
         }
-        pass(mc);
+        pass();
+    }
+
+    /** Every cell has the engine's light again, and the meshes that hold corrected light are built again. */
+    private static void unlink() {
+        LongOpenHashSet rebuild = new LongOpenHashSet();
+        for (long cell : cells.keySet()) {
+            markAround(rebuild, cell);
+        }
+        for (long door : closedDoors) {
+            markAround(rebuild, door);
+        }
+        level = null;
+        blockEngine = skyEngine = null;
+        doorsBySection.clear();
+        toScan.clear();
+        changed.clear();
+        groups = List.of();
+        firstChange = lastChange = -1;
+        lastPass = "no closed doors";
+        publish(NONE, new LongOpenHashSet(), new LongOpenHashSet());
+        rebuild(rebuild);
+    }
+
+    private static void rebuild(LongOpenHashSet sections) {
+        LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
+        for (long section : sections) {
+            renderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
+        }
     }
 
     /** Every loaded section near the camera, when the fix starts in a world already loaded. */
@@ -338,7 +346,7 @@ public final class DoorLight {
     }
 
     /** Works out again the groups whose reach saw a change, publishes the cells and rebuilds the meshes that changed. */
-    private static void pass(Minecraft mc) {
+    private static void pass() {
         long start = System.nanoTime();
         // Doors in chunks that have unloaded since are forgotten (their chunks are scanned again when they come back)
         doorsBySection.keySet().removeIf((long section) -> !level.hasChunk(SectionPos.x(section), SectionPos.z(section)));
@@ -404,12 +412,10 @@ public final class DoorLight {
             }
         }
         publish(merged, sections, allDoors);
-        for (long section : rebuild) {
-            mc.levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section), SectionPos.z(section));
-        }
+        rebuild(rebuild);
         changed.clear();
         firstChange = lastChange = -1;
-        status = String.format("%d closed doors in %d groups, %d cells kept darker; last pass %d groups worked out in %.1f ms, %d sections rebuilt",
+        lastPass = String.format("%d closed doors in %d groups, %d cells kept darker; last pass %d groups worked out in %.1f ms, %d sections rebuilt",
                 allDoors.size(), next.size(), merged.size(), worked, (System.nanoTime() - start) / 1e6, rebuild.size());
     }
 
@@ -641,6 +647,6 @@ public final class DoorLight {
     }
 
     static String status() {
-        return level != null ? status : !LightLeaks.active ? "off (light leak fix off)" : "off (the shader pack's " + OPTION + " is off)";
+        return feature.off() != null ? feature.off() : lastPass;
     }
 }
