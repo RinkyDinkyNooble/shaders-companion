@@ -72,11 +72,7 @@ public final class FarLink implements FarNet.ClientSide {
     /** When the client last told the server to stop (a new reply waits out the server's limit on repeated replies). */
     private static long stoppedAt;
     /** The server was told to stop because the disk is nearly full: asked again once it isn't. */
-    private static boolean diskFull;
-    private static long diskCheckedAt;
-    /** Set by the worker when it found enough room again. */
-    private static volatile boolean diskFreed;
-    private static final long DISK_CHECK = 30_000_000_000L;
+    private static final RoomWatch room = new RoomWatch();
 
     /** Made by the client's init (FarNet.client). */
     public FarLink() {
@@ -107,7 +103,7 @@ public final class FarLink implements FarNet.ClientSide {
         replied = false;
         accepted = false;
         declined = null;
-        diskFull = false;
+        room.stop();
         outbox.clear();
         ackBytes.set(0);
     }
@@ -173,16 +169,15 @@ public final class FarLink implements FarNet.ClientSide {
         }
     }
 
-    /** While the disk is nearly full: looks again every 30 seconds, and asks the server again once there is room. */
-    private static void checkDisk(long now) {
+    /** Has the worker look whether the disk has room again. */
+    private static void lookForRoom() {
         FarWorker w = FarStore.worker;
-        if (diskFreed) {
-            diskFreed = false;
-            diskFull = false;
-            replied = false;
-        } else if (w != null && now - diskCheckedAt > DISK_CHECK) {
-            diskCheckedAt = now;
-            w.post(worker -> diskFreed = worker.feed != null && worker.store() != null && worker.feed.full(worker.store(), System.nanoTime()) == null);
+        if (w != null) {
+            w.post(worker -> {
+                if (worker.feed != null && worker.store() != null && worker.feed.full(worker.store(), System.nanoTime()) == null) {
+                    room.found();
+                }
+            });
         }
     }
 
@@ -227,8 +222,8 @@ public final class FarLink implements FarNet.ClientSide {
             outbox.add(new FarNet.Stop(epoch, "the far store is off"));
             replied = false;
         }
-        if (diskFull) {
-            checkDisk(now);
+        if (room.over(now, FarLink::lookForRoom)) {
+            replied = false;
         }
         if (hello != null && !replied && running && now - stoppedAt > 6_000_000_000L) {
             reply(mc);
@@ -242,9 +237,7 @@ public final class FarLink implements FarNet.ClientSide {
                     stoppedAt = now;
                     declined = "stopped: " + stop.reason();
                     if (stop.reason().equals(DiskRoom.NEARLY_FULL)) {
-                        diskFull = true;
-                        diskFreed = false;
-                        diskCheckedAt = now;
+                        room.start(now);
                     }
                     if (!stop.reason().equals("the far store is off")) {
                         ClientCalls.chat(Component.literal("Shaders Companion: no more far terrain from this server (" + stop.reason() + ")")
