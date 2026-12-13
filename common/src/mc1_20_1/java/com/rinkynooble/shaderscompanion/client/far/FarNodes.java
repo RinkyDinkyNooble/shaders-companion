@@ -774,6 +774,8 @@ final class FarNodes {
                 child = child != null ? child : stored.load(key);
                 if (child != null) {
                     fold(child, node, octant);
+                } else if (stored.lastUnread()) {
+                    unreadChildren.add(key);
                 }
             }
         }

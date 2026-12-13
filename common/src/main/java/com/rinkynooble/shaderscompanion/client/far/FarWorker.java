@@ -37,8 +37,7 @@ final class FarWorker {
     private long lastRebuildPass;
     private long lastPublish;
 
-    // Published for the main thread's status line and the dev checks
-    volatile boolean busy;
+    // Published for the main thread's status line
     volatile long sectionsStored;
     volatile long sessionNew;
     volatile long sessionChanged;
@@ -230,73 +229,19 @@ final class FarWorker {
         importer = null;
     }
 
-    @SuppressWarnings("unchecked")
     private void run() {
         while (true) {
             Object task;
             try {
-                long now = System.nanoTime();
-                long wait = store == null ? Long.MAX_VALUE : store.nanosUntilWork(now);
-                if (autoImporter != null && autoImporter.waiting() > 0) {
-                    // Chunks to read while the worker is quiet (the pump holds back while other work waits)
-                    wait = Math.min(wait, 100_000_000L);
-                }
-                FarResidency r = residency;
-                if (r != null) {
-                    wait = Math.min(wait, r.nanosUntilWork());
-                }
-                if (wait == Long.MAX_VALUE) {
-                    busy = false;
-                    task = tasks.take();
-                } else if (wait <= 0) {
-                    task = tasks.poll();
-                } else {
-                    busy = false;
-                    task = tasks.poll(Math.min(wait, 1_000_000_000L), TimeUnit.NANOSECONDS);
-                }
+                task = nextTask();
             } catch (InterruptedException e) {
                 continue;
             }
-            busy = true;
             try {
                 long now = System.nanoTime();
-                if (task instanceof CapturedSection section) {
-                    if (store != null && section.generation == store.generation) {
-                        store.ingest(section, now);
-                    }
-                } else if (task instanceof FarImport.Loaded loaded) {
-                    FarImport owner = loaded.owner();
-                    if (store != null && (owner == importer || owner == autoImporter)) {
-                        owner.accept(loaded, store, now);
-                        String notice = owner.notice();
-                        if (notice != null) {
-                            messages.add(notice);
-                        }
-                    }
-                } else if (task != null) {
-                    ((Consumer<FarWorker>) task).accept(this);
-                }
+                handle(task, now);
                 if (store != null) {
-                    // Rebuilds between sections at least every 100 ms, freely when nothing else waits
-                    if (task == null || tasks.isEmpty() || now - lastRebuildPass > REBUILD_PASS_NANOS) {
-                        lastRebuildPass = now;
-                        store.runDueRebuilds(now, task == null || tasks.isEmpty() ? 50_000_000L : 10_000_000L);
-                    }
-                    store.trim(now);
-                    store.writeWhenDue(now);
-                    if (importer != null) {
-                        if (importer.hasRoom(store, now)) {
-                            importer.pump(this::post);
-                        }
-                        if (importer.finished()) {
-                            endImport();
-                        } else if (now - lastPublish >= 50_000_000L) {
-                            importProgress = importer.progress(null);
-                        }
-                    } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && Config.FAR_AUTO_IMPORT.get() && autoImporter.hasRoom(store, now)) {
-                        // The auto import only while the command's import doesn't run and little else waits
-                        autoImporter.pump(this::post);
-                    }
+                    keepStore(task == null || tasks.isEmpty(), now);
                 }
                 syncResidency();
                 if (residency != null) {
@@ -308,21 +253,88 @@ final class FarWorker {
                 }
                 publish(now);
             } catch (Throwable t) {
-                ShadersCompanion.LOGGER.error("Shaders Companion far store: the worker stopped the store after an error", t);
-                int failed = store == null ? -1 : store.generation;
-                if (store != null) {
-                    store.abandon();
-                }
-                store = null;
-                importer = null;
-                autoImporter = null;
-                feed = null;
-                tasks.clear();
-                syncResidency();
-                publish(System.nanoTime());
-                FarStore.workerFailed(t, failed);
+                giveUp(t);
             }
         }
+    }
+
+    /** The next task, once there is one; null when the store, the import or the residency has work before that. */
+    private Object nextTask() throws InterruptedException {
+        long wait = store == null ? Long.MAX_VALUE : store.nanosUntilWork(System.nanoTime());
+        if (autoImporter != null && autoImporter.waiting() > 0) {
+            // Chunks to read while the worker is quiet (the pump holds back while other work waits)
+            wait = Math.min(wait, 100_000_000L);
+        }
+        if (residency != null) {
+            wait = Math.min(wait, residency.nanosUntilWork());
+        }
+        if (wait == Long.MAX_VALUE) {
+            return tasks.take();
+        }
+        return wait <= 0 ? tasks.poll() : tasks.poll(Math.min(wait, 1_000_000_000L), TimeUnit.NANOSECONDS);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void handle(Object task, long now) {
+        if (task instanceof CapturedSection section) {
+            if (store != null && section.generation == store.generation) {
+                store.ingest(section, now);
+            }
+        } else if (task instanceof FarImport.Loaded loaded) {
+            FarImport owner = loaded.owner();
+            if (store != null && (owner == importer || owner == autoImporter)) {
+                owner.accept(loaded, store, now);
+                String notice = owner.notice();
+                if (notice != null) {
+                    messages.add(notice);
+                }
+            }
+        } else if (task != null) {
+            ((Consumer<FarWorker>) task).accept(this);
+        }
+    }
+
+    /** The store's own work between tasks; {@code quiet}: nothing else waits. */
+    private void keepStore(boolean quiet, long now) {
+        // Rebuilds between sections at least every 100 ms, freely when nothing else waits
+        if (quiet || now - lastRebuildPass > REBUILD_PASS_NANOS) {
+            lastRebuildPass = now;
+            store.runDueRebuilds(now, quiet ? 50_000_000L : 10_000_000L);
+        }
+        store.trim(now);
+        store.writeWhenDue(now);
+        if (importer != null) {
+            if (importer.hasRoom(store, now)) {
+                importer.pump(this::post);
+            }
+            if (importer.finished()) {
+                endImport();
+            } else if (now - lastPublish >= 50_000_000L) {
+                importProgress = importer.progress(null);
+            }
+        } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && Config.FAR_AUTO_IMPORT.get() && autoImporter.hasRoom(store, now)) {
+            // The auto import only while the command's import doesn't run and little else waits
+            autoImporter.pump(this::post);
+        }
+    }
+
+    /**
+     * After an error: the store is closed as it is and the main thread told. The tasks still queued run without it: among
+     * them may be the next world's store, and answers someone waits for.
+     */
+    private void giveUp(Throwable t) {
+        ShadersCompanion.LOGGER.error("Shaders Companion far store: the worker stopped the store after an error", t);
+        int failed = store == null ? -1 : store.generation;
+        if (store != null) {
+            store.abandon();
+        }
+        store = null;
+        importer = null;
+        autoImporter = null;
+        feed = null;
+        syncResidency();
+        publish(System.nanoTime());
+        FarStore.workerFailed(t, failed);
     }
 
     /** The camera and ring settings from the main thread (at most 4 times a second, and on a jump). */

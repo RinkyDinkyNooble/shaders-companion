@@ -38,11 +38,18 @@ final class FarCleanup {
     /** The world key LAN games without a world id shared before they kept their stores in memory. */
     private static final String LAN_WITHOUT_ID = "mp-lan";
 
-    private FarCleanup() {
-    }
-
     /** A world key's folder: its name, bytes on disk and last use. */
     private record Store(Path folder, String name, long bytes, long lastUsedMillis) {
+    }
+
+    private final Path lodRoot;
+    private final String runningKey;
+    private int deleted;
+    private long deletedBytes;
+
+    private FarCleanup(Path lodRoot, String runningKey) {
+        this.lodRoot = lodRoot;
+        this.runningKey = runningKey;
     }
 
     /**
@@ -51,102 +58,96 @@ final class FarCleanup {
      * stay as they are.
      */
     static void run(Path lodRoot, String runningKey, Path savesDir, long capBytes) {
+        if (!Files.isDirectory(lodRoot, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
         try {
-            if (!Files.isDirectory(lodRoot, LinkOption.NOFOLLOW_LINKS)) {
-                return;
-            }
-            if (runningKey != null) {
-                Path folder = FarFolders.child(lodRoot, runningKey);
-                if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.setLastModifiedTime(folder, FileTime.fromMillis(System.currentTimeMillis()));
-                }
-            }
-            Set<String> saves = savesDir == null ? null : singleplayerKeys(savesDir);
-            List<Store> kept = new ArrayList<>();
-            long total = 0;
-            long running = 0;
-            int deleted = 0;
-            long deletedBytes = 0;
-            // Listed first: a delete renames its folder aside in this same folder
-            List<Path> worlds = new ArrayList<>();
-            try (DirectoryStream<Path> listing = Files.newDirectoryStream(lodRoot)) {
-                listing.forEach(worlds::add);
-            }
-            for (Path world : worlds) {
-                String name = world.getFileName().toString();
-                if (!Files.isDirectory(world, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                String reason = null;
-                if (DISCARDED.matcher(name).matches()) {
-                    reason = "an earlier delete left it";
-                } else if (name.startsWith("sp-") && saves != null && !saves.contains(name) && !name.equals(runningKey)) {
-                    reason = "its singleplayer world is gone";
-                } else if (name.equals(LAN_WITHOUT_ID) && !name.equals(runningKey)) {
-                    reason = "LAN games without a world id keep their far terrain in memory only";
-                }
-                if (reason != null) {
-                    long bytes = discard(lodRoot, world, reason);
-                    if (bytes >= 0) {
-                        deletedBytes += bytes;
-                        deleted++;
-                        continue;
-                    }
-                }
-                // A dimension's leftover inside a world's folder (far reset deletes one dimension's store)
-                List<Path> dimensions = new ArrayList<>();
-                try (DirectoryStream<Path> listing = Files.newDirectoryStream(world)) {
-                    listing.forEach(dimensions::add);
-                }
-                for (Path dimension : dimensions) {
-                    if (Files.isDirectory(dimension, LinkOption.NOFOLLOW_LINKS) && DISCARDED.matcher(dimension.getFileName().toString()).matches()) {
-                        long bytes = discard(lodRoot, dimension, "an earlier delete left it");
-                        if (bytes >= 0) {
-                            deletedBytes += bytes;
-                            deleted++;
-                        }
-                    }
-                }
-                Store store = measure(world, name);
-                total += store.bytes();
-                if (name.equals(runningKey)) {
-                    running = store.bytes();
-                } else {
-                    kept.add(store);
-                }
-            }
-            long totalBefore = total;
-            kept.sort(Comparator.comparingLong(Store::lastUsedMillis));
-            for (Store store : kept) {
-                if (total <= capBytes || running >= capBytes) {
-                    break;
-                }
-                long bytes = discard(lodRoot, store.folder(), String.format(
-                        "the far stores took %d MB, past farStoreDiskMb (%d MB), and it was used longest ago", total >> 20, capBytes >> 20));
-                if (bytes >= 0) {
-                    total -= store.bytes();
-                    deletedBytes += bytes;
-                    deleted++;
-                }
-            }
-            if (deleted > 0 || total > capBytes) {
-                ShadersCompanion.LOGGER.info("Shaders Companion far store: the far stores take {} MB of farStoreDiskMb's {} MB ({} deleted, {} MB){}", total >> 20,
-                        capBytes >> 20, deleted, deletedBytes >> 20, total > capBytes ? "; the store of the world you are in takes all of that alone, so the others are kept" : "");
-            } else {
-                ShadersCompanion.LOGGER.debug("Shaders Companion far store: the far stores take {} MB of farStoreDiskMb's {} MB", totalBefore >> 20, capBytes >> 20);
-            }
+            FarCleanup cleanup = new FarCleanup(lodRoot, runningKey);
+            cleanup.touchRunning();
+            cleanup.keepWithin(capBytes, cleanup.deleteUnused(savesDir == null ? null : singleplayerKeys(savesDir)));
         } catch (IOException | RuntimeException e) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: couldn't check the far stores' disk use in {}", lodRoot, e);
         }
     }
 
-    /** {@link FarFolders#discard}, the bytes deleted, or -1 when it failed (logged: the next folder is still tried). */
-    private static long discard(Path lodRoot, Path folder, String reason) {
+    private void touchRunning() throws IOException {
+        if (runningKey != null) {
+            Path folder = FarFolders.child(lodRoot, runningKey);
+            if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                Files.setLastModifiedTime(folder, FileTime.fromMillis(System.currentTimeMillis()));
+            }
+        }
+    }
+
+    /** Steps 1 to 3 ({@code saves}: the worlds' keys, null when they can't be told); returns the stores that are left. */
+    private List<Store> deleteUnused(Set<String> saves) throws IOException {
+        List<Store> left = new ArrayList<>();
+        for (Path world : foldersIn(lodRoot)) {
+            String name = world.getFileName().toString();
+            String reason = null;
+            if (DISCARDED.matcher(name).matches()) {
+                reason = "an earlier delete left it";
+            } else if (name.startsWith("sp-") && saves != null && !saves.contains(name) && !name.equals(runningKey)) {
+                reason = "its singleplayer world is gone";
+            } else if (name.equals(LAN_WITHOUT_ID) && !name.equals(runningKey)) {
+                reason = "LAN games without a world id keep their far terrain in memory only";
+            }
+            if (reason != null && discard(world, reason)) {
+                continue;
+            }
+            // A dimension's leftover inside a world's folder (far reset deletes one dimension's store)
+            for (Path dimension : foldersIn(world)) {
+                if (DISCARDED.matcher(dimension.getFileName().toString()).matches()) {
+                    discard(dimension, "an earlier delete left it");
+                }
+            }
+            left.add(measure(world, name));
+        }
+        return left;
+    }
+
+    /** Step 4. */
+    private void keepWithin(long capBytes, List<Store> stores) {
+        long total = 0;
+        long running = 0;
+        for (Store store : stores) {
+            total += store.bytes();
+            running += store.name().equals(runningKey) ? store.bytes() : 0;
+        }
+        stores.sort(Comparator.comparingLong(Store::lastUsedMillis));
+        for (Store store : stores) {
+            if (total <= capBytes || running >= capBytes) {
+                break;
+            }
+            if (!store.name().equals(runningKey) && discard(store.folder(), String.format(
+                    "the far stores took %d MB, past farStoreDiskMb (%d MB), and it was used longest ago", total >> 20, capBytes >> 20))) {
+                total -= store.bytes();
+            }
+        }
+        if (deleted > 0 || total > capBytes) {
+            ShadersCompanion.LOGGER.info("Shaders Companion far store: the far stores take {} MB of farStoreDiskMb's {} MB ({} deleted, {} MB){}", total >> 20,
+                    capBytes >> 20, deleted, deletedBytes >> 20, running >= capBytes ? "; the store of the world you are in takes all of that alone, so the others are kept" : "");
+        }
+    }
+
+    /** The folders in a folder, listed at once: a delete renames its folder aside in the same place. */
+    private static List<Path> foldersIn(Path folder) throws IOException {
+        List<Path> folders = new ArrayList<>();
+        try (DirectoryStream<Path> listing = Files.newDirectoryStream(folder, path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))) {
+            listing.forEach(folders::add);
+        }
+        return folders;
+    }
+
+    /** {@link FarFolders#discard}; false when it failed (logged: the next folder is still tried). */
+    private boolean discard(Path folder, String reason) {
         try {
-            return FarFolders.discard(lodRoot, folder, reason);
+            deletedBytes += FarFolders.discard(lodRoot, folder, reason);
+            deleted++;
+            return true;
         } catch (IOException | RuntimeException e) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: couldn't delete {} ({})", folder, reason, e);
-            return -1;
+            return false;
         }
     }
 

@@ -16,7 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.ChunkPos;
 
 /**
- * The singleplayer import ({@code /shaderscompanion lod import [radius]}, M1-PLAN "Import"): the chunks the integrated
+ * The singleplayer import ({@code /shaderscompanion lod import [radius]}): the chunks the integrated
  * server has saved for the player's dimension, in a square of the given radius in chunks around the player, read
  * through the server's own chunk storage ({@link SavedChunks}: its IO worker, which also answers from writes still
  * waiting; no chunk is read from a region file here), complete chunks only ({@code minecraft:full}, lit), decoded with
@@ -27,7 +27,7 @@ import net.minecraft.world.level.ChunkPos;
  * {@link #IN_FLIGHT} chunks are read ahead, so memory stays flat. The region folder is listed, to skip chunks of
  * region files that don't exist. Owned by the worker; the main thread makes it and reads its published progress.
  * <p>
- * The auto import ({@code farAutoImport}, fix round 2; {@link #auto}) is the same reading at low priority, fed two ways
+ * The auto import ({@code farAutoImport}; {@link #auto}) is the same reading at low priority, fed two ways
  * while the store runs in singleplayer: on joining, the saved chunks within the far range that are new or changed since
  * the store last read them ({@link #planSaved}: the region files' own timestamp tables against the store's stamps,
  * {@link FarNodes#importedAt}; the region files' first 8 KiB are read for that, nothing else of them), and every chunk the

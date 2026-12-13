@@ -37,70 +37,77 @@ public final class FarGround {
         return worker.ask(store -> store == null ? null : read(store, tileX, tileZ));
     }
 
+    /** What lies on top in each voxel column of the tile's nodes: its height (NaN: nothing known), whether it is water, its biome. */
+    private static final class Columns {
+        final float[] height = new float[Node.SIZE * Node.SIZE];
+        final boolean[] wet = new boolean[height.length];
+        final int[] biome = new int[height.length];
+        int found;
+
+        Columns() {
+            Arrays.fill(height, Float.NaN);
+        }
+    }
+
     private static Tile read(FarNodes store, int nodeX, int nodeZ) {
         int nodeBlocks = Node.SIZE << LEVEL;
         int bottom = Math.floorDiv(store.minY, nodeBlocks);
-        int top = Math.floorDiv(store.maxY - 1, nodeBlocks);
-        float[] height = new float[Node.SIZE * Node.SIZE];
-        boolean[] wet = new boolean[height.length];
-        int[] biomeAt = new int[height.length];
-        Arrays.fill(height, Float.NaN);
-        int found = 0;
-        for (int ny = top; ny >= bottom && found < height.length; ny--) {
+        Columns columns = new Columns();
+        for (int ny = Math.floorDiv(store.maxY - 1, nodeBlocks); ny >= bottom && columns.found < columns.height.length; ny--) {
             Node node = store.read(LEVEL, nodeX, ny, nodeZ);
-            if (node == null || node.known == 0) {
-                continue;
+            if (node != null && node.known != 0) {
+                scan(store, node, columns);
             }
-            for (int z = 0; z < Node.SIZE; z++) {
-                for (int x = 0; x < Node.SIZE; x++) {
-                    int column = x + Node.SIZE * z;
-                    if (!Float.isNaN(height[column])) {
-                        continue;
-                    }
-                    for (int y = Node.SIZE - 1; y >= 0; y--) {
-                        int id = node.state(Node.index(x, y, z));
-                        if (id == StateIds.UNKNOWN || id == StateIds.AIR) {
-                            continue;
-                        }
-                        byte flags = store.flags(id);
-                        boolean water = (flags & FarNodes.WATER) != 0;
-                        if (!water && ((flags & (FarNodes.OPEN | FarNodes.THIN)) != 0 || tree(store.states.state(id)))) {
-                            continue;
-                        }
-                        // A voxel is as high as whatever fills it: water's surface lies near its top, ground a bit below
-                        height[column] = (ny * Node.SIZE + y + (water ? 0.9F : 0.6F)) * VOXEL;
-                        wet[column] = water;
-                        biomeAt[column] = node.biome(Node.biomeIndex(x >> 2, y >> 2, z >> 2));
-                        found++;
-                        break;
-                    }
+        }
+        return columns.found == 0 ? null : cells(store, columns);
+    }
+
+    /** Takes a node's ground and water into the columns nothing above it was found in. */
+    private static void scan(FarNodes store, Node node, Columns columns) {
+        for (int column = 0; column < columns.height.length; column++) {
+            int x = column % Node.SIZE;
+            int z = column / Node.SIZE;
+            for (int y = Node.SIZE - 1; y >= 0 && Float.isNaN(columns.height[column]); y--) {
+                int id = node.state(Node.index(x, y, z));
+                if (id == StateIds.UNKNOWN || id == StateIds.AIR) {
+                    continue;
                 }
+                byte flags = store.flags(id);
+                boolean water = (flags & FarNodes.WATER) != 0;
+                if (!water && ((flags & (FarNodes.OPEN | FarNodes.THIN)) != 0 || tree(store.states.state(id)))) {
+                    continue;
+                }
+                // A voxel is as high as whatever fills it: water's surface lies near its top, ground a bit below
+                columns.height[column] = (node.y * Node.SIZE + y + (water ? 0.9F : 0.6F)) * VOXEL;
+                columns.wet[column] = water;
+                columns.biome[column] = node.biome(Node.biomeIndex(x >> 2, y >> 2, z >> 2));
+                columns.found++;
             }
         }
-        if (found == 0) {
-            return null;
-        }
+    }
+
+    /** The tile's cells, each from 2 x 2 voxel columns. */
+    private static Tile cells(FarNodes store, Columns columns) {
         Tile tile = new Tile(new float[CELLS * CELLS], new float[CELLS * CELLS], new String[CELLS * CELLS]);
-        for (int z = 0; z < CELLS; z++) {
-            for (int x = 0; x < CELLS; x++) {
-                float sum = 0.0F;
-                int known = 0;
-                int water = 0;
-                int biome = BiomeIds.UNKNOWN;
-                for (int i = 0; i < 4; i++) {
-                    int column = 2 * x + (i & 1) + Node.SIZE * (2 * z + (i >> 1));
-                    if (!Float.isNaN(height[column])) {
-                        sum += height[column];
-                        known++;
-                        water += wet[column] ? 1 : 0;
-                        biome = biomeAt[column] != BiomeIds.UNKNOWN ? biomeAt[column] : biome;
-                    }
+        for (int cell = 0; cell < CELLS * CELLS; cell++) {
+            int x = cell % CELLS;
+            int z = cell / CELLS;
+            float sum = 0.0F;
+            int known = 0;
+            int water = 0;
+            int biome = BiomeIds.UNKNOWN;
+            for (int i = 0; i < 4; i++) {
+                int column = 2 * x + (i & 1) + Node.SIZE * (2 * z + (i >> 1));
+                if (!Float.isNaN(columns.height[column])) {
+                    sum += columns.height[column];
+                    known++;
+                    water += columns.wet[column] ? 1 : 0;
+                    biome = columns.biome[column] != BiomeIds.UNKNOWN ? columns.biome[column] : biome;
                 }
-                int cell = x + CELLS * z;
-                tile.ground[cell] = known == 0 ? Float.NaN : sum / known;
-                tile.water[cell] = known == 0 ? 0.0F : (float) water / known;
-                tile.biome[cell] = store.biomes.name(biome);
             }
+            tile.ground[cell] = known == 0 ? Float.NaN : sum / known;
+            tile.water[cell] = known == 0 ? 0.0F : (float) water / known;
+            tile.biome[cell] = store.biomes.name(biome);
         }
         return tile;
     }

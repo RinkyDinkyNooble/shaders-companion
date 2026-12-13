@@ -18,8 +18,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * of microseconds per frame. Sections are kept per chunk column with a due time: a chunk that loads is due 1 second
  * later (its light arrives after its blocks), a block or light change 1 second after the last change, at most 5 seconds
  * after the first (so a section that never stops changing is still copied), and a chunk that loaded is copied at most
- * 2 seconds after it loaded even while its light still changes (DESIGN's target: a loaded chunk in the far terrain
- * within 2 seconds; the light that arrives later copies it again). Each frame, due columns go into rings by
+ * 2 seconds after it loaded even while its light still changes (the light that arrives later copies it again). Each frame, due columns go into rings by
  * distance from the camera's chunk, and their sections are copied nearest first (nearest ring, then nearest section
  * height) until the budget is spent; a copy goes to the worker at once. A chunk is copied only while the client's light
  * engine has its light ({@link #lit}): without it every section, caves too, reads as full daylight. Main thread only.
@@ -27,7 +26,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 final class FarCapture {
     private static final long DELAY = 1_000_000_000L;
     private static final long MAX_DELAY = 5_000_000_000L;
-    /** A chunk that loaded is copied at most this long after it loaded (M1c: with only MAX_DELAY, 38% took longer than 2 s in flight). */
+    /** A chunk that loaded is copied at most this long after it loaded (with MAX_DELAY alone a third took longer in flight). */
     private static final long LOAD_MAX_DELAY = 2_000_000_000L;
     /**
      * Main-thread time per frame for copying the dirty sections of chunks that unload (their last copy) before the rest
@@ -68,8 +67,8 @@ final class FarCapture {
     private final int sections;
     private final Long2ObjectOpenHashMap<Column> columns = new Long2ObjectOpenHashMap<>();
     /**
-     * Columns waiting for their due time, earliest first (M1c: a plain queue in the order of marking held a column capped
-     * at 2 seconds after its load behind one due later, by up to a second).
+     * Columns waiting for their due time, earliest first (in the order of marking, a column capped at 2 seconds after its
+     * load would wait behind one due later).
      */
     private final PriorityQueue<Column> waiting = new PriorityQueue<>(Comparator.comparingLong(c -> c.queuedDue));
     @SuppressWarnings("unchecked")

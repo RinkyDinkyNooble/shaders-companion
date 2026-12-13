@@ -25,8 +25,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.LevelResource;
 
 /**
- * The far store (research/lod/DESIGN.md, "The voxel store"; M1-PLAN): the mod's own copy of the world for far
- * terrain, in nodes of 32^3 voxels at levels 0 (a voxel a block) to 6 (64 blocks), built from the chunks the client
+ * The far store: the mod's own copy of the world for far terrain, in nodes of 32^3 voxels at levels 0 (a voxel a block) to 6 (64 blocks), built from the chunks the client
  * loads. Behind the {@code farStore} setting (on by default): every hook here returns at once while it is off. The main
  * thread only marks sections and copies them within {@code farStoreBudget} microseconds a frame ({@link FarCapture});
  * one worker thread does the rest ({@link FarWorker}, {@link FarNodes}). The store lives on disk in {@code <game
@@ -47,6 +46,9 @@ public final class FarStore {
     private static int cacheMb;
     /** The error that stopped the store in this world, or null. */
     static volatile String failure;
+    private static boolean failureTold;
+    /** Nothing more is copied while this many tasks wait for the worker (a slow disk, say): what is marked stays marked. */
+    private static final int MAX_QUEUED = 4096;
     /** The import's progress line in the chat: when it was last sent. */
     private static long lastImportChat;
     /**
@@ -81,6 +83,11 @@ public final class FarStore {
     public static void frame(Camera camera) {
         // Whether the shader pack reads the far terrain (two counters, no GL)
         FarTextures.frame();
+        if (failure != null && !failureTold) {
+            failureTold = true;
+            Minecraft.getInstance().gui.getChat().addMessage(Component.literal("Far terrain stopped after an error in the mod (the log says what). "
+                    + "Join a world again to start it again"));
+        }
         if (!active && !wanted()) {
             return;
         }
@@ -125,7 +132,7 @@ public final class FarStore {
                 }
             }
             capture.frame(Mth.floor(camera.getPosition().x) >> 4, Mth.floor(camera.getPosition().y) >> 4, Mth.floor(camera.getPosition().z) >> 4,
-                    Config.FAR_STORE_BUDGET.get() * 1000L);
+                    worker.queued() < MAX_QUEUED ? Config.FAR_STORE_BUDGET.get() * 1000L : 0);
             FarTerrain.frame(mc, camera);
             chat(mc);
         } catch (Throwable t) {
@@ -423,6 +430,7 @@ public final class FarStore {
             stop();
         }
         failure = null;
+        failureTold = false;
         visitedLevel = null;
     }
 

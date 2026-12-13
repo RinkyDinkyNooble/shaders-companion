@@ -6,7 +6,7 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /**
- * A node's blob on disk (M1-PLAN "Disk"), then passed through {@link Deflater} (zlib, so a damaged blob fails its
+ * A node's blob on disk, as follows, then passed through {@link Deflater} (zlib, so a damaged blob fails its
  * checksum instead of decoding to garbage):
  * <ul>
  * <li>a version byte;</li>
@@ -18,12 +18,12 @@ import java.util.zip.Inflater;
  * </ul>
  * A node of one state, one light and one biome has no blob: {@link #encode} returns null and the region file keeps the
  * three values in its slot. Index bits are rounded up to 1, 2, 4, 8 or 16 by default, so an index never straddles a
- * byte below 8 bits and repeated runs stay byte-aligned for the deflater (smaller than the exact bit count; measured in
- * research/lod/M1.md). One codec per thread: it keeps its scratch arrays.
+ * byte below 8 bits and repeated runs stay byte-aligned for the deflater (which makes it smaller than the exact bit
+ * count does). One codec per thread: it keeps its scratch arrays.
  */
 final class NodeCodec {
     static final int VERSION = 1;
-    /** Deflater level of the store (measured against 1 and 6 in research/lod/M1.md). */
+    /** Deflater level of the store: 1 makes larger blobs, 6 takes longer for hardly smaller ones. */
     static final int DEFAULT_LEVEL = 4;
     private static final int LIGHT_UNIFORM = 0;
     private static final int LIGHT_SKY = 1;
@@ -67,77 +67,83 @@ final class NodeCodec {
     byte[] encode(Node node) {
         rawLength = 0;
         put(VERSION);
-        // States
-        int size;
+        int states = 1;
         if (node.state == null) {
             palette[0] = node.uniformState;
-            size = 1;
         } else {
-            size = buildPalette(node.state, Node.VOXELS);
+            states = buildPalette(node.state, Node.VOXELS);
         }
-        // Light: uniform, or the sky light varies and the block light is one value, or both vary
-        int lightMode;
-        int firstLight = node.light(0);
-        if (node.light == null) {
-            lightMode = LIGHT_UNIFORM;
-        } else {
-            byte[] l = node.light;
-            boolean sameSky = true;
-            boolean sameBlock = true;
-            for (int i = 1; i < Node.VOXELS && (sameSky || sameBlock); i++) {
-                int v = l[i] ^ firstLight;
-                sameSky &= (v & 0xF0) == 0;
-                sameBlock &= (v & 0x0F) == 0;
-            }
-            lightMode = sameSky && sameBlock ? LIGHT_UNIFORM : sameBlock ? LIGHT_SKY : LIGHT_BOTH;
-        }
-        // Biomes (their palette after the states', which are packed first)
-        if (size == 1 && lightMode == LIGHT_UNIFORM && uniformBiomes(node)) {
+        int lightMode = lightMode(node);
+        if (states == 1 && lightMode == LIGHT_UNIFORM && uniformBiomes(node)) {
             uniformState = palette[0];
-            uniformLight = (byte) firstLight;
+            uniformLight = (byte) node.light(0);
             uniformBiome = (short) node.biome(0);
             return null;
         }
-        putPalette(size);
-        if (size > 1) {
-            int bits = bits(size);
-            put(bits);
-            pack(indices, Node.VOXELS, bits);
-        }
+        putIndexed(states, Node.VOXELS);
+        // The biomes' palette after the states', which are packed by now
+        int biomes = 1;
         if (node.biome == null) {
             palette[0] = node.uniformBiome;
-            putPalette(1);
         } else {
             int[] cells = new int[Node.BIOME_CELLS];
             for (int i = 0; i < Node.BIOME_CELLS; i++) {
                 cells[i] = node.biome[i];
             }
-            int biomes = buildPalette(cells, Node.BIOME_CELLS);
-            putPalette(biomes);
-            if (biomes > 1) {
-                int bits = bits(biomes);
-                put(bits);
-                pack(indices, Node.BIOME_CELLS, bits);
-            }
+            biomes = buildPalette(cells, Node.BIOME_CELLS);
         }
+        putIndexed(biomes, Node.BIOME_CELLS);
+        putLight(node, lightMode);
+        return deflate();
+    }
+
+    /** Whether the light is one value, or only the sky light varies, or the block light too. */
+    private static int lightMode(Node node) {
+        byte[] l = node.light;
+        if (l == null) {
+            return LIGHT_UNIFORM;
+        }
+        boolean sameSky = true;
+        boolean sameBlock = true;
+        for (int i = 1; i < Node.VOXELS && (sameSky || sameBlock); i++) {
+            int v = l[i] ^ l[0];
+            sameSky &= (v & 0xF0) == 0;
+            sameBlock &= (v & 0x0F) == 0;
+        }
+        return sameSky && sameBlock ? LIGHT_UNIFORM : sameBlock ? LIGHT_SKY : LIGHT_BOTH;
+    }
+
+    private void putLight(Node node, int lightMode) {
         put(lightMode);
         if (lightMode == LIGHT_UNIFORM) {
-            put(firstLight);
-        } else {
-            byte[] l = node.light;
-            ensure(Node.VOXELS);
-            for (int i = 0; i < Node.VOXELS; i += 2) {
-                raw[rawLength++] = (byte) ((l[i] >> 4 & 15) | (l[i + 1] & 0xF0));
-            }
-            if (lightMode == LIGHT_SKY) {
-                put(firstLight & 15);
-            } else {
-                for (int i = 0; i < Node.VOXELS; i += 2) {
-                    raw[rawLength++] = (byte) ((l[i] & 15) | (l[i + 1] & 15) << 4);
-                }
-            }
+            put(node.light(0));
+            return;
         }
-        return deflate();
+        byte[] l = node.light;
+        ensure(Node.VOXELS);
+        for (int i = 0; i < Node.VOXELS; i += 2) {
+            raw[rawLength++] = (byte) ((l[i] >> 4 & 15) | (l[i + 1] & 0xF0));
+        }
+        if (lightMode == LIGHT_SKY) {
+            put(l[0] & 15);
+            return;
+        }
+        for (int i = 0; i < Node.VOXELS; i += 2) {
+            raw[rawLength++] = (byte) ((l[i] & 15) | (l[i + 1] & 15) << 4);
+        }
+    }
+
+    /** The {@link #palette}, then, when it has more than one entry, the {@link #indices} into it. */
+    private void putIndexed(int size, int count) {
+        putVarint(size);
+        for (int i = 0; i < size; i++) {
+            putVarint(palette[i]);
+        }
+        if (size > 1) {
+            int bits = bits(size);
+            put(bits);
+            pack(indices, count, bits);
+        }
     }
 
     private static boolean uniformBiomes(Node node) {
@@ -187,13 +193,6 @@ final class NodeCodec {
             return exact;
         }
         return exact <= 1 ? 1 : exact <= 2 ? 2 : exact <= 4 ? 4 : exact <= 8 ? 8 : 16;
-    }
-
-    private void putPalette(int size) {
-        putVarint(size);
-        for (int i = 0; i < size; i++) {
-            putVarint(palette[i]);
-        }
     }
 
     private void pack(int[] values, int count, int bits) {
@@ -266,6 +265,47 @@ final class NodeCodec {
     }
 
     private void decodeBlob(byte[] blob, Node node) throws DataFormatException {
+        inflate(blob);
+        try {
+            int version = get();
+            if (version != VERSION) {
+                throw new DataFormatException("blob version " + version);
+            }
+            int states = getPalette();
+            int uniform = palette[0];
+            int[] state = null;
+            if (states > 1) {
+                state = newStates();
+                unpack(Node.VOXELS, get(), states, state);
+            }
+            node.biome = getBiomes(node);
+            int lightMode = get();
+            if (state == null && lightMode == LIGHT_UNIFORM) {
+                node.state = null;
+                node.light = null;
+                node.uniformState = uniform;
+                node.uniformLight = (byte) get();
+                node.known = uniform != StateIds.UNKNOWN ? Node.VOXELS : 0;
+                return;
+            }
+            if (state == null) {
+                state = newStates();
+                Arrays.fill(state, uniform);
+            }
+            node.state = state;
+            node.light = getLight(lightMode);
+            int known = 0;
+            for (int i = 0; i < Node.VOXELS; i++) {
+                known += state[i] != StateIds.UNKNOWN ? 1 : 0;
+            }
+            node.known = known;
+        } catch (ArrayIndexOutOfBoundsException e) {
+            throw new DataFormatException("blob damaged: " + e.getMessage());
+        }
+    }
+
+    /** Inflates a blob into {@link #raw}, to be read from its start. */
+    private void inflate(byte[] blob) throws DataFormatException {
         inflater.reset();
         inflater.setInput(blob, 0, blob.length);
         int n = 0;
@@ -284,85 +324,49 @@ final class NodeCodec {
         }
         rawLength = n;
         readAt = 0;
-        try {
-            int version = get();
-            if (version != VERSION) {
-                throw new DataFormatException("blob version " + version);
-            }
-            int size = getPalette();
-            int uniform = palette[0];
-            int[] state = null;
-            if (size > 1) {
-                state = newStates();
-                unpack(Node.VOXELS, get(), size, state);
-            }
-            int biomes = getPalette();
-            short[] biome = null;
-            if (biomes > 1) {
-                unpack(Node.BIOME_CELLS, get(), biomes, indices);
-                biome = intoBiome != null ? intoBiome : new short[Node.BIOME_CELLS];
-                for (int i = 0; i < Node.BIOME_CELLS; i++) {
-                    biome[i] = (short) indices[i];
-                }
-            } else {
-                node.uniformBiome = (short) palette[0];
-            }
-            node.biome = biome;
-            int lightMode = get();
-            byte[] light = null;
-            if (lightMode == LIGHT_UNIFORM) {
-                byte value = (byte) get();
-                if (state != null) {
-                    light = newLight();
-                    Arrays.fill(light, value);
-                } else {
-                    node.uniformLight = value;
-                }
-            } else {
-                light = newLight();
-                check(Node.VOXELS / 2);
-                for (int i = 0; i < Node.VOXELS; i += 2) {
-                    int b = raw[readAt++];
-                    light[i] = (byte) ((b & 15) << 4);
-                    light[i + 1] = (byte) (b & 0xF0);
-                }
-                if (lightMode == LIGHT_SKY) {
-                    int block = get() & 15;
-                    for (int i = 0; i < Node.VOXELS; i++) {
-                        light[i] |= (byte) block;
-                    }
-                } else {
-                    check(Node.VOXELS / 2);
-                    for (int i = 0; i < Node.VOXELS; i += 2) {
-                        int b = raw[readAt++];
-                        light[i] |= (byte) (b & 15);
-                        light[i + 1] |= (byte) (b >> 4 & 15);
-                    }
-                }
-                if (state == null) {
-                    state = newStates();
-                    Arrays.fill(state, uniform);
-                }
-            }
-            if (state == null) {
-                node.state = null;
-                node.light = null;
-                node.uniformState = uniform;
-                node.known = uniform != StateIds.UNKNOWN ? Node.VOXELS : 0;
-            } else {
-                node.state = state;
-                node.light = light;
-                int known = 0;
-                for (int i = 0; i < Node.VOXELS; i++) {
-                    if (state[i] != StateIds.UNKNOWN) {
-                        known++;
-                    }
-                }
-                node.known = known;
-            }
-        } catch (ArrayIndexOutOfBoundsException e) {
-            throw new DataFormatException("blob damaged: " + e.getMessage());
+    }
+
+    /** The biome cells, or null when they are all one (then in the node's {@code uniformBiome}). */
+    private short[] getBiomes(Node node) throws DataFormatException {
+        int size = getPalette();
+        if (size == 1) {
+            node.uniformBiome = (short) palette[0];
+            return null;
         }
+        unpack(Node.BIOME_CELLS, get(), size, indices);
+        short[] biome = intoBiome != null ? intoBiome : new short[Node.BIOME_CELLS];
+        for (int i = 0; i < Node.BIOME_CELLS; i++) {
+            biome[i] = (short) indices[i];
+        }
+        return biome;
+    }
+
+    private byte[] getLight(int lightMode) throws DataFormatException {
+        byte[] light = newLight();
+        if (lightMode == LIGHT_UNIFORM) {
+            Arrays.fill(light, (byte) get());
+            return light;
+        }
+        check(Node.VOXELS / 2);
+        for (int i = 0; i < Node.VOXELS; i += 2) {
+            int b = raw[readAt++];
+            light[i] = (byte) ((b & 15) << 4);
+            light[i + 1] = (byte) (b & 0xF0);
+        }
+        if (lightMode == LIGHT_SKY) {
+            int block = get() & 15;
+            for (int i = 0; i < Node.VOXELS; i++) {
+                light[i] |= (byte) block;
+            }
+            return light;
+        }
+        check(Node.VOXELS / 2);
+        for (int i = 0; i < Node.VOXELS; i += 2) {
+            int b = raw[readAt++];
+            light[i] |= (byte) (b & 15);
+            light[i + 1] |= (byte) (b >> 4 & 15);
+        }
+        return light;
     }
 
     /** Reads a palette into {@link #palette}; returns its size. */
