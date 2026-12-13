@@ -73,6 +73,17 @@ class FarCleanupTest {
     }
 
     @Test
+    void aStoreAnotherGameHasOpenStays() throws IOException {
+        TestFolders.store(lod, "mp-other", DIMENSION, 5000);
+        try (StoreLock lock = StoreLock.take(lod.resolve("mp-other").resolve(DIMENSION))) {
+            FarCleanup.run(lod, "mp-host", saves, 100);
+            assertEquals(Set.of("mp-other"), worlds());
+        }
+        FarCleanup.run(lod, "mp-host", saves, 100);
+        assertEquals(Set.of(), worlds());
+    }
+
+    @Test
     void nothingGoesWhenTheSavesFolderCantBeListed() throws IOException {
         TestFolders.store(lod, "sp-Deleted", DIMENSION, 100);
         FarCleanup.run(lod, "mp-host", null, NO_CAP);

@@ -155,13 +155,17 @@ final class FarFolders {
 
     /**
      * Deletes a far store's folder (a world's, or one dimension's) inside the lod folder: renamed aside first (so a
-     * partial delete never opens), then deleted without following links. Returns the bytes deleted.
+     * partial delete never opens), then deleted without following links. Returns the bytes deleted. A store that a game
+     * has open stays.
      */
     static long discard(Path lodRoot, Path folder, String reason) throws IOException {
         Path root = lodRoot.toAbsolutePath().normalize();
         Path target = folder.toAbsolutePath().normalize();
         if (!target.startsWith(root) || target.equals(root) || Files.isSymbolicLink(target) || !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("not a far store folder: " + target);
+        }
+        if (StoreLock.inUse(target)) {
+            throw new IOException("a game has it open: " + target);
         }
         Path aside = target.resolveSibling(target.getFileName() + ".discarded-" + System.currentTimeMillis());
         Files.move(target, aside);

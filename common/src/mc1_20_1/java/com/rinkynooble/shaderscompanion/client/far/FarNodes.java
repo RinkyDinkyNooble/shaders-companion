@@ -218,6 +218,7 @@ final class FarNodes {
             } catch (IOException | RuntimeException e) {
                 ShadersCompanion.LOGGER.error("Shaders Companion far store: opening {} failed; keeping the store in memory only", place.folder(), e);
                 messages.accept("Far terrain: its files can't be opened (" + e.getMessage() + "). It is kept in memory only until you join this world again");
+                disk.close();
                 disk = null;
                 error = e.toString();
             }
