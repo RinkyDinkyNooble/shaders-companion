@@ -327,26 +327,40 @@ public final class Lattice {
         }
     }
 
-    /** A section's blocks or light changed (render thread). */
+    /**
+     * A section's blocks or light changed (render thread). Only if the window holds it: its slot is another section's
+     * otherwise, and a section is read anyway when it comes into the window.
+     */
     public static void markSection(int x, int y, int z) {
-        if (slotDirty != null) {
-            slotDirty[slot(x, y, z)] = true;
-            forgetOpenSky(x, z);
+        if (slotSection == null) {
+            return;
         }
+        int slot = slot(x, y, z);
+        if (slotSection[slot] == SectionPos.asLong(x, y, z)) {
+            slotDirty[slot] = true;
+        }
+        forgetOpenSky(x, z);
     }
 
     private static void forgetOpenSky(int chunkX, int chunkZ) {
-        openSkyNanos[Math.floorMod(chunkZ, COLUMNS) * COLUMNS + Math.floorMod(chunkX, COLUMNS)] = 0L;
+        int slot = Math.floorMod(chunkZ, COLUMNS) * COLUMNS + Math.floorMod(chunkX, COLUMNS);
+        if (openSkyChunk[slot] == SectionPos.asLong(chunkX, 0, chunkZ)) {
+            openSkyNanos[slot] = 0L;
+        }
     }
 
-    /** A chunk loaded or unloaded: every section of its column (render thread). */
+    /** A chunk loaded or unloaded: every section of its column that the window holds (render thread). */
     public static void markChunk(int x, int z) {
-        if (slotDirty == null) {
+        if (slotSection == null) {
             return;
         }
         forgetOpenSky(x, z);
         for (int y = 0; y < SECTIONS_Y; y++) {
-            slotDirty[slot(x, y, z)] = true;
+            int slot = slot(x, y, z);
+            long held = slotSection[slot];
+            if (held != NONE && SectionPos.x(held) == x && SectionPos.z(held) == z) {
+                slotDirty[slot] = true;
+            }
         }
     }
 
@@ -464,7 +478,7 @@ public final class Lattice {
         }
         return String.format("%d x %d x %d blocks, %d of %d sections%s; built %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block states; %d MB",
                 size, HEIGHT, size, filled, offsets.length / 3, waiting > 0 ? " (" + waiting + " waiting)" : "", builtLastFrame, nanosLastFrame / 1.0e6,
-                nanosPerSection / 1.0e3, uploadedLastFrame, statesKnown, (long) size * HEIGHT * size * 20 / (1024 * 1024))
+                nanosPerSection / 1.0e3, uploadedLastFrame, statesKnown, (long) size * HEIGHT * size * 21 / (1024 * 1024))
                 + "; " + LatticeDetail.status() + (infoField ? "; " + LatticeField.status() : "");
     }
 

@@ -102,7 +102,7 @@ public final class Config {
                 .comment("Keep the lattice while a shader pack reads it: a copy of the blocks around you (their shapes in quarter blocks, their light and what kind of block they are) that the pack uses for lighting that doesn't depend on what is on screen. Built from the world and updated only where blocks or light change.")
                 .define("lattice", true);
         LATTICE_SIZE = builder
-                .comment("Width of the lattice around you, in blocks (it is 128 blocks tall). 128 uses 32 MB of video memory, 256 uses 128 MB.")
+                .comment("Width of the lattice around you, in blocks (it is 128 blocks tall). 128 uses 42 MB of video memory, 256 uses 168 MB.")
                 .defineInList("latticeSize", 128, java.util.List.of(64, 128, 256));
         LATTICE_BUDGET = builder
                 .comment("Most processor time spent on the lattice per frame, in microseconds. It is used up only while blocks wait to be read: on joining a world, after a teleport or while flying fast.")
