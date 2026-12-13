@@ -24,7 +24,7 @@
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "ModelManagerMixin",
-    "RenderBuffersMixin",
+    "CaptureBuffersMixin",
     "SpriteContentsAccessor",
     "ShadowCullingMixin",
     "SodiumChunkUpdateMixin"

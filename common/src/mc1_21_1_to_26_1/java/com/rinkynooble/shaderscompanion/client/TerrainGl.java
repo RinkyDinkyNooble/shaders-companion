@@ -10,12 +10,12 @@ import net.irisshaders.iris.vertices.sodium.terrain.IrisChunkMeshAttributes;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Sodium's terrain as GL sees it on Minecraft 26.1, where Sodium 0.9 still has its own GL layer: the attributes of the
+ * Sodium's terrain as GL sees it up to Minecraft 26.1, where Sodium 0.8 and 0.9 have their own GL layer: the attributes of the
  * terrain vertex format (Sodium's GlVertexFormat, with Iris's attributes) and the GL names of a region's buffers.
  * Sodium 0.9 on 26.2 moved to vanilla's GpuBuffer and VertexFormat.
  */
 final class TerrainGl {
-    /** In {@link ViewRenderer}'s attribute order: position, colour, texture, light, normal, block id, mid-block. */
+    /** In {@link SodiumTerrain}'s attribute order: position, colour, texture, light, normal, block id, mid-block. */
     private static final VertexFormatAttribute[] KEYS = {
             DefaultChunkMeshAttributes.POSITION, DefaultChunkMeshAttributes.COLOR, DefaultChunkMeshAttributes.TEXTURE,
             DefaultChunkMeshAttributes.LIGHT_MATERIAL_INDEX, IrisChunkMeshAttributes.NORMAL, IrisChunkMeshAttributes.BLOCK_ID, IrisChunkMeshAttributes.MID_BLOCK
@@ -29,10 +29,10 @@ final class TerrainGl {
         return type.getVertexFormat().getStride();
     }
 
-    /** The format's attributes in {@link ViewRenderer}'s order, null where it has none. */
-    static ViewRenderer.@Nullable Attribute[] attributes(ChunkVertexType type) {
+    /** The format's attributes in {@link SodiumTerrain}'s order, null where it has none. */
+    static SodiumTerrain.@Nullable Attribute[] attributes(ChunkVertexType type) {
         GlVertexFormat format = type.getVertexFormat();
-        ViewRenderer.Attribute[] attributes = new ViewRenderer.Attribute[KEYS.length];
+        SodiumTerrain.Attribute[] attributes = new SodiumTerrain.Attribute[KEYS.length];
         for (int i = 0; i < KEYS.length; i++) {
             GlVertexAttribute attribute;
             try {
@@ -40,7 +40,7 @@ final class TerrainGl {
             } catch (RuntimeException e) {
                 attribute = null;
             }
-            attributes[i] = attribute == null ? null : new ViewRenderer.Attribute(attribute.getCount(), attribute.getFormat(), attribute.isNormalized(),
+            attributes[i] = attribute == null ? null : new SodiumTerrain.Attribute(attribute.getCount(), attribute.getFormat(), attribute.isNormalized(),
                     attribute.isIntType(), attribute.getStride(), attribute.getPointer());
         }
         return attributes;

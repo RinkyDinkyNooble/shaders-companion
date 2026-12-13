@@ -24,7 +24,7 @@
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "ModelManagerMixin",
-    "RenderBuffersMixin",
+    "CaptureBuffersMixin",
     "RenderSetupAccessor",
     "RenderTypeAccessor",
     "SpriteContentsAccessor",

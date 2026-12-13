@@ -11,7 +11,7 @@ import org.joml.Vector4fc;
 /**
  * What the frame hook knows of this frame that Minecraft no longer keeps where the mod could read it: since 1.21.5 the
  * projection and the fog colour live in GPU buffers, so the hook copies them from the world render's arguments
- * ({@link FrameHook}) before anything of the mod draws. Also the sun and the daylight the far terrain's debug view is
+ * (GameRendererMixin) before anything of the mod draws. Also the sun and the daylight the far terrain's debug view is
  * lit by, which 1.21.11 keeps as environment attributes. Render thread only.
  */
 public final class Frame {

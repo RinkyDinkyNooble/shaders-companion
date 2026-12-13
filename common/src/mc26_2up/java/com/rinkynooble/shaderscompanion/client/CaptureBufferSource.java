@@ -20,7 +20,7 @@ public final class CaptureBufferSource {
     /** The capture's sink for a render type while a capture runs (read by CaptureBuffersMixin), else null. */
     public static @Nullable VertexConsumer buffer(RenderType type) {
         EntityCapture capture = current;
-        return capture != null ? capture.getBuffer(type) : null;
+        return capture != null ? capture.sink(RenderTypeTextures.unwrap(type)) : null;
     }
 
     /** Sends the feature renderers' vertices to {@code target} until the returned redirect is closed. */

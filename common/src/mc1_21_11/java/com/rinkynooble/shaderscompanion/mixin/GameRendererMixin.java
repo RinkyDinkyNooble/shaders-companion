@@ -4,12 +4,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
-import com.rinkynooble.shaderscompanion.client.CubeView;
 import com.rinkynooble.shaderscompanion.client.Frame;
-import com.rinkynooble.shaderscompanion.client.Lattice;
-import com.rinkynooble.shaderscompanion.client.RainCover;
-import com.rinkynooble.shaderscompanion.client.far.FarRenderer;
-import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.client.FrameHook;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
@@ -20,11 +16,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Draws the cube and mirror views (and updates the lattice, the rain cover and the far store, and draws the far terrain's
- * layer) each frame just before the world is rendered, outside Iris's world pass, and just after it shows the far
- * terrain's debug view and collects the entities for the next frame's views. The view matrix is the one the world is
- * drawn with (the camera's rotation; 1.20.1 passed it as the pose stack); the projection and the fog colour are the
- * world's too, taken from the same call (1.21.5 and later keep them only in GPU buffers).
+ * The frame hook on Minecraft 1.21.11 ({@link FrameHook} does the work): around {@code LevelRenderer.renderLevel} in
+ * {@code GameRenderer.renderLevel}, which passes the camera's rotation, the projection and the fog colour (since 1.21.5
+ * Minecraft keeps the last two only in GPU buffers).
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
@@ -41,13 +35,8 @@ public abstract class GameRendererMixin {
                                               Operation<Void> original) {
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(true);
         Frame.set(projection, fogColor);
-        Lattice.update(camera);
-        RainCover.update(camera);
-        FarStore.frame(camera);
-        FarRenderer.render(camera, view);
-        CubeView.renderFrame(camera, partialTick, new Matrix4f(view));
+        FrameHook.before(camera, partialTick, view);
         original.call(levelRenderer, allocator, deltaTracker, renderBlockOutline, camera, view, projection, cullingProjection, fog, fogColor, renderSky);
-        FarRenderer.overlay();
-        CubeView.collectEntitiesAfterFrame(camera, partialTick);
+        FrameHook.after(camera, partialTick);
     }
 }

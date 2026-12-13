@@ -1,9 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.material.FogType;
@@ -129,9 +127,9 @@ final class MirrorView {
                 MirrorPlaneSearch.forget();
                 return;
             }
-            Vec3 cameraPos = camera.getPosition();
+            Vec3 cameraPos = ClientCalls.position(camera);
             MirrorPlaneSearch.find(mc, camera, cameraPos, view, projection, slots);
-            var screen = mc.getMainRenderTarget();
+            var screen = ClientCalls.screen();
             if (maxTextureSize == 0) {
                 maxTextureSize = GL11C.glGetInteger(GL11C.GL_MAX_TEXTURE_SIZE);
             }
@@ -168,8 +166,8 @@ final class MirrorView {
      * the opaque surfaces are copied before water and glass are drawn over them: what lies behind those, for shading
      * them as water and glass.
      */
-    static void draw(Vec3 camera, RenderRegionManager regions, boolean farViews) {
-        feature.run(() -> drawTiles(camera, regions, behindDemand.wanted(), farViews));
+    static void draw(Vec3 camera, SodiumTerrain terrain, boolean farViews) {
+        feature.run(() -> drawTiles(camera, terrain, behindDemand.wanted(), farViews));
     }
 
     /**
@@ -188,7 +186,7 @@ final class MirrorView {
         return tiles;
     }
 
-    private static void drawTiles(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
+    private static void drawTiles(Vec3 camera, SodiumTerrain terrain, boolean behind, boolean farViews) {
         int width = tileWidth * tilesFor(activePlanes());
         if (target.ensureSize(width, tileHeight)) {
             ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} of {} tiles of {} x {})", width, tileHeight, tiles, slots, tileWidth, tileHeight);
@@ -199,14 +197,14 @@ final class MirrorView {
             behindTarget.shrink();
         }
         target.bind();
-        GlStateManager._viewport(0, 0, width, tileHeight);
-        GlStateManager._scissorBox(0, 0, width, tileHeight);
+        Gl.viewport(0, 0, width, tileHeight);
+        Gl.scissorBox(0, 0, width, tileHeight);
         // Outside the parts of the screen the mirrors cover, the distance says "not drawn" (-1)
         target.clear(-1.0F);
         int tile = 0;
         for (int slot = 0; slot < slots; slot++) {
             if (views[slot].active()) {
-                views[slot].draw(target, behind ? behindTarget : null, tile++ * tileWidth, camera, regions, farViews);
+                views[slot].draw(target, behind ? behindTarget : null, tile++ * tileWidth, camera, terrain, farViews);
             }
         }
     }

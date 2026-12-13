@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -23,12 +24,13 @@ import net.minecraft.world.phys.AABB;
  * features after each entity: the vertices of one entity then arrive within its own call, which keeps the per-entity
  * rollback after a failure and the entity LOD's kept vertices working as before. Render thread only.
  */
-final class EntityDraw {
+final class EntityDraw implements AutoCloseable {
     private static EntityDraw instance;
 
     private final SubmitNodeStorage storage = new SubmitNodeStorage();
     private final FeatureRenderDispatcher features;
     private final CameraRenderState camera = new CameraRenderState();
+    private CaptureBufferSource.Redirect redirect;
 
     private EntityDraw(Minecraft mc) {
         CaptureBufferSource buffers = CaptureBufferSource.instance();
@@ -36,12 +38,19 @@ final class EntityDraw {
                 mc.renderBuffers().outlineBufferSource(), buffers, mc.font, mc.gameRenderer.getGameRenderState());
     }
 
-    /** The one instance (made on first use: it needs the game's renderers). */
-    static EntityDraw get() {
+    /** Draws into the capture from here on, as seen from this camera. (One instance, made on first use: it needs the game's renderers.) */
+    static EntityDraw begin(Minecraft mc, EntityCapture capture, Camera camera, float partialTick) {
         if (instance == null) {
-            instance = new EntityDraw(Minecraft.getInstance());
+            instance = new EntityDraw(mc);
         }
+        instance.setCamera(camera, partialTick);
+        instance.redirect = CaptureBufferSource.redirect(capture);
         return instance;
+    }
+
+    @Override
+    public void close() {
+        this.redirect.close();
     }
 
     /** Whether the game's renderers are set up for drawing entities (the world has been drawn once since it loaded). */
@@ -50,12 +59,12 @@ final class EntityDraw {
     }
 
     /** The box an entity's renderer culls it by (1.21.1 asked the entity; 1.21.2 moved it to the renderer). */
-    static AABB cullingBox(EntityRenderDispatcher dispatcher, Entity entity) {
-        return Mc.cullingBox(dispatcher.getRenderer(entity), entity);
+    static AABB cullingBox(Entity entity) {
+        return Mc.cullingBox(Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity), entity);
     }
 
     /** The camera the submitted features face (name tags, flames, billboards): the view's own, as the frame sees it. */
-    void setCamera(Camera view, float partialTick) {
+    private void setCamera(Camera view, float partialTick) {
         this.camera.initialized = view.isInitialized();
         this.camera.pos = view.position();
         this.camera.blockPos = view.blockPosition();
@@ -65,10 +74,11 @@ final class EntityDraw {
     }
 
     /**
-     * Draws an entity at x, y, z relative to the view's origin into the capture's sinks. Its shadow, outline, name tag
+     * Draws an entity at x, y, z relative to the view's origin into the capture's sinks (its light is in the render state). Its shadow, outline, name tag
      * and leashes are left out (the views draw none of them, and the capture drops their render types anyway).
      */
-    void entity(EntityRenderDispatcher dispatcher, Entity entity, float partialTick, double x, double y, double z) {
+    void entity(Entity entity, float partialTick, double x, double y, double z, int light) {
+        EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         try {
             EntityRenderState state = dispatcher.extractEntity(entity, partialTick);
             state.outlineColor = EntityRenderState.NO_OUTLINE;
@@ -83,25 +93,36 @@ final class EntityDraw {
         }
     }
 
-    /** Draws a block entity with its block's corner at x, y, z relative to the view's origin; false when it has nothing to draw. */
-    boolean blockEntity(BlockEntityRenderDispatcher dispatcher, BlockEntity blockEntity, float partialTick, double x, double y, double z) {
+    /** Draws a block entity with its block's corner at x, y, z relative to the view's origin. */
+    void blockEntity(BlockEntity blockEntity, float partialTick, double x, double y, double z) {
+        BlockEntityRenderDispatcher dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
         try {
             BlockEntityRenderState state = dispatcher.tryExtractRenderState(blockEntity, partialTick, null);
             if (state == null) {
-                return false;
+                return;
             }
             PoseStack poseStack = new PoseStack();
             poseStack.translate(x, y, z);
             dispatcher.submit(state, poseStack, this.storage, this.camera);
             this.features.renderAllFeatures();
-            return true;
         } finally {
             this.storage.clear();
         }
     }
 
-    /** At the start of a collection: lets the collector forget the render types it no longer sees. */
-    void endFrame() {
-        this.storage.endFrame();
+    /** A new collection starts: lets the collector forget the render types it no longer sees. */
+    static void nextCollection() {
+        if (instance != null) {
+            instance.storage.endFrame();
+        }
+    }
+
+    /** Whether a render type draws triangles or quads with the entities' vertex layout or the blocks'. */
+    static boolean entityLayout(RenderType type) {
+        return Mc.entityLayout(type);
+    }
+
+    static boolean triangles(RenderType type) {
+        return Mc.triangles(type);
     }
 }

@@ -1,0 +1,50 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.rinkynooble.shaderscompanion.client.far.FarRenderer;
+import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+
+/**
+ * What the mod does around the world's render each frame, in this order on every Minecraft version. GameRendererMixin calls
+ * it, one variant per version, since the call it hooks changes in each; before that it tells {@link Frame} what the version
+ * keeps of the frame. Nothing runs off OpenGL ({@link Backend}).
+ */
+public final class FrameHook {
+    private FrameHook() {
+    }
+
+    /**
+     * Just before the world is drawn, outside Iris's world pass: updates what the mod keeps of the world for shader packs,
+     * then draws the far terrain's layers and the cube and mirror views.
+     *
+     * @param view the camera's rotation, which the world is drawn with
+     */
+    public static void before(Camera camera, float partialTick, Matrix4fc view) {
+        if (!Backend.openGl()) {
+            return;
+        }
+        ClientInit.setupIfPending();
+        Minecraft mc = Minecraft.getInstance();
+        WorldClock.frame(mc.level, mc.level == null ? 0L : mc.level.getGameTime(), partialTick, mc.isPaused());
+        Lattice.update(camera);
+        RainCover.update(camera);
+        Clouds.frame(camera, partialTick);
+        Fog.frame(camera, partialTick);
+        Fluids.update(camera);
+        FarStore.frame(camera);
+        FarRenderer.render(camera, new Matrix4f(view));
+        CubeView.renderFrame(camera, partialTick, new Matrix4f(view));
+    }
+
+    /** Just after the world is drawn: shows the far terrain's debug view and collects the entities for the next frame's views. */
+    public static void after(Camera camera, float partialTick) {
+        if (!Backend.openGl()) {
+            return;
+        }
+        FarRenderer.overlay();
+        CubeView.collectEntitiesAfterFrame(camera, partialTick);
+    }
+}

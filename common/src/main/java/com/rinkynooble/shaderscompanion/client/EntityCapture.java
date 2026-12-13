@@ -1,0 +1,552 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import it.unimi.dsi.fastutil.objects.Object2IntFunction;
+
+/**
+ * Collects the entities near the camera as surface geometry for the cube and the mirror view. Each entity is drawn through
+ * Minecraft's own renderers ({@link EntityDraw}) into this capture, which keeps each render type's texture and stores the
+ * vertices in the cube's entity layout instead of drawing them: the types entities are drawn with, and the blocks' (falling
+ * blocks, what a piston moves, parts of modded machines). Render types without a texture or with another vertex layout (name
+ * tags, leads, enchantment glint, shadows) are dropped. Iris only wraps its own buffer sources and Sodium falls back to the
+ * plain vertex calls for consumers it doesn't know, so neither changes this.
+ * <p>
+ * Entity LOD (config entityLod): each mob's and block entity's vertices are kept ({@link KeptVertices}), and far ones are
+ * drawn again only every few collections ({@link #refreshInterval}, staggered); in between their kept vertices are copied in,
+ * moved by how far they moved. Drawing through the renderers is most of the mod's processor time in crowded places; a copy
+ * costs a few microseconds. Kept vertices also stand in for a mob the time budget leaves out.
+ */
+final class EntityCapture {
+    static final int KIND_OPAQUE = 0;
+    static final int KIND_TRANSLUCENT = 1;
+    static final int KIND_EMISSIVE = 2;
+    /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
+    static final int ENTITY_ID_BIT = 0x8000;
+    private static final Layer SKIP = new Layer(null, -1, false);
+    /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
+    private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
+    /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
+    private static final int MAX_FAILURES = 3;
+    private static final String[] SKIPPED_NAMES = {"shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
+    /** Entity LOD: one more collection between redraws for every this many blocks away, up to MAX_REFRESH_INTERVAL. */
+    private static final double REFRESH_STEP_BLOCKS = 16.0;
+    private static final int MAX_REFRESH_INTERVAL = 4;
+    /** Kept vertices not used for this many collections are dropped. */
+    private static final int KEEP_COLLECTIONS = 40;
+    /**
+     * Render types with vertex memory of their own (and render types looked at) at most: past this, a collection frees
+     * them all and starts over, so a mod that makes new render types as it draws doesn't grow the memory without end.
+     */
+    private static final int MAX_SINKS = 1024;
+    private static final int MAX_TYPES = 4096;
+
+    /** What is kept of a render type: the texture and kind it is drawn with, and whether its vertices come as triangles. */
+    private record Layer(GameTexture texture, int kind, boolean triangles) {
+    }
+
+    /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
+    record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount) {
+    }
+
+    /** What is kept of each render type asked for (by Minecraft's RenderType, which the shared code only compares). */
+    private final Map<Object, Layer> types = new IdentityHashMap<>();
+    private final Map<Object, EntitySink> sinks = new IdentityHashMap<>();
+    /** The sinks, and the layer each one's vertices belong to. */
+    private final List<EntitySink> sinkList = new ArrayList<>();
+    private final List<Layer> layers = new ArrayList<>();
+    private final Map<Object, Integer> failures = new HashMap<>();
+    private final List<Entity> candidates = new ArrayList<>();
+    private final List<BlockEntity> blockCandidates = new ArrayList<>();
+    private final EntitySink discard = new EntitySink(EntityVertices.nowhere(), this);
+    private int currentId;
+    private int currentLight;
+    /** Entity LOD: each mob's and block entity's last drawn vertices, and the collections counted so far. */
+    private final Map<Object, KeptVertices> kept = new IdentityHashMap<>();
+    private Object keptLevel;
+    private int collection;
+    private boolean lod;
+    private boolean overflowLogged;
+
+    int entitiesDrawn;
+    int blockEntitiesDrawn;
+    /** Of those, the ones whose kept vertices were copied in (entity LOD). */
+    int reused;
+    boolean mirrorPlayerDrawn;
+
+    /**
+     * Draws the local player in first person into the sinks, for the mirror view only ({@code mirrorSeen}, boxes
+     * relative to the camera): the cube's camera sits inside its head. The game doesn't draw that player itself, so
+     * this can run before the world is drawn and show this frame's pose. Meant for a capture of its own, which only
+     * the mirror view draws.
+     */
+    void collectLocalPlayer(Minecraft mc, Camera camera, float partialTick, BoxTest mirrorSeen) {
+        this.mirrorPlayerDrawn = false;
+        Entity entity = ClientCalls.entity(camera);
+        if (mc.level == null || !EntityDraw.ready(mc) || entity == null || camera.isDetached() || !shows(entity)
+                || this.gaveUp(entity.getType())) {
+            return;
+        }
+        Vec3 origin = ClientCalls.position(camera);
+        if (!this.visible(entity, origin, mirrorSeen)) {
+            return;
+        }
+        this.candidates.clear();
+        this.candidates.add(entity);
+        // Never kept or reused: drawn fresh each frame
+        this.lod = false;
+        this.drawCandidates(mc, camera, partialTick, 1, Long.MAX_VALUE);
+        this.mirrorPlayerDrawn = this.entitiesDrawn > 0;
+        this.entitiesDrawn = 0;
+    }
+
+    /**
+     * Draws the entities within range that a view can see ({@code seen}, boxes relative to the camera) into the sinks,
+     * nearest first, leaving out the local player in first person. Meant to run after the world is drawn, for the
+     * next frame's views: renderers that keep animation state per frame (GeckoLib's share one clock per model) then
+     * see the game's own draw first, as without this mod.
+     */
+    void collect(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double maxDistance, int maxCount, long budgetNanos) {
+        this.entitiesDrawn = 0;
+        if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
+            return;
+        }
+        Vec3 origin = ClientCalls.position(camera);
+        Entity cameraEntity = ClientCalls.entity(camera);
+        double maxDistanceSq = maxDistance * maxDistance;
+        this.candidates.clear();
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (!shows(entity) || this.gaveUp(entity.getType())) {
+                continue;
+            }
+            if (entity == cameraEntity && !camera.isDetached()) {
+                continue;
+            }
+            double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
+            double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y;
+            double z = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - origin.z;
+            if (x * x + y * y + z * z > maxDistanceSq) {
+                continue;
+            }
+            if (this.visible(entity, origin, seen)) {
+                this.candidates.add(entity);
+            }
+        }
+        if (this.candidates.isEmpty()) {
+            return;
+        }
+        this.candidates.sort((a, b) -> Double.compare(a.distanceToSqr(origin), b.distanceToSqr(origin)));
+        this.drawCandidates(mc, camera, partialTick, maxCount, budgetNanos);
+    }
+
+    /**
+     * Whether the game draws anything of the entity. Invisible ones aren't left out: the renderers hide a mob's body or an
+     * item frame's frame, and still draw its armour and what it holds. Armour stands with nothing on them are, since
+     * servers use crowds of those for floating text, and they would take the places of the mobs around them.
+     */
+    private static boolean shows(Entity entity) {
+        if (entity.isSpectator()) {
+            return false;
+        }
+        if (entity instanceof ArmorStand stand && stand.isInvisible()) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                if (!stand.getItemBySlot(slot).isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /** Whether a view can see the entity; a modded one that can't say how large it is counts as one that can't be drawn. */
+    private boolean visible(Entity entity, Vec3 origin, BoxTest seen) {
+        try {
+            AABB box = EntityDraw.cullingBox(entity).move(-origin.x, -origin.y, -origin.z).inflate(0.5);
+            return seen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        } catch (RuntimeException | LinkageError e) {
+            this.countFailure(entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), e);
+            return false;
+        }
+    }
+
+    /**
+     * Draws the first candidates into the sinks, relative to {@code origin}, until the count runs out. Once the time
+     * budget is spent, only kept vertices are copied in (entity LOD).
+     */
+    private void drawCandidates(Minecraft mc, Camera camera, float partialTick, int maxCount, long budgetNanos) {
+        Object2IntFunction<NamespacedId> entityIds = WorldRenderingSettings.INSTANCE.getEntityIds();
+        EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
+        Vec3 origin = ClientCalls.position(camera);
+        long start = System.nanoTime();
+        try (EntityDraw draw = EntityDraw.begin(mc, this, camera, partialTick)) {
+            int count = Math.min(maxCount, this.candidates.size());
+            for (int i = 0; i < count; i++) {
+                Entity entity = this.candidates.get(i);
+                double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
+                double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y;
+                double z = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - origin.z;
+                int left = this.reuseOrSkip(entity, x, y, z, System.nanoTime() - start < budgetNanos);
+                if (left != DRAW) {
+                    this.entitiesDrawn += left;
+                    continue;
+                }
+                this.currentId = ENTITY_ID_BIT | idOf(entityIds, entity);
+                int[] marks = this.markSinks();
+                try {
+                    this.currentLight = dispatcher.getPackedLightCoords(entity, partialTick);
+                    draw.entity(entity, partialTick, x, y, z, this.currentLight);
+                    this.dropPartialQuads();
+                    this.entitiesDrawn++;
+                    this.keep(entity, marks, x, y, z);
+                } catch (Throwable t) {
+                    this.fail(marks, entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), t);
+                }
+            }
+        }
+    }
+
+    /**
+     * Starts a collection: empties every sink, and drops kept vertices that went unused for a while. Entity LOD is used
+     * when {@code lod} is set; kept vertices are dropped when it isn't or the world changed.
+     */
+    void begin(Object level, boolean lod) {
+        this.lod = lod;
+        if (this.sinkList.size() > MAX_SINKS || this.types.size() > MAX_TYPES) {
+            if (!this.overflowLogged) {
+                this.overflowLogged = true;
+                ShadersCompanion.LOGGER.warn("Shaders Companion: entities used {} render types ({} with vertices); their memory is freed and starts over"
+                        + " (logged once)", this.types.size(), this.sinkList.size());
+            }
+            this.releaseSinks();
+        }
+        if (!lod || level != this.keptLevel) {
+            this.kept.clear();
+            this.keptLevel = level;
+        }
+        for (EntitySink sink : this.sinkList) {
+            sink.drop();
+            sink.out.cutTo(0);
+        }
+        EntityDraw.nextCollection();
+        this.entitiesDrawn = 0;
+        this.blockEntitiesDrawn = 0;
+        this.reused = 0;
+        this.mirrorPlayerDrawn = false;
+        this.collection++;
+        if (this.collection % KEEP_COLLECTIONS == 0) {
+            this.kept.values().removeIf(entry -> this.collection - entry.usedAt > KEEP_COLLECTIONS);
+        }
+    }
+
+    /** Frees every sink's vertex memory and forgets the render types and kept vertices (which point into the sinks). */
+    private void releaseSinks() {
+        for (EntitySink sink : this.sinkList) {
+            sink.out.free();
+        }
+        this.sinkList.clear();
+        this.layers.clear();
+        this.sinks.clear();
+        this.types.clear();
+        this.kept.clear();
+    }
+
+    /** The render types with vertex memory of their own, and that memory in bytes (for the status line). */
+    int sinkCount() {
+        return this.sinkList.size();
+    }
+
+    long sinkBytes() {
+        long bytes = 0L;
+        for (EntitySink sink : this.sinkList) {
+            bytes += sink.out.bytes();
+        }
+        return bytes;
+    }
+
+    /**
+     * Lets go of every entity, block entity and world this capture refers to (no world loaded), and frees the sinks'
+     * vertex memory (the next collection makes its sinks again). Types that failed get another chance.
+     */
+    void forget() {
+        this.releaseSinks();
+        this.failures.clear();
+        this.keptLevel = null;
+        this.candidates.clear();
+        this.blockCandidates.clear();
+    }
+
+    /** {@link #reuseOrSkip}: the entity has to be drawn. */
+    private static final int DRAW = -1;
+
+    /** Entity LOD: collections between redraws at this squared distance from the camera. */
+    static int refreshInterval(double distanceSq) {
+        return Math.min(MAX_REFRESH_INTERVAL, 1 + (int) (Math.sqrt(distanceSq) / REFRESH_STEP_BLOCKS));
+    }
+
+    /**
+     * Entity LOD and the time budget, for a mob or block entity at x, y, z relative to the camera: copies its kept
+     * vertices into the sinks, moved to where it is now, when it isn't due to be drawn again or the budget is spent
+     * (returns 1, one more drawn); returns 0 when it is left out (budget spent, nothing kept) and DRAW when it has to
+     * be drawn.
+     */
+    private int reuseOrSkip(Object key, double x, double y, double z, boolean inBudget) {
+        KeptVertices entry = this.lod ? this.kept.get(key) : null;
+        if (entry == null) {
+            return inBudget ? DRAW : 0;
+        }
+        int interval = refreshInterval(x * x + y * y + z * z);
+        // Staggered, so a crowd seen at once isn't all drawn again in the same frame
+        boolean due = this.collection - entry.drawnAt >= interval || Math.floorMod(this.collection + System.identityHashCode(key), interval) == 0;
+        if (due && inBudget) {
+            return DRAW;
+        }
+        entry.usedAt = this.collection;
+        entry.copyTo((float) (x - entry.x), (float) (y - entry.y), (float) (z - entry.z));
+        this.reused++;
+        return 1;
+    }
+
+    /** Entity LOD: keeps the vertices a mob or block entity just added to the sinks (after marks), drawn at x, y, z. */
+    private void keep(Object key, int[] marks, double x, double y, double z) {
+        if (!this.lod) {
+            return;
+        }
+        KeptVertices entry = this.kept.computeIfAbsent(key, k -> new KeptVertices());
+        entry.drawnAt = this.collection;
+        entry.usedAt = this.collection;
+        entry.x = x;
+        entry.y = y;
+        entry.z = z;
+        entry.copyFrom(this.sinkList, marks);
+    }
+
+    /**
+     * Draws the block entities (chests, signs, modded machines) of the built terrain within range that a view can see
+     * ({@code seen}, boxes relative to the camera), nearest first, until the count or the time budget runs out.
+     */
+    void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, SodiumTerrain terrain,
+                              double maxDistance, int maxCount, long budgetNanos) {
+        if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
+            return;
+        }
+        Vec3 origin = ClientCalls.position(camera);
+        double maxDistanceSq = maxDistance * maxDistance;
+        this.blockCandidates.clear();
+        terrain.blockEntities(origin, seen, maxDistanceSq, blockEntities -> this.addBlockEntities(blockEntities, origin, seen, maxDistanceSq));
+        if (this.blockCandidates.isEmpty()) {
+            return;
+        }
+        this.blockCandidates.sort((a, b) -> Double.compare(a.getBlockPos().distToCenterSqr(origin), b.getBlockPos().distToCenterSqr(origin)));
+        long start = System.nanoTime();
+        int count = Math.min(maxCount, this.blockCandidates.size());
+        try (EntityDraw draw = EntityDraw.begin(mc, this, camera, partialTick)) {
+            for (int i = 0; i < count; i++) {
+                BlockEntity blockEntity = this.blockCandidates.get(i);
+                double x = blockEntity.getBlockPos().getX() - origin.x;
+                double y = blockEntity.getBlockPos().getY() - origin.y;
+                double z = blockEntity.getBlockPos().getZ() - origin.z;
+                int left = this.reuseOrSkip(blockEntity, x, y, z, System.nanoTime() - start < budgetNanos);
+                if (left != DRAW) {
+                    this.blockEntitiesDrawn += left;
+                    continue;
+                }
+                this.currentId = ENTITY_ID_BIT;
+                this.currentLight = 0xF000F0;
+                int[] marks = this.markSinks();
+                try {
+                    draw.blockEntity(blockEntity, partialTick, x, y, z);
+                    this.dropPartialQuads();
+                    this.blockEntitiesDrawn++;
+                    this.keep(blockEntity, marks, x, y, z);
+                } catch (Throwable t) {
+                    this.fail(marks, blockEntity.getType(), "block entity " + BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()), t);
+                }
+            }
+        }
+    }
+
+    private void addBlockEntities(BlockEntity[] blockEntities, Vec3 origin, BoxTest seen, double maxDistanceSq) {
+        if (blockEntities == null) {
+            return;
+        }
+        for (BlockEntity blockEntity : blockEntities) {
+            if (blockEntity == null || blockEntity.isRemoved() || this.gaveUp(blockEntity.getType())) {
+                continue;
+            }
+            double x = blockEntity.getBlockPos().getX() - origin.x;
+            double y = blockEntity.getBlockPos().getY() - origin.y;
+            double z = blockEntity.getBlockPos().getZ() - origin.z;
+            if ((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5) > maxDistanceSq) {
+                continue;
+            }
+            if (seen.visible(x - 1.0, y - 1.0, z - 1.0, x + 2.0, y + 2.0, z + 2.0)) {
+                this.blockCandidates.add(blockEntity);
+            }
+        }
+    }
+
+    /** Whether drawing this entity or block entity type failed often enough to leave it out. */
+    private boolean gaveUp(Object type) {
+        return !this.failures.isEmpty() && this.failures.getOrDefault(type, 0) >= MAX_FAILURES;
+    }
+
+    /**
+     * Handles an entity or block entity whose drawing threw: drops its partial geometry and counts the failure for its
+     * type, logging the first one and the one after which the type is left out.
+     */
+    private void fail(int[] marks, Object type, String name, Throwable t) {
+        this.rollBack(marks);
+        this.countFailure(type, name, t);
+    }
+
+    private void countFailure(Object type, String name, Throwable t) {
+        int failed = this.failures.merge(type, 1, Integer::sum);
+        if (failed == 1 || failed == MAX_FAILURES) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: drawing {} into the cube failed{}", name,
+                    failed == MAX_FAILURES ? "; leaving it out from now on" : "", t);
+        }
+    }
+
+    /** Writes the vertex each sink was given last, where nothing else says that it is complete ({@link EntitySink#finish}). */
+    private void finishVertices() {
+        for (EntitySink sink : this.sinkList) {
+            sink.finish();
+        }
+    }
+
+    /** Vertex counts of every sink, so a failed entity's partial geometry can be dropped. */
+    private int[] markSinks() {
+        this.finishVertices();
+        int[] marks = new int[this.sinkList.size()];
+        for (int i = 0; i < marks.length; i++) {
+            marks[i] = this.sinkList.get(i).out.count();
+        }
+        return marks;
+    }
+
+    /** An entity that left a quad unfinished would shift every quad after it. */
+    private void dropPartialQuads() {
+        this.finishVertices();
+        for (EntitySink sink : this.sinkList) {
+            sink.out.cutToQuads();
+        }
+    }
+
+    private void rollBack(int[] marks) {
+        for (int i = 0; i < this.sinkList.size(); i++) {
+            EntitySink sink = this.sinkList.get(i);
+            sink.drop();
+            // Sinks created during the failed entity come after the marked ones and start empty.
+            sink.out.cutTo(i < marks.length ? marks[i] : 0);
+        }
+    }
+
+    /** Total vertices collected this frame. */
+    int vertexCount() {
+        int total = 0;
+        for (EntitySink sink : this.sinkList) {
+            total += sink.out.count();
+        }
+        return total;
+    }
+
+    /**
+     * Copies the collected vertices to {@code target} (at least {@link #vertexCount()} * STRIDE bytes) and returns the
+     * batches, opaque ones first.
+     */
+    List<Batch> write(ByteBuffer target) {
+        List<Batch> batches = new ArrayList<>();
+        int vertex = 0;
+        for (int kind = 0; kind <= KIND_EMISSIVE; kind++) {
+            for (int i = 0; i < this.sinkList.size(); i++) {
+                EntityVertices out = this.sinkList.get(i).out;
+                Layer layer = this.layers.get(i);
+                if (out.count() == 0 || layer.kind != kind) {
+                    continue;
+                }
+                out.writeTo(target, vertex);
+                batches.add(new Batch(layer.texture, kind, vertex, out.count()));
+                vertex += out.count();
+            }
+        }
+        return batches;
+    }
+
+    /** Where a renderer's vertices for a render type (Minecraft's RenderType) go: the type's own sink, or nowhere. */
+    EntitySink sink(Object type) {
+        EntitySink sink = this.sinks.get(type);
+        if (sink != null) {
+            return sink;
+        }
+        Layer layer = this.types.get(type);
+        if (layer == null) {
+            layer = resolve(type);
+            this.types.put(type, layer);
+            if (LOG_TYPES) {
+                ShadersCompanion.LOGGER.info("Shaders Companion: render type {} {}", type, layer == SKIP ? "left out" : "kept");
+            }
+        }
+        if (layer == SKIP) {
+            return this.discard;
+        }
+        sink = new EntitySink(new EntityVertices(layer.triangles, layer.kind == KIND_EMISSIVE), this);
+        this.sinks.put(type, sink);
+        this.sinkList.add(sink);
+        this.layers.add(layer);
+        return sink;
+    }
+
+    /** The id and the light of what is being drawn, for the sinks. */
+    int id() {
+        return this.currentId;
+    }
+
+    int light() {
+        return this.currentLight;
+    }
+
+    private static int idOf(Object2IntFunction<NamespacedId> entityIds, Entity entity) {
+        if (entityIds == null) {
+            return 0;
+        }
+        int id = entityIds.applyAsInt(EntityMaterials.idOf(entity.getType()));
+        return id < 0 ? 0 : Math.min(id + 1, 0x3FFF);
+    }
+
+    /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
+    private static Layer resolve(Object type) {
+        DrawnType drawn = RenderTypeTextures.describe(type);
+        if (drawn == null) {
+            return SKIP;
+        }
+        String name = drawn.name();
+        for (String skipped : SKIPPED_NAMES) {
+            if (name.contains(skipped)) {
+                return SKIP;
+            }
+        }
+        int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
+                : name.contains("translucent") ? KIND_TRANSLUCENT : KIND_OPAQUE;
+        return new Layer(drawn.texture(), kind, drawn.triangles());
+    }
+}
