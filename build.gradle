@@ -102,10 +102,16 @@ configure(loaderProjects) {
     // preset), stored without spaces in its name
     tasks.named('processResources', ProcessResources).configure {
         var bundledPack = rootProject.file("${bundled_pack_dir}/ABZA Shader v${bundled_pack_version}-companion.zip")
+        var releasedPacks = rootProject.file('common/src/main/resources/bundled/released-packs.txt')
         inputs.property 'bundled_pack_version', bundled_pack_version
         doFirst {
             if (!bundledPack.isFile()) {
                 throw new GradleException("The bundled shader pack is missing: ${bundledPack}. Build it in the ABZA Shader repo (python tools/build.py ${bundled_pack_version}) or set bundled_pack_version.")
+            }
+            // Later versions know a released pack by its hash (BundledPack): dev packs needn't be listed
+            var hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(bundledPack.bytes))
+            if (!bundled_pack_version.contains('dev') && !releasedPacks.text.contains(hash)) {
+                throw new GradleException("The bundled shader pack isn't in ${releasedPacks}. Add this line to it:\n${hash} ABZA Shader ${bundled_pack_version}")
             }
         }
         from(bundledPack) {

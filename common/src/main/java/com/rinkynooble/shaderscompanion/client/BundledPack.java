@@ -1,22 +1,22 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.logging.LogUtils;
+import com.rinkynooble.shaderscompanion.platform.FileSwap;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Properties;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.rinkynooble.shaderscompanion.platform.Platform;
 import org.slf4j.Logger;
 
 /**
@@ -26,18 +26,22 @@ import org.slf4j.Logger;
  * <p>
  * Runs once, from the mixin config plugin as the game launches: the shader loader reads its pack when the renderer
  * starts, before mods are constructed and their configs loaded, so the client config's {@code installBundledPack} is
- * read straight from its file here. Only classes outside Minecraft are used. The file is written only when it is
- * missing or is still the copy this mod wrote last time (its SHA-256 is kept in
- * {@code config/shaderscompanion/bundled-pack.properties}) and the jar carries a different one. A file the player put
- * there is left alone. Nothing else in {@code shaderpacks} is touched.
+ * read straight from its file here, or from the modpack's default one while there is none yet. Only classes outside
+ * Minecraft are used. The file is written only when it is missing, or when it is a copy of this mod's and the jar carries
+ * a different one: the copy it wrote last (its SHA-256 is kept in {@code config/shaderscompanion/bundled-pack.properties}),
+ * or any that a released version carried ({@code bundled/released-packs.txt} in the jar, which a modpack that ships its
+ * own record or a deleted {@code config} folder can't confuse). A file the player put there is left alone. Nothing else in
+ * {@code shaderpacks} is touched.
  */
 public final class BundledPack {
     /** The file name in shaderpacks: fixed, without a version. */
     public static final String FILE_NAME = "ABZA Shader.zip";
     private static final String PACK_RESOURCE = "/bundled/abza-shader.zip";
     private static final String INFO_RESOURCE = "/bundled/pack.properties";
-    private static final String TEMP_SUFFIX = ".shaderscompanion-tmp";
-    private static final Pattern INSTALL_SETTING = Pattern.compile("(?m)^\\s*installBundledPack\\s*=\\s*(true|false)\\b");
+    /** The packs the released versions carried: a SHA-256 and a name a line. */
+    private static final String RELEASED_RESOURCE = "/bundled/released-packs.txt";
+    private static final String CONFIG_FILE = "shaderscompanion-client.toml";
+    private static final Pattern INSTALL_OFF = Pattern.compile("(?mi)^\\s*installBundledPack\\s*=\\s*\"?false\\b");
     private static final Logger LOGGER = LogUtils.getLogger();
 
     /** What happened at startup, for the status line. */
@@ -57,14 +61,10 @@ public final class BundledPack {
                 status = "not on a server";
                 return;
             }
-            Path configFile = Platform.INSTANCE.configDir().resolve("shaderscompanion-client.toml");
-            if (Files.isRegularFile(configFile)) {
-                Matcher setting = INSTALL_SETTING.matcher(Files.readString(configFile, StandardCharsets.UTF_8));
-                if (setting.find() && setting.group(1).equals("false")) {
-                    status = "not installed (installBundledPack is off)";
-                    LOGGER.info("Shaders Companion: installBundledPack is off, shaderpacks/{} isn't checked", FILE_NAME);
-                    return;
-                }
+            if (turnedOff(Platform.INSTANCE.configDir().resolve(CONFIG_FILE), Platform.INSTANCE.defaultConfigDir().resolve(CONFIG_FILE))) {
+                status = "not installed (installBundledPack is off)";
+                LOGGER.info("Shaders Companion: installBundledPack is off, shaderpacks/{} isn't checked", FILE_NAME);
+                return;
             }
             byte[] bundled;
             try (InputStream in = BundledPack.class.getResourceAsStream(PACK_RESOURCE)) {
@@ -81,7 +81,7 @@ public final class BundledPack {
                 }
             }
             String name = info.getProperty("name", "ABZA Shader") + " " + info.getProperty("version", "?");
-            install(bundled, sha256(bundled), name, Platform.INSTANCE.gameDir().resolve("shaderpacks"),
+            install(bundled, name, releasedPacks(), Platform.INSTANCE.gameDir().resolve("shaderpacks"),
                     Platform.INSTANCE.configDir().resolve("shaderscompanion").resolve("bundled-pack.properties"));
         } catch (IOException | RuntimeException e) {
             status = "install failed: " + e;
@@ -89,8 +89,31 @@ public final class BundledPack {
         }
     }
 
-    private static void install(byte[] bundled, String bundledHash, String name, Path shaderpacks, Path recordFile) throws IOException {
+    /** Whether the config file turns the pack off; while there is none, the modpack's default file it will be made from. */
+    static boolean turnedOff(Path config, Path defaults) throws IOException {
+        Path file = Files.isRegularFile(config) ? config : defaults;
+        return Files.isRegularFile(file) && INSTALL_OFF.matcher(Files.readString(file, StandardCharsets.UTF_8)).find();
+    }
+
+    /** The packs the released versions carried, name by hash. */
+    static Map<String, String> releasedPacks() throws IOException {
+        Map<String, String> packs = new HashMap<>();
+        try (InputStream in = BundledPack.class.getResourceAsStream(RELEASED_RESOURCE)) {
+            if (in != null) {
+                for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+                    if (!line.isBlank() && !line.startsWith("#")) {
+                        String[] parts = line.strip().split("\\s+", 2);
+                        packs.put(parts[0], parts[1]);
+                    }
+                }
+            }
+        }
+        return packs;
+    }
+
+    static void install(byte[] bundled, String name, Map<String, String> released, Path shaderpacks, Path recordFile) throws IOException {
         Path target = shaderpacks.resolve(FILE_NAME);
+        String bundledHash = sha256(bundled);
         Properties record = new Properties();
         if (Files.isRegularFile(recordFile)) {
             try (Reader reader = Files.newBufferedReader(recordFile, StandardCharsets.UTF_8)) {
@@ -98,7 +121,7 @@ public final class BundledPack {
             }
         }
         String recordedHash = record.getProperty("sha256", "");
-        String previous = record.getProperty("pack", "");
+        String replaced = null;
         if (Files.exists(target)) {
             String current = sha256(Files.readAllBytes(target));
             if (current.equals(bundledHash)) {
@@ -109,27 +132,19 @@ public final class BundledPack {
                 LOGGER.info("Shaders Companion: {} is installed as shaderpacks/{}", name, FILE_NAME);
                 return;
             }
-            if (!current.equals(recordedHash)) {
+            replaced = current.equals(recordedHash) ? record.getProperty("pack", "an older one") : released.get(current);
+            if (replaced == null) {
                 status = "shaderpacks/" + FILE_NAME + " isn't this mod's copy, left alone";
-                LOGGER.warn("Shaders Companion: shaderpacks/{} isn't the copy this mod installed, so it is left alone. Delete it to get {} from the mod.",
+                LOGGER.warn("Shaders Companion: shaderpacks/{} isn't a copy this mod installed, so it is left alone. Delete it to get {} from the mod.",
                         FILE_NAME, name);
                 return;
             }
         }
-        Files.createDirectories(shaderpacks);
-        Path temp = shaderpacks.resolve(FILE_NAME + TEMP_SUFFIX);
-        Files.write(temp, bundled);
-        try {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        FileSwap.replace(target, bundled);
         saveRecord(recordFile, name, bundledHash);
-        status = previous.isEmpty() || previous.equals(name) ? name + " installed" : name + " installed, replacing " + previous;
-        LOGGER.info("Shaders Companion: installed {} as shaderpacks/{}{}", name, FILE_NAME,
-                previous.isEmpty() || previous.equals(name) ? "" : " (was " + previous + ")");
+        boolean other = replaced != null && !replaced.equals(name);
+        status = name + " installed" + (other ? ", replacing " + replaced : "");
+        LOGGER.info("Shaders Companion: installed {} as shaderpacks/{}{}", name, FILE_NAME, other ? " (was " + replaced + ")" : "");
     }
 
     private static void saveRecord(Path recordFile, String name, String hash) throws IOException {
@@ -138,7 +153,7 @@ public final class BundledPack {
         record.setProperty("sha256", hash);
         Files.createDirectories(recordFile.getParent());
         try (Writer writer = Files.newBufferedWriter(recordFile, StandardCharsets.UTF_8)) {
-            record.store(writer, "The copy of shaderpacks/" + FILE_NAME + " Shaders Companion installed. It replaces the file only while it still matches this hash.");
+            record.store(writer, "The copy of shaderpacks/" + FILE_NAME + " Shaders Companion installed last. It replaces the file only while it is this copy or one a released version carried.");
         }
     }
 
