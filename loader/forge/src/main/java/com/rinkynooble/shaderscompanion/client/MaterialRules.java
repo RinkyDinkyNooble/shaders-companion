@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.rinkynooble.shaderscompanion.platform.Platform;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import net.minecraft.core.Holder;
@@ -22,8 +24,6 @@ import net.minecraft.core.Registry;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 /**
  * The material class tables and the user's overrides, read as rules for blocks, items and entity types. A rule gives a
@@ -54,7 +54,11 @@ final class MaterialRules {
     }
 
     private static final String JSON_FILE = "shaderscompanion-materials.json";
-    private static final String RULES_FOLDER = "shaderscompanion";
+    /** In the config folder: the rules files, and {@link InferredMaterials}' list. */
+    static final String RULES_FOLDER = "shaderscompanion";
+
+    /** A comment in a rules file, and the byte order mark some editors put first. */
+    private static final Pattern COMMENT = Pattern.compile("^\\uFEFF?\\s*#.*|^\\uFEFF|\\s#(\\s.*)?$");
 
     private MaterialRules() {
     }
@@ -77,7 +81,7 @@ final class MaterialRules {
     /** The user's overrides: the JSON file, then the rules files (an example.rules is written while the folder has none). */
     static List<Rule> user(List<String> problems) {
         List<Rule> rules = new ArrayList<>();
-        Path config = FMLPaths.CONFIGDIR.get();
+        Path config = Platform.INSTANCE.configDir();
         Path json = config.resolve(JSON_FILE);
         if (Files.isRegularFile(json)) {
             try (Reader reader = Files.newBufferedReader(json, StandardCharsets.UTF_8)) {
@@ -105,7 +109,7 @@ final class MaterialRules {
             }
             for (Path file : found) {
                 try {
-                    readRules(file, rules, problems);
+                    readRules(file.getFileName().toString(), Files.readAllLines(file, StandardCharsets.UTF_8), rules, problems);
                 } catch (IOException e) {
                     problems.add(file.getFileName() + " can't be read: " + e.getMessage());
                 }
@@ -159,14 +163,14 @@ final class MaterialRules {
         return element.isJsonPrimitive() && element.getAsJsonPrimitive().isString();
     }
 
-    private static void readRules(Path file, List<Rule> rules, List<String> problems) throws IOException {
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+    /** Reads a rules file's lines. A # at the start of a line or on its own starts a comment (one with a name on it is a tag). */
+    static void readRules(String file, List<String> lines, List<Rule> rules, List<String> problems) {
         for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i).trim();
-            if (line.isEmpty() || line.startsWith("#")) {
+            String line = COMMENT.matcher(lines.get(i)).replaceAll("").strip();
+            if (line.isEmpty()) {
                 continue;
             }
-            String source = file.getFileName() + " line " + (i + 1);
+            String source = file + " line " + (i + 1);
             String[] words = line.split("\\s+");
             Kind kind = Kind.BLOCK;
             int at = 0;
@@ -205,11 +209,12 @@ final class MaterialRules {
     }
 
     /**
-     * Applies the rules of a kind to a registry: each target's entries get its class in fixed. Ids not in the registry are
-     * reported when their mod is loaded and report is set (the jar's tables should match the mods that are installed; the
-     * user's files may name mods they don't have). Returns the number of entries set.
+     * Applies the rules of a kind to a registry: each target's entries get its class in fixed, except those {@code refusal}
+     * gives a reason for. A rule that sets nothing is reported: its entries are all refused, or its mod is installed and it
+     * names nothing there (tags only once the game has them). Returns the number of entries set.
      */
-    static <T> int apply(List<Rule> rules, Kind kind, Registry<T> registry, Reference2IntOpenHashMap<T> fixed, boolean report, List<String> problems) {
+    static <T> int apply(List<Rule> rules, Kind kind, Registry<T> registry, Reference2IntOpenHashMap<T> fixed, Function<T, String> refusal,
+                         boolean tagsThere, List<String> problems) {
         int set = 0;
         for (Rule rule : rules) {
             if (rule.kind() != kind) {
@@ -217,38 +222,66 @@ final class MaterialRules {
             }
             String target = rule.target();
             try {
-                if (target.startsWith("#")) {
-                    TagKey<T> tag = TagKey.create(registry.key(), new ResourceLocation(target.substring(1)));
-                    for (Holder<T> holder : registry.getTagOrEmpty(tag)) {
-                        fixed.put(holder.value(), rule.material());
+                List<T> entries = entries(target, registry);
+                String refused = null;
+                int before = set;
+                for (T entry : entries) {
+                    String why = refusal.apply(entry);
+                    if (why == null) {
+                        fixed.put(entry, rule.material());
                         set++;
+                    } else {
+                        refused = why;
                     }
-                } else if (target.contains("*")) {
-                    String full = target.contains(":") ? target : "minecraft:" + target;
-                    Pattern pattern = Pattern.compile(Pattern.quote(full).replace("*", "\\E[^:]*\\Q"));
-                    for (Map.Entry<ResourceKey<T>, T> entry : registry.entrySet()) {
-                        if (pattern.matcher(entry.getKey().location().toString()).matches()) {
-                            fixed.put(entry.getValue(), rule.material());
-                            set++;
-                        }
-                    }
-                } else {
-                    ResourceLocation id = new ResourceLocation(target);
-                    T value = registry.getOptional(id).orElse(null);
-                    if (value == null) {
-                        if (report && ModList.get().isLoaded(id.getNamespace())) {
-                            problems.add(rule.source() + ": no " + kind.word + " " + target);
-                        }
-                        continue;
-                    }
-                    fixed.put(value, rule.material());
-                    set++;
+                }
+                if (set == before && refused != null) {
+                    problems.add(rule.source() + ": " + target + " does nothing: " + refused);
+                } else if (entries.isEmpty() && (tagsThere || !target.startsWith("#")) && installed(target)) {
+                    problems.add(rule.source() + ": " + target + " names no " + kind.word);
                 }
             } catch (RuntimeException e) {
                 problems.add(rule.source() + ": " + target + " is not an id, pattern or #tag (" + e.getMessage() + ")");
             }
         }
         return set;
+    }
+
+    /** What a target names in a registry. */
+    private static <T> List<T> entries(String target, Registry<T> registry) {
+        List<T> entries = new ArrayList<>();
+        if (target.startsWith("#")) {
+            for (Holder<T> holder : registry.getTagOrEmpty(TagKey.create(registry.key(), new ResourceLocation(target.substring(1))))) {
+                entries.add(holder.value());
+            }
+        } else if (target.contains("*")) {
+            Pattern pattern = pattern(target);
+            for (Map.Entry<ResourceKey<T>, T> entry : registry.entrySet()) {
+                if (pattern.matcher(entry.getKey().location().toString()).matches()) {
+                    entries.add(entry.getValue());
+                }
+            }
+        } else {
+            registry.getOptional(new ResourceLocation(target)).ifPresent(entries::add);
+        }
+        return entries;
+    }
+
+    /** A target with wildcards as a pattern for whole ids: * is any run of characters but the colon. */
+    static Pattern pattern(String target) {
+        String full = target.contains(":") ? target : "minecraft:" + target;
+        return Pattern.compile(Pattern.quote(full).replace("*", "\\E[^:]*\\Q"));
+    }
+
+    /** Whether the mod a target names is installed (always, when the mod's own name has a wildcard). */
+    private static boolean installed(String target) {
+        String mod = mod(target);
+        return mod.contains("*") || Platform.INSTANCE.isModLoaded(mod);
+    }
+
+    /** The mod a target names, minecraft when it names none. */
+    static String mod(String target) {
+        int colon = target.indexOf(':');
+        return colon < 0 ? "minecraft" : target.substring(target.startsWith("#") ? 1 : 0, colon);
     }
 
     private static final String EXAMPLE = """
@@ -260,10 +293,12 @@ final class MaterialRules {
             #   block is the default. A target is an id (minecraft:iron_block), an id with * wildcards (mekanism:*_tank;
             #   * never crosses the :), or a #tag (#forge:glass). A block entity takes its block's class; armour, tools
             #   and other items are items; mobs and vehicles are entities (with "Entity materials" on in the shader pack).
+            #   A # on its own starts a comment. A rule that names nothing, though its mod is installed, is reported in the
+            #   game's log.
             #
             # Classes: glass, ice, gel, polished, glazed, concrete, obsidian, gem, iron, gold, aluminum, chrome, copper,
             # exposed_copper, silver, metal, dark_metal, paint (a glossy coat over its colour), and none (no class, even
-            # where the mod would infer one).
+            # where the mod would infer one). What the mod inferred is listed in inferred-materials.txt in this folder.
             #
             # Examples (remove the # in front to use one):
             # metal betterblockz:ironslate_*

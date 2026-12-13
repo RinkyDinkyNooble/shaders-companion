@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
@@ -56,11 +55,11 @@ public final class EntityMaterials {
     }
 
     /** The tables' and the user's classes (after the blocks'). */
-    static void build(List<String> problems, List<MaterialRules.Rule> user) {
+    static void build(List<String> problems, List<MaterialRules.Rule> user, boolean tagsThere) {
         Reference2IntOpenHashMap<EntityType<?>> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(TABLE, MaterialRules.Kind.ENTITY, "the entity table", problems), MaterialRules.Kind.ENTITY,
-                BuiltInRegistries.ENTITY_TYPE, fixed, true, problems);
-        overrides = MaterialRules.apply(user, MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE, fixed, false, problems);
+                BuiltInRegistries.ENTITY_TYPE, fixed, type -> null, tagsThere, problems);
+        overrides = MaterialRules.apply(user, MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE, fixed, type -> null, tagsThere, problems);
         classes.clear();
         settled.clear();
         classes.defaultReturnValue(0);
@@ -68,6 +67,7 @@ public final class EntityMaterials {
         inferred = 0;
         for (Reference2IntMap.Entry<EntityType<?>> entry : fixed.reference2IntEntrySet()) {
             settled.add(entry.getKey());
+            InferredMaterials.remove(MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE.getKey(entry.getKey()));
             if (entry.getIntValue() > 0) {
                 classes.put(id(entry.getKey()), entry.getIntValue());
                 fromTables++;
@@ -91,8 +91,7 @@ public final class EntityMaterials {
             classes.put(id(type), material);
             inferred++;
             status = entityStatus();
-            ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred entity {} as {} ({})", BuiltInRegistries.ENTITY_TYPE.getKey(type),
-                    Materials.className(material), entity.getClass().getName());
+            InferredMaterials.add(MaterialRules.Kind.ENTITY, BuiltInRegistries.ENTITY_TYPE.getKey(type), material);
         }
     }
 

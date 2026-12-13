@@ -1,13 +1,11 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.google.gson.JsonElement;
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -67,22 +65,21 @@ public final class ItemMaterials {
     }
 
     /** Works out every item's class (after the blocks'). */
-    static void build(List<String> problems, List<MaterialRules.Rule> user) {
+    static void build(List<String> problems, List<MaterialRules.Rule> user, boolean tagsThere) {
         long start = System.nanoTime();
         Reference2IntOpenHashMap<Item> tagged = taggedItems();
         Reference2IntOpenHashMap<Item> fixed = new Reference2IntOpenHashMap<>();
         int fromTable = MaterialRules.apply(MaterialRules.resource(TABLE, MaterialRules.Kind.ITEM, "the item table", problems), MaterialRules.Kind.ITEM,
-                BuiltInRegistries.ITEM, fixed, true, problems);
-        int overrides = MaterialRules.apply(user, MaterialRules.Kind.ITEM, BuiltInRegistries.ITEM, fixed, false, problems);
+                BuiltInRegistries.ITEM, fixed, ItemMaterials::refusal, tagsThere, problems);
+        int overrides = MaterialRules.apply(user, MaterialRules.Kind.ITEM, BuiltInRegistries.ITEM, fixed, ItemMaterials::refusal, tagsThere, problems);
         Object2IntOpenHashMap<NamespacedId> built = new Object2IntOpenHashMap<>();
         built.defaultReturnValue(0);
         int itemsFixed = 0;
-        Map<String, List<String>> inferred = new java.util.TreeMap<>();
+        InferredMaterials.clear(MaterialRules.Kind.ITEM);
         for (Map.Entry<net.minecraft.resources.ResourceKey<Item>, Item> entry : ForgeRegistries.ITEMS.getEntries()) {
             Item item = entry.getValue();
             ResourceLocation key = entry.getKey().location();
-            // Oculus draws a block item with its block's id (the powder snow bucket aside)
-            if (item instanceof BlockItem && !(item instanceof SolidBucketItem)) {
+            if (drawnAsBlock(item)) {
                 continue;
             }
             boolean isFixed = fixed.containsKey(item);
@@ -94,20 +91,22 @@ public final class ItemMaterials {
             if (isFixed) {
                 itemsFixed++;
             } else {
-                inferred.computeIfAbsent(Materials.className(material), k -> new ArrayList<>()).add(key.toString());
+                InferredMaterials.add(MaterialRules.Kind.ITEM, key, material);
             }
-        }
-        int itemsInferred = 0;
-        for (List<String> names : inferred.values()) {
-            itemsInferred += names.size();
         }
         classes = built;
         status = String.format("%d items given a class: %d from the item table (%d entries%s), %d inferred; %.0f ms",
-                built.size(), itemsFixed, fromTable, overrides > 0 ? ", " + overrides + " overrides" : "", itemsInferred, (System.nanoTime() - start) / 1.0e6);
-        ShadersCompanion.LOGGER.info("Shaders Companion materials: {}", status);
-        for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
-            ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred item {} ({}): {}", entry.getKey(), entry.getValue().size(), String.join(", ", entry.getValue()));
-        }
+                built.size(), itemsFixed, fromTable, overrides > 0 ? ", " + overrides + " overrides" : "", InferredMaterials.count(MaterialRules.Kind.ITEM),
+                (System.nanoTime() - start) / 1.0e6);
+    }
+
+    /** Whether Oculus draws an item with its block's id: a block item (the powder snow bucket aside). */
+    private static boolean drawnAsBlock(Item item) {
+        return item instanceof BlockItem && !(item instanceof SolidBucketItem);
+    }
+
+    private static String refusal(Item item) {
+        return drawnAsBlock(item) ? "a block held in the hand takes its block's class, so the rule has to be one for the block" : null;
     }
 
     /** An item's class from its tier, armour material, class name or tags (tagged); 0 when none says. */

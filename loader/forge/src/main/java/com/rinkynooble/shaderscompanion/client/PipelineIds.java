@@ -75,6 +75,8 @@ public final class PipelineIds {
 
     /** The end of each client tick: makes the ids if they wait, and again if they are out of date. */
     public static void clientTick() {
+        // An entity type's class is worked out once one is drawn
+        InferredMaterials.save();
         Minecraft mc = Minecraft.getInstance();
         if (packIds == null || mc.level == null || !Iris.isPackInUseQuick()) {
             return;

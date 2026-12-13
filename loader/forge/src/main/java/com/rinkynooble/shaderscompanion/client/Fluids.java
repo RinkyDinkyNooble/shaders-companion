@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -103,6 +104,9 @@ public final class Fluids {
     private static long leftNanos;
     private static float lastSeconds;
     static String status = "no shader pack has asked for it";
+    /** What the log has (null: nothing yet), and the liquids it names as unreadable. */
+    private static String reported;
+    private static final Set<ResourceLocation> unreadable = new HashSet<>();
 
     private Fluids() {
     }
@@ -187,7 +191,7 @@ public final class Fluids {
                     sources.put(fluid.getFluidType(), fluid);
                 }
             } catch (RuntimeException | LinkageError t) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: can't read the fluid {}", ForgeRegistries.FLUIDS.getKey(fluid), t);
+                warn("can't read the fluid", ForgeRegistries.FLUIDS.getKey(fluid), t);
             }
         }
         add(new ResourceLocation("minecraft", "water"), ForgeMod.WATER_TYPE.get(), sources);
@@ -203,7 +207,7 @@ public final class Fluids {
                 add(e.getKey(), e.getValue(), sources);
             } catch (RuntimeException | LinkageError t) {
                 broken++;
-                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {} left out of the table after an error", e.getKey(), t);
+                warn("left out of the table after an error:", e.getKey(), t);
             }
         }
         List<String> problems = new ArrayList<>();
@@ -222,7 +226,7 @@ public final class Fluids {
             try {
                 block = fluid.defaultFluidState().createLegacyBlock().getBlock();
             } catch (RuntimeException | LinkageError t) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: no block for the fluid {}", ForgeRegistries.FLUIDS.getKey(fluid), t);
+                warn("no block for the fluid", ForgeRegistries.FLUIDS.getKey(fluid), t);
                 continue;
             }
             if (block == Blocks.AIR || !done.add(block)) {
@@ -250,16 +254,25 @@ public final class Fluids {
         }
         tableRows = rows;
         uploadPending = true;
-        status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s%s; %.0f ms", entries.size(), blocks, states,
-                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", broken > 0 ? ", " + broken + " left out after an error (see the log)" : "",
-                (System.nanoTime() - start) / 1.0e6)
+        status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s%s", entries.size(), blocks, states,
+                skipped > 0 ? ", " + skipped + " left out (the table is full)" : "", broken > 0 ? ", " + broken + " left out after an error (see the log)" : "")
                 + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in " + FILE + " (see the log)");
-        ShadersCompanion.LOGGER.info("Shaders Companion fluids: {}", status);
-        for (Entry entry : entries) {
-            ShadersCompanion.LOGGER.info("Shaders Companion fluids: slot {}: {}", entry.slot, entry.line());
+        // Every new pipeline comes through here: the log has it once, and again when it changed
+        String report = status + problems;
+        if (!report.equals(reported)) {
+            reported = report;
+            ShadersCompanion.LOGGER.info("Shaders Companion fluids: {}", status);
+            for (String problem : problems) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {}", problem);
+            }
         }
-        for (String problem : problems) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {}", problem);
+        status += String.format("; %.0f ms", (System.nanoTime() - start) / 1.0e6);
+    }
+
+    /** A liquid that can't be read: logged once, though every new pipeline tries again. */
+    private static void warn(String what, ResourceLocation id, Throwable error) {
+        if (unreadable.add(id)) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {} {}", what, id, error);
         }
     }
 

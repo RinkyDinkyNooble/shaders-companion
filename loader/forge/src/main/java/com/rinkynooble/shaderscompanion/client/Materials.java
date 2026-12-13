@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -135,6 +136,8 @@ public final class Materials {
             "wool", "carpet", "dirt", "sand", "gravel", "clay", "terracotta", "mud", "moss");
 
     static String status = "no shader pack has asked for it";
+    /** The problems in the tables and rules the log has (null: none were looked for yet). */
+    private static List<String> reported;
 
     private Materials() {
     }
@@ -265,19 +268,20 @@ public final class Materials {
         Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         List<String> problems = new ArrayList<>();
         List<MaterialRules.Rule> user = MaterialRules.user(problems);
+        // Liquids take no class, whatever a rule says: the fluid table gives modded ones their ids
+        Set<Block> liquids = liquidBlocks();
+        Function<Block, String> refusal = block -> liquids.contains(block) ? "liquids take no class; fluids.txt says how they look" : null;
         MaterialRules.apply(MaterialRules.resource(VANILLA, MaterialRules.Kind.BLOCK, "the vanilla table", problems), MaterialRules.Kind.BLOCK,
-                BuiltInRegistries.BLOCK, fixed, true, problems);
+                BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int fromMods = MaterialRules.apply(MaterialRules.resource(MODS, MaterialRules.Kind.BLOCK, "the mod table", problems), MaterialRules.Kind.BLOCK,
-                BuiltInRegistries.BLOCK, fixed, true, problems);
-        int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, false, problems);
+                BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
+        int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
         int states = 0;
         int blocksFixed = 0;
         int blocksInferred = 0;
         int skippedIds = 0;
-        // Inferred blocks by class, for the log: the user checks them there and overrides what is wrong
-        Map<String, List<String>> inferred = new java.util.TreeMap<>();
-        // Liquids take no class, whatever a rule says: the fluid table gives modded ones their ids
-        Set<Block> liquids = liquidBlocks();
+        int soundOnly = 0;
+        InferredMaterials.clear(MaterialRules.Kind.BLOCK);
         for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
             Block block = entry.getValue();
             ResourceLocation key = entry.getKey().location();
@@ -312,7 +316,8 @@ public final class Materials {
                     blocksFixed++;
                 } else {
                     blocksInferred++;
-                    inferred.computeIfAbsent(className(material), k -> new ArrayList<>()).add(key.toString());
+                    soundOnly += SOUND_CLASSES.containsValue(material) ? 1 : 0;
+                    InferredMaterials.add(MaterialRules.Kind.BLOCK, key, material);
                 }
             }
         }
@@ -334,35 +339,37 @@ public final class Materials {
                 }
             }
         }
-        int soundOnly = 0;
-        for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
-            soundOnly += entry.getKey().startsWith("sound_") ? entry.getValue().size() : 0;
-        }
         status = String.format("%d blocks (%d block states) given a class: %d from the tables (%d from the mod table%s), %d inferred (%d by their sound alone); %d states kept the pack's own id; %d other unlisted states marked as giving no light; %.0f ms",
                 blocksFixed + blocksInferred, states, blocksFixed, fromMods, overrides > 0 ? ", " + overrides + " overrides" : "", blocksInferred, soundOnly, skippedIds, unlit,
-                (System.nanoTime() - start) / 1.0e6) + (problems.isEmpty() ? "" : "; " + problems.size() + " problems in the tables (see the log)");
-        ShadersCompanion.LOGGER.info("Shaders Companion materials: {}", status);
-        for (Map.Entry<String, List<String>> entry : inferred.entrySet()) {
-            ShadersCompanion.LOGGER.info("Shaders Companion materials: inferred {} ({}): {}", entry.getKey(), entry.getValue().size(), String.join(", ", entry.getValue()));
-        }
-        // Entities and items next (Oculus sets their id maps right after this one): EntityMaterials.wrap and
-        // ItemMaterials.wrap give them their classes
+                (System.nanoTime() - start) / 1.0e6);
         try {
-            ItemMaterials.build(problems, user);
+            ItemMaterials.build(problems, user, tagsThere);
             status += "; " + ItemMaterials.status;
         } catch (Throwable t) {
             status += "; items stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give items their material classes", t);
         }
         try {
-            EntityMaterials.build(problems, user);
+            EntityMaterials.build(problems, user, tagsThere);
             status += "; " + EntityMaterials.status;
         } catch (Throwable t) {
             status += "; entities stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give entities their material classes", t);
         }
-        for (String problem : problems) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion materials: {}", problem);
+        status += problems.isEmpty() ? "" : "; " + problems.size() + " problems in the tables and rules (see the log)";
+        // Every new pipeline comes through here (a dimension change, a change in the pack's menu): the log has the numbers
+        // once and when something changed, the lists are in a file of their own
+        boolean news = !problems.equals(reported);
+        if (InferredMaterials.save() || news) {
+            ShadersCompanion.LOGGER.info("Shaders Companion materials: {}; what was inferred is listed in config/{}/{}", status, MaterialRules.RULES_FOLDER, InferredMaterials.FILE);
+        } else {
+            ShadersCompanion.LOGGER.debug("Shaders Companion materials: {}", status);
+        }
+        if (news) {
+            reported = problems;
+            for (String problem : problems) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion materials: {}", problem);
+            }
         }
     }
 
