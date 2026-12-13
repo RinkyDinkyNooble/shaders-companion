@@ -29,8 +29,9 @@ import java.util.function.Supplier;
  * the defaults; a number out of its range takes the nearest end of it, a list the entries that are valid; a key the spec
  * doesn't know is dropped, and a comment that isn't the spec's is replaced; then the file is written again. The file is
  * read again when it changes on disk ({@link #reloadIfChanged}). Unlike Forge, a mistake in it never changes another
- * setting: what the file lacks, or has in a form that isn't valid, stays as it was (at the start the default), and a file
- * that can't be read at all changes nothing, is left as it is, and what is wrong with it is told ({@link #news}).
+ * setting: what the file lacks, or has in a form that isn't valid, stays as it was (at the start the default; a permission
+ * is off then, {@link Builder#definePermission}), and a file that can't be read at all changes nothing, is left as it is,
+ * and what is wrong with it is told ({@link #news}).
  */
 public final class ConfigSpec {
     private final List<ConfigValue<?>> values;
@@ -187,8 +188,11 @@ public final class ConfigSpec {
                 value.read(raw);
             } else {
                 value.correct(raw);
-                ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was not valid ({}); it is now {}", value.path, file.name(), Toml.value(raw),
-                        Toml.value(value.get()));
+                String what = value.path + " in " + file.name() + " was not valid (" + Toml.value(raw) + "); it is now " + Toml.value(value.get());
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {}", what);
+                if (value instanceof BooleanValue permission && permission.offIfUnclear) {
+                    news = what;
+                }
                 corrected = true;
             }
             if (exists && !value.comment.equals(parsed.comments().get(value.path))) {
@@ -303,6 +307,13 @@ public final class ConfigSpec {
             return add(new BooleanValue(key(name), defaultValue));
         }
 
+        /** A permission: a value that is neither true nor false turns it off, and that is told ({@link ConfigSpec#news}). */
+        public BooleanValue definePermission(String name, boolean defaultValue) {
+            BooleanValue value = new BooleanValue(key(name), defaultValue);
+            value.offIfUnclear = true;
+            return add(value);
+        }
+
         public ConfigValue<String> define(String name, String defaultValue) {
             return add(new ConfigValue<>(key(name), defaultValue, raw -> raw instanceof String, raw -> (String) raw));
         }
@@ -407,10 +418,19 @@ public final class ConfigSpec {
     }
 
     public static final class BooleanValue extends ConfigValue<Boolean> {
+        private boolean offIfUnclear;
+
         BooleanValue(String path, boolean defaultValue) {
             // "true" and "false" as strings count too, as Forge has it
             super(path, defaultValue, raw -> raw instanceof Boolean || raw instanceof String s && (s.equalsIgnoreCase("true") || s.equalsIgnoreCase("false")),
                     raw -> raw instanceof Boolean b ? b : Boolean.valueOf(((String) raw).equalsIgnoreCase("true")));
+        }
+
+        @Override
+        void correct(Object raw) {
+            if (offIfUnclear) {
+                set(false);
+            }
         }
 
         public boolean getAsBoolean() {

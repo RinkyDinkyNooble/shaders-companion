@@ -31,4 +31,16 @@ class ShareConfigTest {
         assertTrue(ShareConfig.SPEC.news().contains("line 3, column 9: "));
         assertTrue(shares("[farShare]\n\tenabled = true\n"));
     }
+
+    @Test
+    void whatIsNeitherTrueNorFalseSharesNothing() throws IOException {
+        for (String unclear : new String[]{"0", "\"no\"", "\"off\"", "[]"}) {
+            assertFalse(shares("[farShare]\n\tenabled = " + unclear + "\n"), unclear);
+            assertTrue(ShareConfig.SPEC.news().contains("farShare.enabled in common.toml was not valid"), unclear);
+            assertTrue(Files.readString(folder.resolve("common.toml")).contains("enabled = false"), "and the file says so");
+        }
+        // Another setting's mistake is no answer to this one
+        assertTrue(shares("[farShare]\n\tenabled = true\n\tupdates = 0\n"));
+        assertTrue(ShareConfig.UPDATES.get());
+    }
 }

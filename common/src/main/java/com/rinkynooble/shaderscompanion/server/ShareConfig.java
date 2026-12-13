@@ -30,7 +30,7 @@ public final class ShareConfig {
                 "The file is read again when you save it, and changes apply at once to the players online.").push("farShare");
         SHARE = builder
                 .comment("Share the world's saved chunks with players who have Shaders Companion.")
-                .define("enabled", true);
+                .definePermission("enabled", true);
         RADIUS = builder
                 .comment("Most chunks around a player that are sent (each player asks for at most their own farRange). 64 chunks = 1,024 blocks.")
                 .defineInRange("radius", 64, 8, 512);
