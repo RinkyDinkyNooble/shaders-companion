@@ -451,9 +451,7 @@ public final class FarTerrain {
             String[] lines = r == null ? new String[]{"Far terrain meshing is off (/shaderscompanion far mesh on)"} : r.lines();
             if (m != null) {
                 lines = java.util.Arrays.copyOf(lines, lines.length + 1);
-                lines[lines.length - 1] = String.format("Mesher thread: %.1f s of processor time so far, %d jobs failed; %d blobs decoded, neighbours' face layers %d "
-                        + "from its cache, %d decoded; %d dark air voxels left open beside unknown terrain or broken light", cpuNanos(m.thread) / 1.0e9, m.failures, m.decodes,
-                        m.layerHits, m.layerMisses, m.unfilled);
+                lines[lines.length - 1] = m.describe(cpuNanos(m.thread) / 1.0e9);
             }
             return lines;
         });

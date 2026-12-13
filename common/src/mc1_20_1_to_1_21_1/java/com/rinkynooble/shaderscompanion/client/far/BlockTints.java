@@ -1,6 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import java.util.function.ToIntFunction;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
@@ -27,8 +29,11 @@ import net.minecraft.world.level.material.Fluids;
  * own colour, or a biome's colour it changed or mixed, or a resolver of its mod's: then it is asked again in a stand-in
  * world of real plains, where every resolver gives its true colour there. The biomes' colours are asked of the
  * resolvers too, which mods replace (the seasons of Serene Seasons). Any thread.
+ *
+ * @param colours the blocks' tint providers
+ * @param plains  the plains as the world has them, or null when there is none to ask
  */
-final class BlockTints {
+record BlockTints(BlockColors colours, Biome plains) {
     static final int NONE = 0;
     static final int GRASS = 1;
     static final int FOLIAGE = 2;
@@ -48,12 +53,17 @@ final class BlockTints {
     private static final int PLAINS_FOLIAGE = 0x77AB2F;
     private static final int PLAINS_WATER = 0x3F76E4;
 
-    private BlockTints() {
+    /** Those of the game as it runs. */
+    static BlockTints now() {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        return new BlockTints(mc.getBlockColors(),
+                level == null ? null : level.registryAccess().registry(Registries.BIOME).map(biomes -> biomes.get(Biomes.PLAINS)).orElse(null));
     }
 
     /** Whose colour a face with this tint index takes: {@link #NONE}, a biome's or {@link #BAKED}. */
-    static int kind(BlockState state, int tintIndex) {
-        int answer = ask(state, MARKERS, tintIndex);
+    int kind(BlockState state, int tintIndex) {
+        int answer = ask(state, new StandIn(BlockTints::marker), tintIndex);
         if (answer == NO_TINT) {
             return NONE;
         }
@@ -66,12 +76,11 @@ final class BlockTints {
     }
 
     /** The colour (0xRRGGBB) to bake into a face whose {@link #kind} is {@link #BAKED}. */
-    static int baked(BlockState state, int tintIndex) {
-        return ask(state, PLAINS, tintIndex) & WHITE;
+    int baked(BlockState state, int tintIndex) {
+        return ask(state, new StandIn(resolver -> colour(resolver, plains)), tintIndex) & WHITE;
     }
 
-    private static int ask(BlockState state, BlockAndTintGetter world, int tintIndex) {
-        var colours = Minecraft.getInstance().getBlockColors();
+    private int ask(BlockState state, BlockAndTintGetter world, int tintIndex) {
         try {
             return colours.getColor(state, world, BlockPos.ZERO, tintIndex);
         } catch (Throwable t) {
@@ -102,25 +111,18 @@ final class BlockTints {
                 : resolver == BiomeColors.WATER_COLOR_RESOLVER ? PLAINS_WATER : WHITE;
     }
 
-    private static final StandIn MARKERS = new StandIn() {
+    private static int marker(ColorResolver resolver) {
+        return resolver == BiomeColors.GRASS_COLOR_RESOLVER ? GRASS_MARK : resolver == BiomeColors.FOLIAGE_COLOR_RESOLVER ? FOLIAGE_MARK
+                : resolver == BiomeColors.WATER_COLOR_RESOLVER ? WATER_MARK : WHITE;
+    }
+
+    /** An empty world of air that answers a biome's colour resolvers. */
+    private record StandIn(ToIntFunction<ColorResolver> tint) implements BlockAndTintGetter {
         @Override
         public int getBlockTint(BlockPos pos, ColorResolver resolver) {
-            return resolver == BiomeColors.GRASS_COLOR_RESOLVER ? GRASS_MARK : resolver == BiomeColors.FOLIAGE_COLOR_RESOLVER ? FOLIAGE_MARK
-                    : resolver == BiomeColors.WATER_COLOR_RESOLVER ? WATER_MARK : WHITE;
+            return tint.applyAsInt(resolver);
         }
-    };
 
-    private static final StandIn PLAINS = new StandIn() {
-        @Override
-        public int getBlockTint(BlockPos pos, ColorResolver resolver) {
-            ClientLevel level = Minecraft.getInstance().level;
-            Biome plains = level == null ? null : level.registryAccess().registry(Registries.BIOME).map(biomes -> biomes.get(Biomes.PLAINS)).orElse(null);
-            return colour(resolver, plains);
-        }
-    };
-
-    /** An empty world of air. */
-    private abstract static class StandIn implements BlockAndTintGetter {
         @Override
         public float getShade(Direction direction, boolean shade) {
             return 1.0F;

@@ -13,7 +13,7 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /** The mesher's quads against the faces found voxel by voxel: every one drawn once, with the right block, biome and light, and no other. */
-class FarMesherTest {
+class NodeMesherTest {
     // States, with their classes
     private static final int STONE = 2;
     private static final int WATER = 3;
@@ -23,9 +23,9 @@ class FarMesherTest {
     private static final int DIRT = 7;
     private static final int GRASS_BLOCK = 8;
     private static final int GRASS = 9;
-    private static final byte[] CLASSES = {FarMesher.UNKNOWN, FarMesher.AIR, FarMesher.SOLID, FarMesher.WATER | FarMesher.TINTED | FarMesher.TRANSLUCENT,
-            FarMesher.WATER | FarMesher.TINTED | FarMesher.TRANSLUCENT, FarMesher.SHEER | FarMesher.TINTED, FarMesher.SHEER | FarMesher.TRANSLUCENT, FarMesher.SOLID,
-            FarMesher.SOLID | FarMesher.TINTED, FarMesher.AIR | FarMesher.PLANT};
+    private static final byte[] CLASSES = {VoxelClass.UNKNOWN, VoxelClass.AIR, VoxelClass.SOLID, VoxelClass.WATER | VoxelClass.TINTED | VoxelClass.TRANSLUCENT,
+            VoxelClass.WATER | VoxelClass.TINTED | VoxelClass.TRANSLUCENT, VoxelClass.SHEER | VoxelClass.TINTED, VoxelClass.SHEER | VoxelClass.TRANSLUCENT, VoxelClass.SOLID,
+            VoxelClass.SOLID | VoxelClass.TINTED, VoxelClass.AIR | VoxelClass.PLANT};
     private static final int N = Node.SIZE;
 
     /** A node and the six around it, as full arrays. */
@@ -75,7 +75,7 @@ class FarMesherTest {
         /** A voxel's class as the world is stored (dark air filled). */
         int stored(int x, int y, int z) {
             int c = CLASSES[state(x, y, z)] & 7;
-            return fill && c == FarMesher.AIR && light(x, y, z) < 16 ? FarMesher.FILL : c;
+            return fill && c == VoxelClass.AIR && light(x, y, z) < 16 ? VoxelClass.FILL : c;
         }
 
         MeshJob job() {
@@ -83,15 +83,11 @@ class FarMesherTest {
             job.state = states[6].clone();
             job.light = lights[6].clone();
             job.biome = biomes.clone();
-            job.classes = CLASSES;
-            job.classCount = CLASSES.length;
-            job.waterId = WATER;
-            job.stoneId = STONE;
-            job.fill = fill;
+            job.rules = new VoxelRules(CLASSES, CLASSES.length, fill, WATER, STONE);
             job.buildHeight = buildHeight;
             for (int d = 0; d < 6; d++) {
-                int y = nodeY + FarMesher.STEP_Y[d];
-                job.neighbours[d] = FarMesher.layer(states[d], lights[d], FarMesher.OPPOSITE[d], FarMesher.skyRow(level, y, buildHeight), CLASSES, CLASSES.length, fill);
+                int y = nodeY + NodeSides.STEP_Y[d];
+                job.neighbours[d] = job.rules.layer(states[d], lights[d], NodeSides.OPPOSITE[d], NodeSides.skyRow(level, y, buildHeight));
             }
             return job;
         }
@@ -108,16 +104,16 @@ class FarMesherTest {
                     int x = i & 31;
                     int z = i >> 5 & 31;
                     int y = i >> 10;
-                    if (stored(x, y, z) != FarMesher.FILL || distance[i] != 0) {
+                    if (stored(x, y, z) != VoxelClass.FILL || distance[i] != 0) {
                         continue;
                     }
                     for (int d = 0; d < 6 && distance[i] == 0; d++) {
-                        int nx = x + FarMesher.STEP_X[d];
-                        int ny = y + FarMesher.STEP_Y[d];
-                        int nz = z + FarMesher.STEP_Z[d];
+                        int nx = x + NodeSides.STEP_X[d];
+                        int ny = y + NodeSides.STEP_Y[d];
+                        int nz = z + NodeSides.STEP_Z[d];
                         if (step == 1) {
                             int c = stored(nx, ny, nz);
-                            if (d >= 2 && (c == FarMesher.UNKNOWN || c == FarMesher.AIR && light(nx, ny, nz) >> 4 >= 2 << level)) {
+                            if (d >= 2 && (c == VoxelClass.UNKNOWN || c == VoxelClass.AIR && light(nx, ny, nz) >> 4 >= 2 << level)) {
                                 distance[i] = 1;
                             }
                         } else if (node(nx, ny, nz) == 6 && distance[Node.index(nx, ny, nz)] == step - 1) {
@@ -150,26 +146,26 @@ class FarMesherTest {
             int x = i & 31;
             int z = i >> 5 & 31;
             int y = i >> 10;
-            int self = opened[i] ? FarMesher.AIR : p.stored(x, y, z);
+            int self = opened[i] ? VoxelClass.AIR : p.stored(x, y, z);
             for (int d = 0; d < 6; d++) {
-                int nx = x + FarMesher.STEP_X[d];
-                int ny = y + FarMesher.STEP_Y[d];
-                int nz = z + FarMesher.STEP_Z[d];
+                int nx = x + NodeSides.STEP_X[d];
+                int ny = y + NodeSides.STEP_Y[d];
+                int nz = z + NodeSides.STEP_Z[d];
                 boolean within = p.node(nx, ny, nz) == 6;
-                int front = within && opened[Node.index(nx, ny, nz)] ? FarMesher.AIR : p.stored(nx, ny, nz);
-                if (opened[i] && !within && front >= FarMesher.WATER) {
-                    faces.put(face(x, y, z, FarMesher.OPPOSITE[d], true), shows(STONE, 0, p.light(x, y, z), false));
+                int front = within && opened[Node.index(nx, ny, nz)] ? VoxelClass.AIR : p.stored(nx, ny, nz);
+                if (opened[i] && !within && front >= VoxelClass.WATER) {
+                    faces.put(face(x, y, z, NodeSides.OPPOSITE[d], true), shows(STONE, 0, p.light(x, y, z), false));
                     continue;
                 }
                 boolean drawn = switch (self) {
-                    case FarMesher.WATER -> front == FarMesher.AIR;
-                    case FarMesher.SHEER -> front == FarMesher.AIR || front == FarMesher.WATER;
-                    case FarMesher.SOLID, FarMesher.FILL -> front == FarMesher.AIR || front == FarMesher.WATER || front == FarMesher.SHEER;
+                    case VoxelClass.WATER -> front == VoxelClass.AIR;
+                    case VoxelClass.SHEER -> front == VoxelClass.AIR || front == VoxelClass.WATER;
+                    case VoxelClass.SOLID, VoxelClass.FILL -> front == VoxelClass.AIR || front == VoxelClass.WATER || front == VoxelClass.SHEER;
                     default -> false;
                 };
                 if (drawn) {
-                    int state = self == FarMesher.WATER ? WATER : self == FarMesher.FILL ? STONE : p.state(x, y, z);
-                    boolean tinted = (CLASSES[state] & FarMesher.TINTED) != 0;
+                    int state = self == VoxelClass.WATER ? WATER : self == VoxelClass.FILL ? STONE : p.state(x, y, z);
+                    boolean tinted = (CLASSES[state] & VoxelClass.TINTED) != 0;
                     faces.put(face(x, y, z, d, false), shows(state, tinted ? p.biomes[Node.biomeIndex(x >> 2, y >> 2, z >> 2)] : 0, p.light(nx, ny, nz),
                             d == 1 && p.level == 0 && p.state(nx, ny, nz) == GRASS));
                 }
@@ -187,7 +183,7 @@ class FarMesherTest {
                 int w1 = mesh.quads[q * 2 + 1];
                 assertEquals(d, NodeMesh.quadDirection(w0));
                 int entry = mesh.palette[NodeMesh.quadPalette(w1)];
-                boolean translucent = (CLASSES[NodeMesh.paletteState(entry)] & FarMesher.TRANSLUCENT) != 0;
+                boolean translucent = (CLASSES[NodeMesh.paletteState(entry)] & VoxelClass.TRANSLUCENT) != 0;
                 assertEquals(q - mesh.rangeStart[2 * d] >= mesh.rangeOpaque[2 * d], translucent, "opaque quads come first");
                 for (int v = 0; v < NodeMesh.quadHeight(w0); v++) {
                     for (int u = 0; u < NodeMesh.quadWidth(w0); u++) {
@@ -205,7 +201,7 @@ class FarMesherTest {
     }
 
     private static NodeMesh mesh(MeshJob job) throws Exception {
-        return new FarMesher.Mesher(1 << 20, new ArrayDeque<>()).mesh(job);
+        return new NodeMesher(1 << 20, new ArrayDeque<>()).mesh(job);
     }
 
     /** Random boxes of every kind of block, with dark, dim and bright light, across all seven nodes. */
@@ -294,7 +290,7 @@ class FarMesherTest {
         int[] other = at(d, u, v, 1);
         int self = p.stored(own[0], own[1], own[2]);
         int front = p.stored(other[0], other[1], other[2]);
-        if (self < FarMesher.WATER || FarMesher.face(self, front) || self == FarMesher.WATER && front != FarMesher.WATER) {
+        if (self < VoxelClass.WATER || VoxelClass.face(self, front) || self == VoxelClass.WATER && front != VoxelClass.WATER) {
             return -1;
         }
         int best = -1;
@@ -303,7 +299,7 @@ class FarMesherTest {
                 if (u + du >= 0 && u + du < N && v + dv >= 0 && v + dv < N) {
                     int[] near = at(d, u + du, v + dv, 1);
                     int c = p.stored(near[0], near[1], near[2]);
-                    if (c == FarMesher.AIR || c == FarMesher.WATER) {
+                    if (c == VoxelClass.AIR || c == VoxelClass.WATER) {
                         best = Math.max(best, p.light(near[0], near[1], near[2]));
                     }
                 }
@@ -379,7 +375,7 @@ class FarMesherTest {
             job.biome = null;
             job.blob = blob(codec, p, 6, job.key, p.biomes);
             for (int d = 0; d < 6; d++) {
-                long key = Node.key(p.level, 3 + FarMesher.STEP_X[d], 1 + FarMesher.STEP_Y[d], -5 + FarMesher.STEP_Z[d]);
+                long key = Node.key(p.level, 3 + NodeSides.STEP_X[d], 1 + NodeSides.STEP_Y[d], -5 + NodeSides.STEP_Z[d]);
                 job.neighbours[d] = blob(codec, p, d, key, new short[Node.BIOME_CELLS]);
             }
             NodeMesh stored = mesh(job);

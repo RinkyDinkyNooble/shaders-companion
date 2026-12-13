@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 /**
- * One node's mesh (research/lod/M2-PLAN.md, "Meshing"), made by {@link FarMesher} from a {@link MeshJob} and passed to
+ * One node's mesh, made by {@link NodeMesher} from a {@link MeshJob} and passed to
  * the render thread through {@link FarResidency}'s outbox. Immutable once made; any thread may read it.
  * <p>
  * <b>Quads</b>: {@link #quads} holds 2 ints a quad (8 bytes, little-endian ints when uploaded as they are), sorted into
@@ -15,13 +15,12 @@ package com.rinkynooble.shaderscompanion.client.far;
  * u and v), 15-19 width - 1 (along u), 20-24 height - 1 (along v), 25-27 the direction (also implied by the range),
  * 28 an inside face ({@link #INSIDE}), 29-31 zero.</li>
  * <li>word 1: bits 0-13 the index into {@link #palette}, 14-21 the light of the voxel in front of the face (sky light
- * in the high nibble, block light in the low one, as the store keeps it), 22-29 corner shading (2 bits a corner,
- * corners (u0, v0), (u1, v0), (u1, v1), (u0, v1) from the low bits; 3 is unshaded, 0 the darkest; all 3 while
- * {@link FarMesher#cornerShading} is off), 30 zero, 31 planted ({@link FarMesher#PLANTED}: a level-0 up face with a
- * plant on it, which the far terrain leaves out; the shaders darken it).</li>
+ * in the high nibble, block light in the low one, as the store keeps it), 22-30 zero, 31 planted ({@link #PLANTED}: the
+ * far terrain leaves the plant out, and {@code far_terrain.vsh} darkens the face as plants darken the chunk terrain's
+ * ground).</li>
  * </ul>
  * An inside face closes air the neighbour node takes as filled: the caves' ends below, and in a main range the end of
- * dark air that was left open beside broken light ({@link FarMesher}).
+ * dark air that was left open beside broken light ({@link NodeMesher}).
  * <p>
  * The in-plane axes: down and up faces u = x, v = z; north and south u = x, v = y; west and east u = z, v = y. A face
  * lies on the voxel's side in its direction: an up face of voxel y at height y + 1, a down face at y, and so on, in
@@ -30,7 +29,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * <b>Border ranges</b> hold the faces on the node's side in that direction that the neighbour node at the same level
  * hides (its voxel there is solid, filled or unknown, or see-through in front of a see-through face; a water face only
  * where the neighbour's voxel is water too): the seam faces, to be drawn only where that neighbour is drawn at another
- * level or not at all, and only where the neighbour's voxel is within {@link FarMesher#SKIRT_REACH} voxels of an open
+ * level or not at all, and only where the neighbour's voxel is within {@link NodeMesher#SEAM_REACH} voxels of an open
  * one in its face layer (near the surface, where a coarser or finer level can differ). Faces on that side that are seen at the same level are in the direction's main range.
  * <p>
  * <b>Caves</b> ({@link #caves}, for nodes around the chunk terrain's edge, {@link MeshJob#caves}): quads after the 12
@@ -51,6 +50,8 @@ public final class NodeMesh {
     static final int CAVES = 9;
     /** Quad word 0: the face lies on the voxel's side opposite its direction and looks into the voxel. */
     static final int INSIDE = 1 << 28;
+    /** Quad word 1: a level-0 up face with a plant on it. */
+    static final int PLANTED = 1 << 31;
 
     public final long key;
     public final int level;
@@ -97,6 +98,11 @@ public final class NodeMesh {
         this.box = box;
         this.nanos = nanos;
         this.darkQuads = darkQuads;
+    }
+
+    /** The mesh of a node that has no faces, or failed. */
+    static NodeMesh empty(long key, long version) {
+        return new NodeMesh(key, version, new int[0], 0, new int[RANGES], new int[RANGES], new int[RANGES], new int[CAVES], new int[0], new int[6], 0, 0);
     }
 
     public boolean empty() {
@@ -148,8 +154,8 @@ public final class NodeMesh {
         return x | y << 5 | z << 10 | (width - 1) << 15 | (height - 1) << 20 | direction << 25;
     }
 
-    static int word1(int paletteIndex, int light, int shading) {
-        return paletteIndex | light << 14 | shading << 22;
+    static int word1(int paletteIndex, int light) {
+        return paletteIndex | light << 14;
     }
 
     public static int quadX(int word0) {
@@ -182,10 +188,6 @@ public final class NodeMesh {
 
     public static int quadLight(int word1) {
         return word1 >> 14 & 0xFF;
-    }
-
-    public static int quadShading(int word1) {
-        return word1 >>> 22 & 0xFF;
     }
 
     public static int paletteState(int entry) {

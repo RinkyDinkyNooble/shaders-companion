@@ -20,7 +20,7 @@ import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 
 /**
- * The far terrain's GPU buffers (research/lod/M2-PLAN.md, "GPU"; render thread only), owned by {@link FarRenderer}:
+ * The far terrain's GPU buffers (render thread only), owned by {@link FarRenderer}:
  * <ul>
  * <li><b>Geometry</b>: one buffer of uints holding every uploaded mesh as its quads (2 uints a quad, as
  * {@link NodeMesh#quads}) followed by its palette (1 uint an entry), each mesh in one run of it ({@link GeometryRuns}).
@@ -30,8 +30,7 @@ import org.lwjgl.opengl.GL43C;
  * small ones, waits until others have gone.</li>
  * <li><b>Node records</b>: {@link #RECORD_INTS} ints per record slot (layout at {@link #record}); a slot whose level
  * is -1 is free. Slots are reused; the selection pass walks slots 0 to {@link #recordHigh}.</li>
- * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers, uploaded
- * whole when its version changes (a few kilobytes).</li>
+ * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers.</li>
  * <li>The <b>vertex array</b> ({@link #bind}): one int per record slot (its index) as the per-instance attribute, so a
  * draw command's base instance names its record, and the index pattern all quads share (quad q: 4q, 4q + 1, 4q + 2, 4q,
  * 4q + 2, 4q + 3), which a command offsets to its range by its base vertex (4 per quad), so the vertex cache shades each

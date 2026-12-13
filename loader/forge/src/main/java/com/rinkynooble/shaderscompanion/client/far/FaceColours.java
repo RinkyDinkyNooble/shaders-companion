@@ -98,12 +98,13 @@ public final class FaceColours {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         List<BakedQuad> all = new ArrayList<>();
         List<List<BakedQuad>> byFace = quads(model, state, random, all);
+        BlockTints tints = BlockTints.now();
         int kinds = 0;
         if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
             TextureAtlasSprite sprite = model.getParticleIcon(ModelData.EMPTY);
             float[] mean = region(sprite, 0, 0, sprite.contents().width(), sprite.contents().height());
-            int kind = BlockTints.kind(state, 0);
-            int rgba = tinted(state, 0, kind, LinearLight.rgba(mean[0], mean[1], mean[2], mean[3], mean[3]));
+            int kind = tints.kind(state, 0);
+            int rgba = tinted(tints, state, 0, kind, LinearLight.rgba(mean[0], mean[1], mean[2], mean[3], mean[3]));
             for (int f = 0; f < 6; f++) {
                 colours[base + f] = rgba;
                 kinds |= Math.max(kind, BlockTints.NONE) << 2 * f;
@@ -123,8 +124,8 @@ public final class FaceColours {
                 double covered = plain.alpha + tinted.alpha;
                 rgba = LinearLight.rgba(use.r, use.g, use.b, use.alpha, own ? covered : covered / (plain.area + tinted.area));
                 if (use == tinted) {
-                    int kind = BlockTints.kind(state, tinted.tintIndex);
-                    rgba = tinted(state, tinted.tintIndex, kind, rgba);
+                    int kind = tints.kind(state, tinted.tintIndex);
+                    rgba = tinted(tints, state, tinted.tintIndex, kind, rgba);
                     kinds |= Math.max(kind, BlockTints.NONE) << 2 * f;
                 }
             }
@@ -134,12 +135,12 @@ public final class FaceColours {
     }
 
     /** A colour with the tint that isn't a biome's multiplied in. */
-    private static int tinted(BlockState state, int tintIndex, int kind, int rgba) {
+    private static int tinted(BlockTints tints, BlockState state, int tintIndex, int kind, int rgba) {
         if (kind != BlockTints.BAKED) {
             return rgba;
         }
         bakedTint = true;
-        return LinearLight.multiply(rgba, BlockTints.baked(state, tintIndex));
+        return LinearLight.multiply(rgba, tints.baked(state, tintIndex));
     }
 
     /** Whether the last state {@link #of} was asked for had a tint multiplied in, which may change with the seasons. */
@@ -151,14 +152,15 @@ public final class FaceColours {
     static boolean biomeTinted(BlockState state) {
         List<BakedQuad> all = new ArrayList<>();
         quads(Minecraft.getInstance().getBlockRenderer().getBlockModel(state), state, RandomSource.create(), all);
+        BlockTints tints = BlockTints.now();
         if (all.isEmpty() || state.getBlock() instanceof LiquidBlock) {
-            return BlockTints.kind(state, 0) > BlockTints.NONE;
+            return tints.kind(state, 0) > BlockTints.NONE;
         }
         int asked = -1;
         for (BakedQuad quad : all) {
             if (quad.isTinted() && quad.getTintIndex() != asked) {
                 asked = quad.getTintIndex();
-                if (BlockTints.kind(state, asked) > BlockTints.NONE) {
+                if (tints.kind(state, asked) > BlockTints.NONE) {
                     return true;
                 }
             }

@@ -4,7 +4,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * Sky light repair: a world's saved light can be incomplete, leaving air with sky light 0 right next to sunlit
  * air, which the light engine never does (through air and decorations, sky light drops by at most 1 a block). Lost
  * Cities' highways show it: a deck along a chunk row whose light came in from one side only, 0 under its other, open
- * edge. The far mesher takes air with sky light 0 for a closed cave ({@link FarMesher#FILL})
+ * edge. The far mesher takes air with sky light 0 for a closed cave ({@link VoxelClass#FILL})
  * and closed it with stone, a grey wall under the deck as far as the far terrain reached.
  * <p>
  * When a section is stored, its clear voxels (air and decorations, {@link FarNodes#CLEAR}) take at least the sky light

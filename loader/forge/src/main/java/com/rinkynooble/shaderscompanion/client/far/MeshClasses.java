@@ -4,7 +4,7 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * The far mesher's class of each state id of one store ({@link FarMesher}'s class comment), with its tint, translucent
+ * The far mesher's class of each state id of one store ({@link VoxelClass}), with its tint, translucent
  * and plant bits: worked out once per state, the first time something meshes after the id appeared, from the store's
  * flags ({@link FarNodes#flags}) and the client's block colours and models. Worker thread; the array is shared with mesh
  * jobs, and its entries never change (a longer array is a new one: jobs made before keep the old). A resource reload
@@ -20,8 +20,8 @@ final class MeshClasses {
 
     MeshClasses(FarNodes store) {
         this.store = store;
-        classes[StateIds.UNKNOWN] = FarMesher.UNKNOWN;
-        classes[StateIds.AIR] = FarMesher.AIR;
+        classes[StateIds.UNKNOWN] = VoxelClass.UNKNOWN;
+        classes[StateIds.AIR] = VoxelClass.AIR;
     }
 
     /** Every state id's class so far. */
@@ -42,14 +42,14 @@ final class MeshClasses {
     }
 
     /**
-     * The far mesher's class of a state with these flags (FarMesher's class comment), with {@link FarMesher#TINTED}
+     * The far mesher's class of a state with these flags ({@link VoxelClass}), with {@link VoxelClass#TINTED}
      * when a face of it takes its biome's colour (its faces keep their biome in a mesh's palette) or it is water-like, and
-     * {@link FarMesher#TRANSLUCENT} when it is drawn in the translucent pass (water-like ones too).
+     * {@link VoxelClass#TRANSLUCENT} when it is drawn in the translucent pass (water-like ones too).
      */
     static byte classOf(BlockState state, byte f) {
         if (state == null) {
             // Gone with its mod: the game loads such blocks as air
-            return FarMesher.AIR;
+            return VoxelClass.AIR;
         }
         int c;
         boolean invisible;
@@ -60,18 +60,18 @@ final class MeshClasses {
             invisible = false;
         }
         if ((f & FarNodes.OPEN) != 0) {
-            c = state.isAir() ? FarMesher.AIR : FarMesher.WATER;
+            c = state.isAir() ? VoxelClass.AIR : VoxelClass.WATER;
         } else if (invisible || (f & FarNodes.THIN) != 0) {
             // Decorations, and blocks nothing draws (barriers, light blocks, structure voids)
-            c = FarMesher.AIR;
+            c = VoxelClass.AIR;
         } else if ((f & FarNodes.SHEER) != 0) {
-            c = FarMesher.SHEER;
+            c = VoxelClass.SHEER;
         } else {
-            c = FarMesher.SOLID;
+            c = VoxelClass.SOLID;
         }
-        boolean tinted = c == FarMesher.WATER;
-        boolean translucent = c == FarMesher.WATER;
-        if (!tinted && c != FarMesher.AIR) {
+        boolean tinted = c == VoxelClass.WATER;
+        boolean translucent = c == VoxelClass.WATER;
+        if (!tinted && c != VoxelClass.AIR) {
             try {
                 tinted = FaceColours.biomeTinted(state);
             } catch (Throwable t) {
@@ -81,7 +81,7 @@ final class MeshClasses {
             try {
                 // Drawn in the translucent pass (stained glass, ice, slime, see-through modded liquids): the far terrain's
                 // second pass too
-                translucent = c == FarMesher.SHEER && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
+                translucent = c == VoxelClass.SHEER && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock
                         || net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state)
                         .getRenderTypes(state, net.minecraft.util.RandomSource.create(42L), net.minecraftforge.client.model.data.ModelData.EMPTY)
                         .contains(net.minecraft.client.renderer.RenderType.translucent());
@@ -90,9 +90,9 @@ final class MeshClasses {
                 translucent = false;
             }
         }
-        // Plants without collision (grass, ferns, flowers, crops: bushes) over a face darken it at level 0 (FarMesher)
+        // Plants without collision (grass, ferns, flowers, crops: bushes) over a face darken it at level 0 (NodeMesh.PLANTED)
         boolean plant = (f & FarNodes.THIN) != 0 && state.getBlock() instanceof net.minecraft.world.level.block.BushBlock;
-        return (byte) (c | (tinted ? FarMesher.TINTED : 0) | (translucent ? FarMesher.TRANSLUCENT : 0) | (plant ? FarMesher.PLANT : 0));
+        return (byte) (c | (tinted ? VoxelClass.TINTED : 0) | (translucent ? VoxelClass.TRANSLUCENT : 0) | (plant ? VoxelClass.PLANT : 0));
     }
 
     /**

@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The far terrain's resident set (research/lod/M2-PLAN.md, "Residency"), owned by the store's worker: which nodes of
+ * The far terrain's resident set, owned by the store's worker: which nodes of
  * which level must have a mesh, their mesh jobs for {@link FarMesher}, and the finished meshes for the render thread.
  * <p>
  * The set follows the levels' rings around the camera ({@link FarRings}) and is worked out again when the camera has
@@ -278,7 +278,7 @@ final class FarResidency {
         int y = Node.keyY(key);
         int z = Node.keyZ(key);
         for (int d = 0; d < 6; d++) {
-            bump(Node.key(level, x + FarMesher.STEP_X[d], y + FarMesher.STEP_Y[d], z + FarMesher.STEP_Z[d]));
+            bump(Node.key(level, x + NodeSides.STEP_X[d], y + NodeSides.STEP_Y[d], z + NodeSides.STEP_Z[d]));
         }
     }
 

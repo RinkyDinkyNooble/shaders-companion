@@ -3,12 +3,12 @@ package com.rinkynooble.shaderscompanion.client.far;
 import java.util.function.LongUnaryOperator;
 
 /**
- * A mesh job: what {@link FarMesher} needs to mesh one node, made on the store's worker ({@link #make}) so the mesher never touches nodes. The node itself is either a copy of its arrays
- * (a node in the store's memory, which may be newer than its disk copy), its stored blob for the mesher to decode, or
- * its uniform values; each of the six neighbours at the same level is either its face layer (read here from a node in
- * memory, or a uniform one: {@link FarMesher#layerValue} values, one short a voxel or one for the whole layer), its blob
- * (the mesher decodes it, or finds its layers in its cache by {@link #stamp}), or unknown. Reading a blob from the
- * region file is cheap; decoding it (some 150 us) is left to the mesher, since the worker has enough to do and most
+ * A mesh job: what {@link NodeMesher} needs to mesh one node, made on the store's worker ({@link #make}) so the mesher
+ * never touches nodes. The node itself is either a copy of its arrays (a node in the store's memory, which may be newer
+ * than its disk copy), its stored blob for the mesher to decode, or its uniform values; each of the six neighbours at
+ * the same level is either its face layer ({@link VoxelRules}; read here from a node in memory, or a uniform one), its
+ * blob (the mesher decodes it, or finds its layers in its cache by the blob's stamp), or unknown. Reading a blob from
+ * the region file is cheap; decoding it (some 150 us) is left to the mesher, since the worker has enough to do and most
  * resident nodes are on disk, not in its cache.
  */
 final class MeshJob {
@@ -36,13 +36,8 @@ final class MeshJob {
     short uniformBiome;
     /** By Direction ordinal: short[] (a face layer, 1,024 values or 1 for a uniform layer) or {@link Blob}. */
     final Object[] neighbours = new Object[6];
-    /** Per state id, its mesh class ({@link MeshClasses}); ids from {@link #classCount} on count as solid. */
-    byte[] classes;
-    int classCount;
-    int waterId;
-    int stoneId;
-    /** Whether dark air is filled at this node ({@link FarMesher#FILL}: the store's dimension and the node's level). */
-    boolean fill;
+    /** What its states count as, and whether dark air is filled (the store's dimension). */
+    VoxelRules rules;
     /** Whether the mesh gets its caves too ({@link NodeMesh#caves}: a node around the chunk terrain's edge). */
     boolean caves;
     /** The level's build height: what is unknown from here up is open sky. */
@@ -70,10 +65,9 @@ final class MeshJob {
         int waterId = store.waterId();
         int stoneId = store.stoneId();
         byte[] classes = store.meshClasses();
-        int classCount = store.states.size();
+        VoxelRules rules = new VoxelRules(classes, store.states.size(), store.caveFill, waterId, stoneId);
         MeshJob job = new MeshJob(key, version);
-        boolean fill = store.caveFill && level >= FarMesher.fillFromLevel;
-        job.fill = fill;
+        job.rules = rules;
         job.buildHeight = store.maxY;
         Node node = store.peek(key);
         if (node != null) {
@@ -107,49 +101,42 @@ final class MeshJob {
                 job.uniformBiome = raw.uniformBiome();
             }
         }
-        if (job.state == null && job.blob == null) {
-            int c = FarMesher.voxelClass(job.uniformState, job.uniformLight, classes, classCount, fill);
-            if (!FarMesher.draws(c)) {
-                return EMPTY;
-            }
+        if (job.state == null && job.blob == null && !VoxelClass.draws(rules.classOf(job.uniformState, job.uniformLight))) {
+            return EMPTY;
         }
         int y0 = Math.floorDiv(store.minY, Node.SIZE << level);
         int y1 = Math.floorDiv(store.maxY - 1, Node.SIZE << level);
         for (int d = 0; d < 6; d++) {
-            int x = nx + FarMesher.STEP_X[d];
-            int y = ny + FarMesher.STEP_Y[d];
-            int z = nz + FarMesher.STEP_Z[d];
-            int side = FarMesher.OPPOSITE[d];
+            int x = nx + NodeSides.STEP_X[d];
+            int y = ny + NodeSides.STEP_Y[d];
+            int z = nz + NodeSides.STEP_Z[d];
+            int side = NodeSides.OPPOSITE[d];
             if (y > y1) {
                 // Above the build height: open sky
-                job.neighbours[d] = FarMesher.SKY_LAYER;
+                job.neighbours[d] = VoxelRules.SKY_LAYER;
                 continue;
             }
             if (y < y0) {
-                job.neighbours[d] = FarMesher.UNKNOWN_LAYER;
+                job.neighbours[d] = VoxelRules.UNKNOWN_LAYER;
                 continue;
             }
             long nk = Node.key(level, x, y, z);
             Node n = store.peek(nk);
             if (n != null) {
-                job.neighbours[d] = n.known == 0 ? FarMesher.UNKNOWN_LAYER
-                        : n.compact() ? new short[]{FarMesher.layerValue(n.uniformState, n.uniformLight, classes, classCount, fill)}
-                        : FarMesher.layer(n.state, n.light, side, FarMesher.skyRow(level, y, store.maxY), classes, classCount, fill);
+                job.neighbours[d] = n.known == 0 ? VoxelRules.UNKNOWN_LAYER
+                        : n.compact() ? new short[]{rules.layerValue(n.uniformState, n.uniformLight)}
+                        : rules.layer(n.state, n.light, side, NodeSides.skyRow(level, y, store.maxY));
                 continue;
             }
             EncodedNode raw = store.stored.encoded(nk);
             if (raw == null) {
-                job.neighbours[d] = FarMesher.UNKNOWN_LAYER;
+                job.neighbours[d] = VoxelRules.UNKNOWN_LAYER;
             } else if (raw.blob() == null) {
-                job.neighbours[d] = new short[]{FarMesher.layerValue(raw.uniformState(), raw.uniformLight(), classes, classCount, fill)};
+                job.neighbours[d] = new short[]{rules.layerValue(raw.uniformState(), raw.uniformLight())};
             } else {
                 job.neighbours[d] = new Blob(nk, stamps.applyAsLong(nk), raw.blob());
             }
         }
-        job.classes = classes;
-        job.classCount = classCount;
-        job.waterId = waterId;
-        job.stoneId = stoneId;
         return job;
     }
 }
