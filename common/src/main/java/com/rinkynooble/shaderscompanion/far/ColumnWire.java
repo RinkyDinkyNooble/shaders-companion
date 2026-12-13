@@ -66,9 +66,8 @@ public final class ColumnWire {
     // Encoding (the server)
 
     /**
-     * Packs a column's sections (from {@link SavedChunks#decode}) and deflates them. With {@code hide}, the enclosed
-     * blocks are replaced first ({@link EnclosedBlocks}), so the column never carries the ores and caves' variety deep
-     * inside the rock that no one can see.
+     * Packs a column's sections (from {@link SavedChunks#decode}) and deflates them. With {@code hide}, enclosed blocks
+     * and closed rooms are replaced first ({@link EnclosedBlocks}).
      */
     public static byte[] encode(List<CapturedSection> sections, int minSection, int sectionCount, IdMap<Holder<Biome>> biomes, boolean hide) {
         int[][] ids = new int[sectionCount][];

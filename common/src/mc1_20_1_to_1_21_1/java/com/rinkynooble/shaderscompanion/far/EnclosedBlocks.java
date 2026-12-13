@@ -1,19 +1,27 @@
 package com.rinkynooble.shaderscompanion.far;
 
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import java.util.function.IntPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * The server's anti-x-ray step for shared far terrain ({@code farShareHideEnclosed}): in a column about to be sent, every
- * opaque full block whose six neighbours are opaque full blocks takes the section's most common such block (stone,
- * deepslate) and no light, so the column carries no ores, no hidden rooms and no cave variety that can't be seen from
- * open air. The same rule the client's far store applies to what it stores (HiddenVoxels), with one difference: a
- * neighbour across the column's sides, which the server doesn't read, counts as opaque here (a wrong "open" would leak
- * a block through every chunk border; a wrong "opaque" hides a cave wall at a chunk border, which far terrain fills in
- * any case). Above the column's top is open air, below its bottom solid. Opacity is {@code isSolidRender} without a
- * world, worked out once per block state. Common code; thread-safe (the opacity table is only ever completed).
+ * The server's anti-x-ray step for shared far terrain ({@code hideEnclosed}): what can't be seen from outside a column
+ * about to be sent is replaced by its section's most common enclosed block (stone, deepslate) without light. That is
+ * <ul>
+ * <li>every opaque full block whose six neighbours are opaque full blocks: ores in the rock;</li>
+ * <li>every closed room: cells no way through anything but opaque full blocks connects to the column's sides or the air
+ * above it, with what stands in them, and then the walls around them by the first rule.</li>
+ * </ul>
+ * Only the column itself is at hand. A room that touches its side may go on in the next chunk and have its way out there,
+ * so it is sent as it is; so is every room with a door, a window or any other block that isn't a full one in its wall.
+ * A block at the column's side has its neighbour across it counted as opaque (a wrong "open" would give away a block at
+ * every chunk border; a wrong "opaque" hides a cave's wall there, which far terrain fills in any case). Above the column
+ * is open air, below it solid. Opacity is {@code isSolidRender} without a world, worked out once per block state. Common
+ * code; thread-safe (the opacity table is only ever completed).
  */
 final class EnclosedBlocks {
     private static final byte UNKNOWN = 0;
@@ -25,95 +33,121 @@ final class EnclosedBlocks {
     }
 
     /**
-     * Replaces the enclosed blocks of a column's sections (global block state ids, index x + 16 z + 256 y; a null section
-     * is all air) in place; returns per section the voxels replaced (null where none were).
+     * Replaces what is hidden in a column's sections (global block state ids, index x + 16 z + 256 y; a null section is
+     * all air) in place; returns per section the voxels replaced (null where none were).
      */
     static boolean[][] hide(int[][] sections) {
-        int count = sections.length;
-        boolean[][] opaque = new boolean[count][];
-        for (int s = 0; s < count; s++) {
-            if (sections[s] != null) {
-                boolean[] o = new boolean[4096];
-                int[] ids = sections[s];
-                for (int i = 0; i < 4096; i++) {
-                    o[i] = opaque(ids[i]);
-                }
-                opaque[s] = o;
+        return hide(sections, EnclosedBlocks::opaque);
+    }
+
+    static boolean[][] hide(int[][] sections, IntPredicate opaque) {
+        // Cells of the whole column: the section's number, then the index in it, so y + 1 is 256 on across sections too
+        boolean[] solid = new boolean[sections.length << 12];
+        for (int s = 0; s < sections.length; s++) {
+            for (int i = 0; sections[s] != null && i < 4096; i++) {
+                solid[s << 12 | i] = opaque.test(sections[s][i]);
             }
         }
-        boolean[][] replaced = new boolean[count][];
-        int[] votes = new int[0];
-        int[] voteIds = new int[0];
-        for (int s = 0; s < count; s++) {
-            boolean[] o = opaque[s];
-            if (o == null) {
+        boolean[] reached = reachable(sections, solid);
+        boolean[][] replaced = new boolean[sections.length][];
+        for (int s = 0; s < sections.length; s++) {
+            if (sections[s] == null) {
                 continue;
             }
-            boolean[] hidden = null;
+            boolean[] hidden = new boolean[4096];
+            boolean[] rock = new boolean[4096];
+            boolean any = false;
+            boolean anyRock = false;
             for (int i = 0; i < 4096; i++) {
-                if (!o[i]) {
-                    continue;
-                }
-                int x = i & 15;
-                int z = i >> 4 & 15;
-                int y = i >> 8;
-                // Across the column's sides: opaque (see the class comment)
-                if (x > 0 && !o[i - 1] || x < 15 && !o[i + 1] || z > 0 && !o[i - 16] || z < 15 && !o[i + 16]) {
-                    continue;
-                }
-                boolean below = y > 0 ? o[i - 256] : s == 0 || opaque[s - 1] != null && opaque[s - 1][i + 15 * 256];
-                if (!below) {
-                    continue;
-                }
-                boolean above = y < 15 ? o[i + 256] : s + 1 < count && opaque[s + 1] != null && opaque[s + 1][i - 15 * 256];
-                if (!above) {
-                    continue;
-                }
-                if (hidden == null) {
-                    hidden = new boolean[4096];
-                }
-                hidden[i] = true;
+                int cell = s << 12 | i;
+                rock[i] = solid[cell] && enclosed(reached, cell);
+                hidden[i] = rock[i] || !solid[cell] && !reached[cell];
+                any |= hidden[i];
+                anyRock |= rock[i];
             }
-            if (hidden == null) {
+            if (!any) {
                 continue;
             }
-            // The most common of the section's enclosed blocks
-            int[] ids = sections[s];
-            int distinct = 0;
-            for (int i = 0; i < 4096; i++) {
-                if (!hidden[i]) {
-                    continue;
-                }
-                int k = 0;
-                while (k < distinct && voteIds[k] != ids[i]) {
-                    k++;
-                }
-                if (k == distinct) {
-                    if (distinct == voteIds.length) {
-                        voteIds = java.util.Arrays.copyOf(voteIds, Math.max(16, distinct * 2));
-                        votes = java.util.Arrays.copyOf(votes, voteIds.length);
-                    }
-                    voteIds[distinct] = ids[i];
-                    votes[distinct++] = 0;
-                }
-                votes[k]++;
-            }
-            int fill = voteIds[0];
-            int best = votes[0];
-            for (int k = 1; k < distinct; k++) {
-                if (votes[k] > best) {
-                    best = votes[k];
-                    fill = voteIds[k];
-                }
-            }
+            // A room always has a wall in its own section: the cells between it and the column's side
+            int fill = mostCommon(sections[s], anyRock ? rock : java.util.Arrays.copyOfRange(solid, s << 12, s + 1 << 12));
             for (int i = 0; i < 4096; i++) {
                 if (hidden[i]) {
-                    ids[i] = fill;
+                    sections[s][i] = fill;
                 }
             }
             replaced[s] = hidden;
         }
         return replaced;
+    }
+
+    /** The cells a way through blocks that aren't opaque connects to the column's sides or the air above it. */
+    private static boolean[] reachable(int[][] sections, boolean[] solid) {
+        boolean[] reached = new boolean[solid.length];
+        IntArrayList next = new IntArrayList();
+        for (int cell = 0; cell < solid.length; cell++) {
+            if (sections[cell >> 12] == null) {
+                // All air, so connected to the sides: only what lies over and under it has to be walked
+                reached[cell] = true;
+                continue;
+            }
+            int x = cell & 15;
+            int z = cell >> 4 & 15;
+            int y = cell >> 8 & 15;
+            boolean outside = x == 0 || x == 15 || z == 0 || z == 15 || y == 15 && (cell + 256 >= solid.length || sections[(cell >> 12) + 1] == null)
+                    || y == 0 && cell >= 4096 && sections[(cell >> 12) - 1] == null;
+            if (outside && !solid[cell]) {
+                reached[cell] = true;
+                next.push(cell);
+            }
+        }
+        while (!next.isEmpty()) {
+            int cell = next.popInt();
+            for (int side = 0; side < 6; side++) {
+                int other = neighbour(cell, side, solid.length);
+                if (other >= 0 && !solid[other] && !reached[other]) {
+                    reached[other] = true;
+                    next.push(other);
+                }
+            }
+        }
+        return reached;
+    }
+
+    /** Whether none of a cell's six neighbours can be reached (the open air above the column can). */
+    private static boolean enclosed(boolean[] reached, int cell) {
+        for (int side = 0; side < 6; side++) {
+            int other = neighbour(cell, side, reached.length);
+            if (other >= 0 && reached[other]) {
+                return false;
+            }
+        }
+        return cell + 256 < reached.length;
+    }
+
+    /** The cell beside another (0 to 3 across the sides, 4 below, 5 above), or -1 outside the column. */
+    private static int neighbour(int cell, int side, int cells) {
+        return switch (side) {
+            case 0 -> (cell & 15) > 0 ? cell - 1 : -1;
+            case 1 -> (cell & 15) < 15 ? cell + 1 : -1;
+            case 2 -> (cell >> 4 & 15) > 0 ? cell - 16 : -1;
+            case 3 -> (cell >> 4 & 15) < 15 ? cell + 16 : -1;
+            case 4 -> cell >= 256 ? cell - 256 : -1;
+            default -> cell + 256 < cells ? cell + 256 : -1;
+        };
+    }
+
+    /** The most common of a section's ids among the cells chosen. */
+    private static int mostCommon(int[] ids, boolean[] chosen) {
+        Int2IntOpenHashMap counts = new Int2IntOpenHashMap();
+        int best = 0;
+        int most = 0;
+        for (int i = 0; i < 4096; i++) {
+            if (chosen[i] && counts.addTo(ids[i], 1) + 1 > most) {
+                most = counts.get(ids[i]);
+                best = ids[i];
+            }
+        }
+        return best;
     }
 
     /** Whether a block state id is an opaque full block (worked out once per id). */
