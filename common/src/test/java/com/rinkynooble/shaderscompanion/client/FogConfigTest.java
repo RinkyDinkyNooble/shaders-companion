@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -18,7 +17,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,11 +27,6 @@ class FogConfigTest {
     @TempDir
     Path folder;
     private final JsonSettings<FogConfig> settings = new JsonSettings<>("fog", 3, FogConfig::read);
-
-    @BeforeAll
-    static void game() {
-        TestGame.start();
-    }
 
     private FogConfig read(String text) throws IOException {
         return SettingsText.read(this.settings, this.folder, text);

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.rinkynooble.shaderscompanion.TestGame;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -31,7 +30,6 @@ class CloudCoverTest {
 
     @BeforeEach
     void biomes() {
-        TestGame.start();
         HolderLookup<Biome> biomes = VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME);
         this.desert = biomes.getOrThrow(Biomes.DESERT);
         this.jungle = biomes.getOrThrow(Biomes.JUNGLE);
