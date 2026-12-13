@@ -57,7 +57,10 @@ final class FogGround {
     private static final long AGAIN_UNKNOWN = 30_000_000_000L;
     private static final long AGAIN_KNOWN = 300_000_000_000L;
     private static final long COMPOSE_NANOS = 500_000_000L;
-    /** The camera moving more chunks than this in a frame was put somewhere else; a map then waits this long for the land there. */
+    /**
+     * The camera moving more chunks than this in a frame was put somewhere else. A map then waits this long for the land
+     * there, and for as long after it maps aren't eased, while more chunks come in.
+     */
     private static final int JUMP = 2;
     private static final long ARRIVE_NANOS = 2_000_000_000L;
     /** A map is uploaded in pieces of this many rows, one a frame, those slices of it in which something changed. */
@@ -101,6 +104,7 @@ final class FogGround {
     private static int shownZ;
     /** Since when the camera has been where the land isn't in the map yet, after joining or a teleport; 0 otherwise. */
     private static long arrived;
+    private static long easeFrom;
     private static boolean dirty;
     private static long lastCompose;
     private static int chunkCursor;
@@ -464,7 +468,7 @@ final class FogGround {
             FogConfig.Profile p = profile;
             int g = generation;
             long arrival = known ? arrived : -1L;
-            boolean ease = filled && arrived == 0L;
+            boolean ease = filled && arrived == 0L && now - easeFrom > 0L;
             // For where no land is known at all: what falls where the camera is
             BlockPos eye = Minecraft.getInstance().gameRenderer.getMainCamera().getBlockPosition();
             byte here = falls(level.getBiome(eye).value(), centreX, centreZ, eye.getY());
@@ -497,7 +501,10 @@ final class FogGround {
                 dirty |= !uploading.settled;
                 shownX = uploading.centreX;
                 shownZ = uploading.centreZ;
-                arrived = uploading.arrived == arrived ? 0L : arrived;
+                if (arrived != 0L && uploading.arrived == arrived) {
+                    arrived = 0L;
+                    easeFrom = now + ARRIVE_NANOS;
+                }
                 uploading = null;
                 filled = true;
                 maps++;
