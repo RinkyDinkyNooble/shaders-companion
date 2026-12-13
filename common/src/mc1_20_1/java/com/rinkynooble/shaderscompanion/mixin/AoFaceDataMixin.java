@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -99,24 +99,24 @@ public abstract class AoFaceDataMixin {
 
     /**
      * Each of the face's light samples in Embeddium's order: the face's cell, the four beside it, then the diagonal ones
-     * it reads (fewer when both cells between are opaque).
+     * it reads (fewer when both cells between are opaque). Changes only the word the sample is read from, so it works
+     * beside other mods that change the same calls.
      */
-    @Redirect(method = "initLightData", at = @At(value = "INVOKE",
+    @ModifyArg(method = "initLightData", at = @At(value = "INVOKE",
             target = "Lme/jellysquid/mods/sodium/client/model/light/data/ArrayLightDataCache;getLightmap(I)I"))
     private int shaderscompanion$lightThroughOpenSides(int word) {
-        int lightmap = LightDataAccess.getLightmap(word);
         if (!shaderscompanion$active) {
-            return lightmap;
+            return word;
         }
         int sample = shaderscompanion$samples++;
         if (sample == 0) {
-            return lightmap;
+            return word;
         }
         int steps = sample <= 4 ? 1 : 2;
         int block = Math.max(LightDataAccess.unpackBL(word), LightDataAccess.unpackLU(word)) - shaderscompanion$block;
         int sky = LightDataAccess.unpackSL(word) - shaderscompanion$sky;
         if (block <= steps && sky <= steps) {
-            return lightmap;
+            return word;
         }
         // Rare from here: only beside a closed side, a cell that dims light by more than 1 (tinted glass) or a gap in the
         // light engine's data
@@ -127,7 +127,7 @@ public abstract class AoFaceDataMixin {
         int reach = steps + shaderscompanion$extraLoss;
         if (block <= reach && sky <= reach
                 || !(DoorLight.closedDoorAt(shaderscompanion$cell.asLong()) || shaderscompanion$shapeNear(world))) {
-            return lightmap;
+            return word;
         }
         LightLeaks.closedSamples.increment();
         if (LightLeaks.logBudget.get() > 0 && LightLeaks.logBudget.getAndDecrement() > 0) {
@@ -135,7 +135,8 @@ public abstract class AoFaceDataMixin {
                     shaderscompanion$direction, shaderscompanion$cell.toShortString(), world.getBlockState(shaderscompanion$cell),
                     shaderscompanion$block, shaderscompanion$sky, block, sky);
         }
-        return 0;
+        // The same cell without block light, sky light and its block's own glow
+        return word & ~(LightDataAccess.packBL(15) | LightDataAccess.packSL(15) | LightDataAccess.packLU(15));
     }
 
     /** Whether a block that closes sides by its shape is one of the eight cells around the face's cell in its plane. */
