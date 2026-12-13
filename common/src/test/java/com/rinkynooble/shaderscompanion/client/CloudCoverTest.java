@@ -5,13 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.rinkynooble.shaderscompanion.VanillaBiomes;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Path;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,9 +28,8 @@ class CloudCoverTest {
 
     @BeforeEach
     void biomes() {
-        HolderLookup<Biome> biomes = VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME);
-        this.desert = biomes.getOrThrow(Biomes.DESERT);
-        this.jungle = biomes.getOrThrow(Biomes.JUNGLE);
+        this.desert = VanillaBiomes.of(Biomes.DESERT);
+        this.jungle = VanillaBiomes.of(Biomes.JUNGLE);
     }
 
     /** Settings that blend over so many cells of the grid, with fixed covers: the desert 0.08, the jungle 0.6, elsewhere 0.35. */

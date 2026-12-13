@@ -5,16 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.rinkynooble.shaderscompanion.VanillaBiomes;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -87,19 +84,15 @@ class CloudConfigTest {
         CloudConfig.Profile overworld = this.read("{ \"dimensions\": { \"overworld\": { \"biomes\": [ { \"match\": \"minecraft:plains\", \"storm\": 0.5, \"color\": \"#FF0000\" }, \"built-in\" ] } } }")
                 .dimensions().of(OVERWORLD);
         this.fine();
-        CloudConfig.BiomeClouds desert = overworld.of(biome(Biomes.DESERT));
+        CloudConfig.BiomeClouds desert = overworld.of(VanillaBiomes.of(Biomes.DESERT));
         assertEquals("Climate{coverage=0.08, type=0.35, density=1.0, storm=0.0} false", SettingsText.of(desert.climate()) + " " + desert.rains());
         // Plains: temperature 0.8, downfall 0.4
-        CloudConfig.BiomeClouds plains = overworld.of(biome(Biomes.PLAINS));
+        CloudConfig.BiomeClouds plains = overworld.of(VanillaBiomes.of(Biomes.PLAINS));
         float warmth = (0.8F - 0.15F) / 0.85F;
         assertEquals(0.1F + 0.6F * 0.4F, plains.climate().coverage(), 1.0E-6F);
         assertEquals(0.15F + 0.45F * warmth + 0.4F * warmth * 0.4F, plains.climate().type(), 1.0E-6F);
         assertEquals(0.5F, plains.climate().storm());
         assertArrayEquals(new float[]{1.0F, 0.0F, 0.0F}, plains.color());
         assertEquals("Climate{coverage=0.35, type=0.5, density=1.0, storm=0.0} true", SettingsText.of(overworld.of(null).climate()) + " " + overworld.of(null).rains());
-    }
-
-    private static Holder<Biome> biome(net.minecraft.resources.ResourceKey<Biome> key) {
-        return VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME).getOrThrow(key);
     }
 }

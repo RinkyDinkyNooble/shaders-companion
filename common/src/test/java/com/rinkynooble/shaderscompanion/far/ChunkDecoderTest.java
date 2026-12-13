@@ -3,14 +3,19 @@ package com.rinkynooble.shaderscompanion.far;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import com.rinkynooble.shaderscompanion.compat.Nbt;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -44,15 +49,19 @@ class ChunkDecoderTest {
         return chunk;
     }
 
+    /** A block as this Minecraft version saves it (26.3 has another form), also one no mod has any more. */
+    private static Tag saved(String block) {
+        String stone = BlockState.CODEC.encodeStart(JsonOps.INSTANCE, Blocks.STONE.defaultBlockState()).result().orElseThrow().toString();
+        return JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, JsonParser.parseString(stone.replace("minecraft:stone", block)));
+    }
+
     /** A section of the first block alone, with the others in its palette. */
     private static CompoundTag section(int y, String... blocks) {
         CompoundTag section = new CompoundTag();
         section.putByte("Y", (byte) y);
         ListTag palette = new ListTag();
         for (String block : blocks) {
-            CompoundTag state = new CompoundTag();
-            state.putString("Name", block);
-            palette.add(state);
+            palette.add(saved(block));
         }
         CompoundTag states = new CompoundTag();
         states.put("palette", palette);

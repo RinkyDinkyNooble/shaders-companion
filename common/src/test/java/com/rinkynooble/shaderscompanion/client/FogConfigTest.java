@@ -7,15 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.rinkynooble.shaderscompanion.VanillaBiomes;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -150,21 +147,17 @@ class FogConfigTest {
                 "biomes": [ { "match": ["minecraft:desert"], "style": "haze", "density": 2, "color": "#FF0000" }, { "match": ["minecraft:plains"], "moisture": 0.9 },
                 { "match": ["minecraft:*"], "style": "none" } ]""");
         this.fine();
-        FogConfig.BiomeFog desert = overworld.of(biome(Biomes.DESERT));
+        FogConfig.BiomeFog desert = overworld.of(VanillaBiomes.of(Biomes.DESERT));
         assertEquals("haze", desert.style().name());
         assertEquals(2.0F, desert.density());
         assertArrayEquals(new float[]{1.0F, 0.0F, 0.0F}, desert.color());
         assertEquals(0.0F, desert.moisture(), "it never rains there");
-        FogConfig.BiomeFog plains = overworld.of(biome(Biomes.PLAINS));
+        FogConfig.BiomeFog plains = overworld.of(VanillaBiomes.of(Biomes.PLAINS));
         assertEquals("mist 1.0 0.9", plains.style().name() + " " + plains.density() + " " + plains.moisture());
-        FogConfig.BiomeFog jungle = overworld.of(biome(Biomes.JUNGLE));
+        FogConfig.BiomeFog jungle = overworld.of(VanillaBiomes.of(Biomes.JUNGLE));
         assertSame(FogConfig.NONE, jungle.style());
         assertEquals(0.9F, jungle.moisture());
         assertEquals("mist 0.5", overworld.of(null).style().name() + " " + overworld.of(null).moisture());
-    }
-
-    private static Holder<Biome> biome(net.minecraft.resources.ResourceKey<Biome> key) {
-        return VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME).getOrThrow(key);
     }
 
     @Test
