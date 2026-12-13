@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.far;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.function.IntPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -18,9 +19,10 @@ import net.minecraft.world.level.block.state.BlockState;
  * </ul>
  * Only the column itself is at hand. A room that touches its side may go on in the next chunk and have its way out there,
  * so it is sent as it is; so is every room with a door, a window or any other block that isn't a full one in its wall.
- * A block at the column's side has its neighbour across it counted as opaque (a wrong "open" would give away a block at
- * every chunk border; a wrong "opaque" hides a cave's wall there, which far terrain fills in any case). Above the column
- * is open air, below it solid. Opacity is {@code isSolidRender} without a world, worked out once per block state. Common
+ * A block at the column's side has its neighbour across it counted as opaque: a wrong "open" would give away a block at
+ * every chunk border. A wrong "opaque" hides a cave's wall there, which far terrain fills in any case, but also the
+ * outside of a cliff or a building that ends at the border; so such a block stays what it is where that gives nothing
+ * away ({@link #staysAtTheSide}). Above the column is open air, below it solid. Opacity is {@code isSolidRender} without a world, worked out once per block state. Common
  * code; thread-safe (the opacity table is only ever completed).
  */
 final class EnclosedBlocks {
@@ -49,6 +51,7 @@ final class EnclosedBlocks {
             }
         }
         boolean[] reached = reachable(sections, solid);
+        int ground = lowestSurface(solid);
         boolean[][] replaced = new boolean[sections.length][];
         for (int s = 0; s < sections.length; s++) {
             if (sections[s] == null) {
@@ -58,12 +61,19 @@ final class EnclosedBlocks {
             boolean[] rock = new boolean[4096];
             boolean any = false;
             boolean anyRock = false;
+            IntOpenHashSet inView = new IntOpenHashSet();
             for (int i = 0; i < 4096; i++) {
                 int cell = s << 12 | i;
                 rock[i] = solid[cell] && enclosed(reached, cell);
-                hidden[i] = rock[i] || !solid[cell] && !reached[cell];
-                any |= hidden[i];
                 anyRock |= rock[i];
+                if (solid[cell] && !rock[i]) {
+                    inView.add(sections[s][i]);
+                }
+            }
+            for (int i = 0; i < 4096; i++) {
+                int cell = s << 12 | i;
+                hidden[i] = rock[i] ? !staysAtTheSide(sections, solid, reached, cell, ground, inView) : !solid[cell] && !reached[cell];
+                any |= hidden[i];
             }
             if (!any) {
                 continue;
@@ -78,6 +88,43 @@ final class EnclosedBlocks {
             replaced[s] = hidden;
         }
         return replaced;
+    }
+
+    /**
+     * Whether an enclosed block at the column's side, which may be in plain view from the next chunk, stays: a visible
+     * block beside it is the same (the corner of a wall), or it stands higher than the column's lowest ground and its
+     * section shows the same block elsewhere (a cliff). Any other, an ore above all, isn't given away.
+     */
+    private static boolean staysAtTheSide(int[][] sections, boolean[] solid, boolean[] reached, int cell, int ground, IntOpenHashSet inView) {
+        int x = cell & 15;
+        int z = cell >> 4 & 15;
+        if (x > 0 && x < 15 && z > 0 && z < 15) {
+            return false;
+        }
+        int id = sections[cell >> 12][cell & 4095];
+        if (cell >> 8 > ground && inView.contains(id)) {
+            return true;
+        }
+        for (int side = 0; side < 6; side++) {
+            int other = neighbour(cell, side, solid.length);
+            if (other >= 0 && solid[other] && sections[other >> 12][other & 4095] == id && !enclosed(reached, other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The lowest of the heights at which the column's 256 stacks of blocks have their top opaque one (-1: one has none). */
+    private static int lowestSurface(boolean[] solid) {
+        int lowest = Integer.MAX_VALUE;
+        for (int stack = 0; stack < 256; stack++) {
+            int cell = solid.length - 256 + stack;
+            while (cell >= 0 && !solid[cell]) {
+                cell -= 256;
+            }
+            lowest = Math.min(lowest, cell >> 8);
+        }
+        return lowest;
     }
 
     /** The cells a way through blocks that aren't opaque connects to the column's sides or the air above it. */
