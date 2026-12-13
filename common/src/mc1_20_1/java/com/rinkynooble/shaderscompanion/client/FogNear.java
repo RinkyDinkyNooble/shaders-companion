@@ -117,19 +117,6 @@ final class FogNear {
         return width;
     }
 
-    /** The window's lowest block, as of the last update. */
-    static int minX() {
-        return minX;
-    }
-
-    static int minY() {
-        return minY;
-    }
-
-    static int minZ() {
-        return minZ;
-    }
-
     private static boolean available() {
         if (checked) {
             return available;
@@ -143,7 +130,8 @@ final class FogNear {
         }
         try {
             for (int i = 0; i < STAGES.length; i++) {
-                programs[i] = Shaders.link("fog_near " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_near.csh", "#define " + STAGES[i] + "\n"));
+                programs[i] = Shaders.link("fog_near " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_near.csh",
+                        "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl")));
                 uSectionMin[i] = GL20C.glGetUniformLocation(programs[i], "u_SectionMin");
             }
         } catch (RuntimeException e) {
@@ -356,11 +344,7 @@ final class FogNear {
     private static void stage(int stage) {
         int program = programs[stage];
         GL20C.glUseProgram(program);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearMin"), minX, minY, minZ);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearSize"), width, HEIGHT, width);
+        windows(program);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE2);
         GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, stage == PASSAGE ? Lattice.shapeTexture() : passage);
         if (stage == PASSAGE) {
@@ -368,6 +352,15 @@ final class FogNear {
         } else {
             GL42C.glBindImageTexture(0, texture, 0, true, 0, GL15C.GL_READ_WRITE, GL11C.GL_RGBA8);
         }
+    }
+
+    /** The uniforms of lattice_air.glsl, for the program in use: where the lattice and the near field are. */
+    static void windows(int program) {
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
+        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearMin"), minX, minY, minZ);
+        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearSize"), width, HEIGHT, width);
     }
 
     /** Binds the lattice and the first stage; returns what was bound before (as LatticeField does). */

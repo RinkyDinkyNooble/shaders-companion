@@ -192,7 +192,8 @@ final class FogFlow {
             }
             try {
                 for (int i = 0; i < STAGES.length; i++) {
-                    programs[i] = Shaders.link(NAME + " " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_flow.csh", "#define " + STAGES[i] + "\n"));
+                    programs[i] = Shaders.link(NAME + " " + STAGES[i], Shaders.compile(GL43C.GL_COMPUTE_SHADER, "fog_flow.csh",
+                            "#define " + STAGES[i] + "\n" + (i == MASK ? Shaders.source("lattice_air.glsl") : "")));
                 }
                 GL15C.glGenQueries(queries);
                 available = true;
@@ -401,11 +402,7 @@ final class FogFlow {
         }
 
         int program = use(MASK);
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(GL20C.glGetUniformLocation(program, "u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearMin"), FogNear.minX(), FogNear.minY(), FogNear.minZ());
-        GL20C.glUniform3i(GL20C.glGetUniformLocation(program, "u_NearSize"), FogNear.width(), FogNear.HEIGHT, FogNear.width());
+        FogNear.windows(program);
         textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture(), FogNear.passageTexture());
         image(0, mask, GL15C.GL_WRITE_ONLY, GL30C.GL_RG8UI);
         dispatch(8);

@@ -15,17 +15,21 @@ public final class Shaders {
         return compile(type, name, "");
     }
 
-    /** Compiles a shader from assets/shaderscompanion/shaders, with defines inserted after its #version line. */
-    public static int compile(int type, String name, String defines) {
-        String source;
+    /** A file from assets/shaderscompanion/shaders; a part several shaders share goes in with their defines. */
+    static String source(String name) {
         try (InputStream in = Shaders.class.getResourceAsStream("/assets/shaderscompanion/shaders/" + name)) {
             if (in == null) {
                 throw new IllegalStateException("missing shader " + name);
             }
-            source = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new IllegalStateException("can't read shader " + name, e);
         }
+    }
+
+    /** Compiles a shader from assets/shaderscompanion/shaders, with defines inserted after its #version line. */
+    public static int compile(int type, String name, String defines) {
+        String source = source(name);
         if (!defines.isEmpty()) {
             int line = source.indexOf('\n') + 1;
             source = source.substring(0, line) + defines + source.substring(line);

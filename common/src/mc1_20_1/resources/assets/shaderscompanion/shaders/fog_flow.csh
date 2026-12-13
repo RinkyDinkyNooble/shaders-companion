@@ -5,6 +5,7 @@
 // are in blocks a second, each kept on the cell face it crosses (x, y, z: the lower faces), so a closed face is exactly
 // closed. One stage per program:
 //   STAGE_MASK      which faces are open, from the near field's passages, and the outside air it gives the cell
+//                   (lattice_air.glsl goes in front of this one)
 //   STAGE_MOVE      the air carried along by itself, the wind and its gusts, what moves through it, blasts; the fog
 //                   carried, spread and renewed
 //   STAGE_DIVERGE   what flows out of each cell, and the last step's pressure as a first guess
@@ -45,44 +46,21 @@ uniform float u_BlastSpeed[4];   // how fast the air leaves the ball now, blocks
 #endif
 
 #ifdef STAGE_MASK
-layout(binding = 0) uniform usampler3D u_Cells;
-layout(binding = 1) uniform usampler3D u_Air;
 layout(binding = 2) uniform sampler3D u_Near;
 layout(binding = 3) uniform usampler3D u_Passage;
 layout(rg8ui, binding = 0) writeonly uniform uimage3D u_MaskOut;
 
-uniform ivec3 u_LatticeMin;
-uniform ivec3 u_LatticeSize;
-uniform int u_Log2Width;
-uniform ivec3 u_NearMin;
-uniform ivec3 u_NearSize;
-
-const uint STOPS[3] = uint[3](1u, 2u, 4u);
-const uint NO_AIR = 8u;
-const uint UNDER_SKY = 16u;
-
 // The lattice's air flags of a block; one that isn't loaded counts as open air
 uint flagsAt(ivec3 block) {
-    if (any(greaterThanEqual(uvec3(block - u_LatticeMin), uvec3(u_LatticeSize)))) {
-        return UNDER_SKY;
-    }
-    ivec3 texel = block & (u_LatticeSize - 1);
-    uint cell = texelFetch(u_Cells, texel, 0).r;
-    ivec3 tile = ivec3(block.x >> u_Log2Width, block.y >> 7, block.z >> u_Log2Width) & 1;
-    uint parity = uint(tile.x | tile.y << 1 | tile.z << 2);
-    return (cell >> 31) == 1u && ((cell >> 28) & 7u) == parity ? texelFetch(u_Air, texel, 0).r : UNDER_SKY;
+    return cellAt(block) != 0u ? texelFetch(u_Air, block & (u_LatticeSize - 1), 0).r : UNDER_SKY;
 }
 
 // How far the lower face of a block along an axis is open (fog_near.csh, STAGE_PASSAGE), 0 to 15; from the air flags where
 // the near field doesn't reach or has no passage yet
 uint faceAt(ivec3 block, int axis) {
-    if (all(lessThan(uvec3(block - u_NearMin), uvec3(u_NearSize)))) {
-        uint passage = texelFetch(u_Passage, block & (u_NearSize - 1), 0).r;
-        if ((passage >> 31) == 1u) {
-            return passage >> (15 + 4 * axis) & 15u;
-        }
-    }
-    return ((flagsAt(block) | flagsAt(block - along(axis))) & (STOPS[axis] | NO_AIR)) == 0u ? 15u : 0u;
+    uint passage = passageAt(u_Passage, block);
+    return passage != 0u ? faceOf(passage, axis)
+            : ((flagsAt(block) | flagsAt(block - along(axis))) & (STOPS[axis] | NO_AIR)) == 0u ? 15u : 0u;
 }
 
 void main() {
@@ -98,8 +76,7 @@ void main() {
         mask |= faceAt(block, axis) != 0u ? FACE_LOW[axis] : 0u;
         mask |= faceAt(block + along(axis), axis) != 0u ? FACE_HIGH[axis] : 0u;
     }
-    float air = any(greaterThanEqual(uvec3(block - u_NearMin), uvec3(u_NearSize)))
-            ? float((flags & UNDER_SKY) != 0u) : texelFetch(u_Near, block & (u_NearSize - 1), 0).b;
+    float air = inNear(block) ? texelFetch(u_Near, block & (u_NearSize - 1), 0).b : float((flags & UNDER_SKY) != 0u);
     // Under the open sky, unless only through a hole in a roof
     mask |= (flags & UNDER_SKY) != 0u && air > 0.75 ? SKY : 0u;
     imageStore(u_MaskOut, cell, uvec4(mask, uint(air * 255.0 + 0.5), 0u, 0u));

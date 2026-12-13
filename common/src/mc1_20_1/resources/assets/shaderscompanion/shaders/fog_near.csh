@@ -8,43 +8,11 @@
 //                   narrows: a cave's mouth passes all of it, a door about half, a hole of one block a third. Walls,
 //                   glass and closed doors stop it. One pass moves it by a block; the passes after a change settle it
 //                   (the only state that doesn't change is the right one)
+// lattice_air.glsl goes in front of it.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
 
-layout(binding = 0) uniform usampler3D u_Cells;
-layout(binding = 1) uniform usampler3D u_Air;
-
 uniform ivec3 u_SectionMin;      // the section's lowest block
-uniform ivec3 u_LatticeMin;      // the lattice window's lowest block
-uniform ivec3 u_LatticeSize;     // the lattice window's size in blocks
-uniform int u_Log2Width;
-uniform ivec3 u_NearMin;         // the near field's lowest block
-uniform ivec3 u_NearSize;
-
-const uint STOPS[3] = uint[3](1u, 2u, 4u);
-const uint NO_AIR = 8u;
-const uint UNDER_SKY = 16u;
-const uint PARTIAL = 32u;
-
-// A passage texel: how much outside air a way as wide as this one lets in along x, y, z (0 to 31 each), how far the
-// lower x, y and z faces are open (0 to 15 each, 0 closed), the near window's tile parity, whether there is air in it
-const uint PASSAGE_AIR = 1u << 30;
-const uint PASSAGE_KNOWN = 1u << 31;
-
-uint cellAt(ivec3 block) {
-    if (any(greaterThanEqual(uvec3(block - u_LatticeMin), uvec3(u_LatticeSize)))) {
-        return 0u;
-    }
-    uint cell = texelFetch(u_Cells, block & (u_LatticeSize - 1), 0).r;
-    ivec3 tile = ivec3(block.x >> u_Log2Width, block.y >> 7, block.z >> u_Log2Width) & 1;
-    uint parity = uint(tile.x | tile.y << 1 | tile.z << 2);
-    return (cell >> 31) == 1u && ((cell >> 28) & 7u) == parity ? cell : 0u;
-}
-
-uint tileOf(ivec3 block) {
-    ivec3 tile = (block / u_NearSize - ivec3(lessThan(block % u_NearSize, ivec3(0)))) & 1;
-    return uint(tile.x | tile.y << 1 | tile.z << 2) << 27;
-}
 
 ivec3 along(int axis) {
     return ivec3(axis == 0, axis == 1, axis == 2);
@@ -143,11 +111,12 @@ void main() {
     ivec3 texel = block & (u_NearSize - 1);
     load(0, block);
     uint passage = PASSAGE_KNOWN | tileOf(block);
-    if (!blocks[0].known || (blocks[0].flags & NO_AIR) != 0u) {
+    if ((blocks[0].flags & NO_AIR) != 0u) {
         imageStore(u_PassageOut, texel, uvec4(passage));
         return;
     }
-    passage |= PASSAGE_AIR;
+    // A block that isn't loaded is open air to the flow, and no way in for the near field
+    passage |= blocks[0].known ? PASSAGE_AIR : 0u;
     for (int axis = 0; axis < 3; axis++) {
         for (int i = 1; i <= 2; i++) {
             load(slotOf(axis, -i), block - i * along(axis));
@@ -165,9 +134,6 @@ void main() {
 
         // The lower face. A block that stops air along the axis still opens to the side its wall doesn't lie on
         int below = slotOf(axis, -1);
-        if (!blocks[below].known) {
-            continue;
-        }
         uvec2 low = layer(0, axis, false);
         uvec2 high = layer(below, axis, true);
         bool wallHere = own <= 0.0;
@@ -199,16 +165,6 @@ const float STEP = 1.0 / 16.0;
 // Blocks of sky above a block looked at in a pass
 const int SKY_STEPS = 8;
 
-bool inWindow(ivec3 block) {
-    return all(lessThan(uvec3(block - u_NearMin), uvec3(u_NearSize)));
-}
-
-// 0 for a block whose passage isn't worked out
-uint passageAt(ivec3 block) {
-    uint passage = texelFetch(u_Passage, block & (u_NearSize - 1), 0).r;
-    return (passage & (PASSAGE_KNOWN | 7u << 27)) == (PASSAGE_KNOWN | tileOf(block)) ? passage : 0u;
-}
-
 float lets(uint passage, int axis) {
     return float(passage >> (5 * axis) & 31u) / 31.0;
 }
@@ -217,14 +173,14 @@ float lets(uint passage, int axis) {
 float fromSky(ivec3 block, uint passage) {
     float narrowest = lets(passage, 1);
     for (int i = 1; i < SKY_STEPS; i++) {
-        uint above = inWindow(block + ivec3(0, i, 0)) ? passageAt(block + ivec3(0, i, 0)) : 0u;
+        uint above = passageAt(u_Passage, block + ivec3(0, i, 0));
         if (above == 0u) {
             return narrowest;
         }
         narrowest = min(narrowest, lets(above, 1));
     }
     ivec3 up = block + ivec3(0, SKY_STEPS, 0);
-    return inWindow(up) && passageAt(up) != 0u ? min(narrowest, imageLoad(u_Near, up & (u_NearSize - 1)).b) : narrowest;
+    return passageAt(u_Passage, up) != 0u ? min(narrowest, imageLoad(u_Near, up & (u_NearSize - 1)).b) : narrowest;
 }
 
 void main() {
@@ -236,7 +192,7 @@ void main() {
         imageStore(u_Near, texel, vec4(1.0, 0.0, 1.0, 1.0));
         return;
     }
-    uint passage = passageAt(block);
+    uint passage = passageAt(u_Passage, block);
     if ((passage & PASSAGE_AIR) == 0u) {
         imageStore(u_Near, texel, vec4(0.0));
         return;
@@ -255,7 +211,7 @@ void main() {
             int axis = i >> 1;
             bool up = (i & 1) == 1;
             ivec3 next = block + (up ? 1 : -1) * along(axis);
-            if (!inWindow(next)) {
+            if (!inNear(next)) {
                 // Past the near field's edge its texels are another place's: the sky light there instead
                 uint nextCell = cellAt(next);
                 if (nextCell != 0u && ((flags | texelFetch(u_Air, next & (u_LatticeSize - 1), 0).r) & STOPS[axis]) == 0u) {
@@ -263,8 +219,8 @@ void main() {
                 }
                 continue;
             }
-            uint other = passageAt(next);
-            uint face = (up ? other : passage) >> (15 + 4 * axis) & 15u;
+            uint other = passageAt(u_Passage, next);
+            uint face = faceOf(up ? other : passage, axis);
             if (face == 0u || (other & PASSAGE_AIR) == 0u) {
                 continue;
             }
