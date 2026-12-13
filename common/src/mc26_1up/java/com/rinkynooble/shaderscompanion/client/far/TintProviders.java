@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -30,7 +31,12 @@ record TintProviders(Supplier<BlockColors> colours) implements BlockTints.Provid
         if (source == null) {
             return -1;
         }
-        return world == null ? source.color(state) : source.colorInWorld(state, new StandIn(world), BlockPos.ZERO);
+        if (world == null) {
+            return source.color(state);
+        }
+        // A liquid's surface is drawn from its fluid model; of its block only the particles are tinted, in the same colour
+        return state.getBlock() instanceof LiquidBlock ? source.colorAsTerrainParticle(state, new StandIn(world), BlockPos.ZERO)
+                : source.colorInWorld(state, new StandIn(world), BlockPos.ZERO);
     }
 
     private record StandIn(ToIntFunction<ColorResolver> tint) implements BlockAndTintGetter {
