@@ -7,7 +7,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.lwjgl.system.MemoryUtil;
 
@@ -300,7 +299,7 @@ final class LensDrops {
         }
     }
 
-    private static void step(float dt, float ax, float ay, float forward, float joltX, float joltY, Vector3f up) {
+    private static void step(float dt, float ax, float ay, float forward, float joltX, float joltY, Vector3fc up) {
         // Gravity along the lens: world down on the screen's up axis (no roll in Minecraft)
         float gravityY = -GRAVITY * up.y();
         for (int d = 0; d < count; d++) {
