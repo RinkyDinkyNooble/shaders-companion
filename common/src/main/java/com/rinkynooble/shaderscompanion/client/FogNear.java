@@ -6,7 +6,6 @@ import java.util.Locale;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
@@ -37,7 +36,7 @@ final class FogNear {
     private static final String[] STAGES = {"STAGE_PASSAGE", "STAGE_SPREAD"};
     private static final int PASSAGE = 0;
     private static final int SPREAD = 1;
-    private static final ComputePass.Program[] programs = new ComputePass.Program[STAGES.length];
+    private static final Program[] programs = new Program[STAGES.length];
     private static final ComputePass pass = new ComputePass(3, 1);
 
     private static int texture;
@@ -167,7 +166,7 @@ final class FogNear {
     private static void work(int cameraX, int cameraY, int cameraZ) {
         for (int i = 0; i < STAGES.length; i++) {
             if (programs[i] == null) {
-                programs[i] = new ComputePass.Program("fog_near " + STAGES[i], "fog_near.csh", "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl"));
+                programs[i] = ComputePass.program("fog_near " + STAGES[i], "fog_near.csh", "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl"));
             }
         }
         int wanted = Math.min(MAX_WIDTH, Lattice.width());
@@ -229,7 +228,7 @@ final class FogNear {
         }
         if (arrived > 0) {
             stage(SPREAD);
-            GL20C.glUniform1i(programs[SPREAD].at("u_First"), 1);
+            programs[SPREAD].set("u_First", 1);
             for (int i = 0; i < arrived; i++) {
                 dispatch(SPREAD, arrivals[i * 3], arrivals[i * 3 + 1], arrivals[i * 3 + 2]);
                 if (Lattice.width() > width) {
@@ -259,7 +258,7 @@ final class FogNear {
             begin();
             if (passes == 0) {
                 stage(SPREAD);
-                GL20C.glUniform1i(programs[SPREAD].at("u_First"), 0);
+                programs[SPREAD].set("u_First", 0);
             }
             dispatch(SPREAD, x, y, z);
             passesLeft[slot]--;
@@ -281,13 +280,13 @@ final class FogNear {
     }
 
     private static void dispatch(int stage, int x, int y, int z) {
-        GL20C.glUniform3i(programs[stage].at("u_SectionMin"), x * 16, y * 16, z * 16);
+        programs[stage].set("u_SectionMin", x * 16, y * 16, z * 16);
         GL43C.glDispatchCompute(2, 2, 2);
     }
 
     /** Uses a stage's program with what it reads and writes. */
     private static void stage(int stage) {
-        GL20C.glUseProgram(programs[stage].id);
+        programs[stage].use();
         windows(programs[stage]);
         ComputePass.textures(Lattice.cellsTexture(), Lattice.airTexture(), stage == PASSAGE ? Lattice.shapeTexture() : passage);
         if (stage == PASSAGE) {
@@ -298,12 +297,12 @@ final class FogNear {
     }
 
     /** The uniforms of lattice_air.glsl, for the program in use: where the lattice and the near field are. */
-    static void windows(ComputePass.Program program) {
-        GL20C.glUniform3i(program.at("u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(program.at("u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(program.at("u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform3i(program.at("u_NearMin"), minX, minY, minZ);
-        GL20C.glUniform3i(program.at("u_NearSize"), width, HEIGHT, width);
+    static void windows(Program program) {
+        program.set("u_LatticeMin", Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
+        program.set("u_LatticeSize", Lattice.width(), Lattice.HEIGHT, Lattice.width());
+        program.set("u_Log2Width", Integer.numberOfTrailingZeros(Lattice.width()));
+        program.set("u_NearMin", minX, minY, minZ);
+        program.set("u_NearSize", width, HEIGHT, width);
     }
 
     /** Before the frame's first work; {@link #update} ends it. */

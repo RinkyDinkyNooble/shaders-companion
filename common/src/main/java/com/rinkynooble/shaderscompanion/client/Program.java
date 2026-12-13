@@ -57,6 +57,11 @@ public final class Program {
         GL20C.glUniform4f(this.at(uniform), x, y, z, w);
     }
 
+    /** An array of floats. */
+    public void setFloats(String uniform, float[] values) {
+        GL20C.glUniform1fv(this.at(uniform), values);
+    }
+
     /** An array of vec4, or one. */
     public void setVectors(String uniform, float[] values) {
         GL20C.glUniform4fv(this.at(uniform), values);

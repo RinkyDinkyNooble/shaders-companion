@@ -3,7 +3,6 @@ package com.rinkynooble.shaderscompanion.client;
 import java.nio.IntBuffer;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.opengl.GL44C;
@@ -32,7 +31,7 @@ final class LatticeField {
     private static final int SECTIONS_PER_FRAME = 4;
 
     private static final Feature feature = new Feature("World-Space Ambient Occlusion's openness field", LatticeField::free);
-    private static ComputePass.Program program;
+    private static Program program;
     private static int openA;
     private static int openB;
     private static final RingWindow window = new RingWindow(SECTIONS, SECTIONS, SECTIONS);
@@ -66,7 +65,7 @@ final class LatticeField {
         }
         return feature.run(() -> {
             if (program == null) {
-                program = new ComputePass.Program("lattice_open", "lattice_open.csh", "");
+                program = ComputePass.program("lattice_open", "lattice_open.csh", "");
             }
             if (openA == 0) {
                 openA = allocate();
@@ -163,8 +162,8 @@ final class LatticeField {
                 bind();
             }
             int parity = ((x * 32 >> 7) & 1) | ((y * 32 >> 7) & 1) << 1 | ((z * 32 >> 7) & 1) << 2;
-            GL20C.glUniform3i(program.at("u_SectionMin"), x * 16, y * 16, z * 16);
-            GL20C.glUniform1f(program.at("u_Tag"), (parity + 1) / 255.0F);
+            program.set("u_SectionMin", x * 16, y * 16, z * 16);
+            program.set("u_Tag", (parity + 1) / 255.0F);
             GL43C.glDispatchCompute(PROBES / SECTIONS / 8, PROBES / SECTIONS / 8, PROBES / SECTIONS / 8);
             stamps[window.take(x, y, z)] = stamp;
             done++;
@@ -177,12 +176,12 @@ final class LatticeField {
         ComputePass.textures(Lattice.cellsTexture(), Lattice.shapeTexture());
         ComputePass.image(0, openA, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
         ComputePass.image(1, openB, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
-        GL20C.glUseProgram(program.id);
-        GL20C.glUniform3i(program.at("u_LatticeMin"), Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
-        GL20C.glUniform3i(program.at("u_LatticeSize"), Lattice.width(), Lattice.HEIGHT, Lattice.width());
-        GL20C.glUniform1i(program.at("u_Log2Width"), Integer.numberOfTrailingZeros(Lattice.width()));
-        GL20C.glUniform1i(program.at("u_ProbeMask"), PROBES - 1);
-        GL20C.glUniform1f(program.at("u_Reach"), REACH);
+        program.use();
+        program.set("u_LatticeMin", Lattice.windowMinX(), Lattice.windowMinY(), Lattice.windowMinZ());
+        program.set("u_LatticeSize", Lattice.width(), Lattice.HEIGHT, Lattice.width());
+        program.set("u_Log2Width", Integer.numberOfTrailingZeros(Lattice.width()));
+        program.set("u_ProbeMask", PROBES - 1);
+        program.set("u_Reach", REACH);
         pass.startTimer();
     }
 

@@ -1,8 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import java.util.HashMap;
-import java.util.Map;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL13C;
@@ -16,14 +14,13 @@ import org.lwjgl.opengl.GL43C;
 /**
  * Compute work of the mod's own within a frame (render thread): what it changes of the GL state, put back by {@link #end}
  * (the program, the active unit, the 3D textures and the sampler objects of the first units, the first image units), and its
- * GPU time, from timestamps read a few frames later. The units have no sampler object meanwhile: since 1.21.5 Minecraft
+ * GPU time ({@link GpuReadback}). The units have no sampler object meanwhile: since 1.21.5 Minecraft
  * leaves one on each it drew with, and an integer texture read through a linear one reads as zero. Not every driver can
  * ({@link #missing}).
  */
 final class ComputePass {
     private static final int[] IMAGE = {GL42C.GL_IMAGE_BINDING_NAME, GL42C.GL_IMAGE_BINDING_LEVEL, GL42C.GL_IMAGE_BINDING_LAYERED,
             GL42C.GL_IMAGE_BINDING_LAYER, GL42C.GL_IMAGE_BINDING_ACCESS, GL42C.GL_IMAGE_BINDING_FORMAT};
-    private static final int TIMERS = 4;
     private static boolean missingLogged;
 
     private final int[] textures;
@@ -31,10 +28,8 @@ final class ComputePass {
     private final int[][] images;
     private int program;
     private int activeUnit;
-    /** A pair of timestamp queries per measurement: start and end. */
-    private final int[] queries = new int[TIMERS * 2];
-    private final boolean[] pending = new boolean[TIMERS];
-    private int nextTimer;
+    /** What is measured between {@link #startTimer} and {@link #stopTimer}. */
+    private final GpuReadback times = new GpuReadback(0, 2);
     private double millis;
     private double millisMost;
 
@@ -58,18 +53,9 @@ final class ComputePass {
         return "needs OpenGL 4.4";
     }
 
-    /** A compute program, and where its uniforms are. */
-    static final class Program {
-        final int id;
-        private final Map<String, Integer> uniforms = new HashMap<>();
-
-        Program(String name, String file, String defines) {
-            this.id = Shaders.link(name, Shaders.compile(GL43C.GL_COMPUTE_SHADER, file, defines));
-        }
-
-        int at(String uniform) {
-            return this.uniforms.computeIfAbsent(uniform, name -> GL20C.glGetUniformLocation(this.id, name));
-        }
+    /** A compute program of the mod's; {@code defines} go in after its #version line. */
+    static Program program(String name, String file, String defines) {
+        return new Program(name, Shaders.compile(GL43C.GL_COMPUTE_SHADER, file, defines));
     }
 
     void begin() {
@@ -106,7 +92,7 @@ final class ComputePass {
             }
         }
         GL13C.glActiveTexture(this.activeUnit);
-        GL20C.glUseProgram(this.program);
+        Gl.useProgram(this.program);
     }
 
     /** Binds 3D textures to the units from 0 on. */
@@ -122,41 +108,26 @@ final class ComputePass {
         GL42C.glBindImageTexture(unit, id, 0, true, 0, access, format);
     }
 
-    /** Between this and {@link #stopTimer} is measured, unless the last {@link #TIMERS} measurements aren't in yet. */
+    /** Between this and {@link #stopTimer} is measured, unless the last measurements aren't in yet. */
     void startTimer() {
-        if (this.queries[0] == 0) {
-            GL15C.glGenQueries(this.queries);
-        }
-        readTimers();
-        if (!this.pending[this.nextTimer]) {
-            GL33C.glQueryCounter(this.queries[this.nextTimer * 2], GL33C.GL_TIMESTAMP);
-        }
+        this.times.poll(this::measured);
+        this.times.begin(0);
+        this.times.stamp(0);
     }
 
     void stopTimer() {
-        if (!this.pending[this.nextTimer]) {
-            GL33C.glQueryCounter(this.queries[this.nextTimer * 2 + 1], GL33C.GL_TIMESTAMP);
-            this.pending[this.nextTimer] = true;
-            this.nextTimer = (this.nextTimer + 1) % TIMERS;
-        }
+        this.times.stamp(1);
+        this.times.end();
     }
 
-    private void readTimers() {
-        // Oldest first, so the newest finished measurement is the one kept
-        for (int k = 0; k < TIMERS; k++) {
-            int i = (this.nextTimer + k) % TIMERS;
-            if (this.pending[i] && GL15C.glGetQueryObjecti(this.queries[i * 2 + 1], GL15C.GL_QUERY_RESULT_AVAILABLE) != 0) {
-                this.millis = (GL33C.glGetQueryObjectui64(this.queries[i * 2 + 1], GL15C.GL_QUERY_RESULT)
-                        - GL33C.glGetQueryObjectui64(this.queries[i * 2], GL15C.GL_QUERY_RESULT)) / 1.0e6;
-                this.millisMost = Math.max(this.millisMost, this.millis);
-                this.pending[i] = false;
-            }
-        }
+    private void measured(GpuReadback.Frame work) {
+        this.millis = work.nanos(0, 1) / 1.0e6;
+        this.millisMost = Math.max(this.millisMost, this.millis);
     }
 
     /** The latest finished measurement in milliseconds, 0 before the first. */
     double millis() {
-        readTimers();
+        this.times.poll(this::measured);
         return this.millis;
     }
 

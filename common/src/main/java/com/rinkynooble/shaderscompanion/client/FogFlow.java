@@ -14,7 +14,6 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL42C;
 import org.lwjgl.opengl.GL43C;
@@ -65,7 +64,7 @@ final class FogFlow {
 
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW);
     private static final Feature feature = new Feature("Fluid Fog Dynamics", FogFlow::free);
-    private static final ComputePass.Program[] programs = new ComputePass.Program[STAGES.length];
+    private static final Program[] programs = new Program[STAGES.length];
     private static final ComputePass pass = new ComputePass(4, 2);
 
     /** What the pack reads: the air's movement apart from the wind, and its fog. */
@@ -141,8 +140,8 @@ final class FogFlow {
         return windZ;
     }
 
-    private static ComputePass.Program program(int stage) {
-        return new ComputePass.Program(NAME + " " + STAGES[stage], "fog_flow.csh",
+    private static Program program(int stage) {
+        return ComputePass.program(NAME + " " + STAGES[stage], "fog_flow.csh",
                 "#define " + STAGES[stage] + "\n" + (stage == MASK ? Shaders.source("lattice_air.glsl") : ""));
     }
 
@@ -275,30 +274,30 @@ final class FogFlow {
         blasts.step(minX, minY, minZ);
         pass.startTimer();
 
-        ComputePass.Program program = use(MASK);
+        Program program = use(MASK);
         FogNear.windows(program);
         ComputePass.textures(Lattice.cellsTexture(), Lattice.airTexture(), FogNear.texture(), FogNear.passageTexture());
         ComputePass.image(0, mask, GL15C.GL_WRITE_ONLY, GL30C.GL_RG8UI);
         dispatch(8);
 
         program = use(MOVE);
-        GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
-        GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
-        GL20C.glUniform1f(program.at("u_Step"), (float) STEP);
-        GL20C.glUniform1f(program.at("u_Time"), (float) (seconds % 4096.0));
-        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
-        GL20C.glUniform1i(program.at("u_Movers"), movers);
-        GL20C.glUniform4fv(program.at("u_MoverAt"), moverAt);
-        GL20C.glUniform4fv(program.at("u_MoverHalf"), moverHalf);
-        GL20C.glUniform4fv(program.at("u_MoverSpeed"), moverSpeed);
+        program.set("u_Shift", shiftX, shiftY, shiftZ);
+        program.set("u_First", first ? 1 : 0);
+        program.set("u_Step", (float) STEP);
+        program.set("u_Time", (float) (seconds % 4096.0));
+        program.set("u_Wind", windX, windZ);
+        program.set("u_Movers", movers);
+        program.setVectors("u_MoverAt", moverAt);
+        program.setVectors("u_MoverHalf", moverHalf);
+        program.setVectors("u_MoverSpeed", moverSpeed);
         blasts.uniforms(program);
         ComputePass.textures(mask, velocity, 0);
         ComputePass.image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
 
         program = use(DIVERGE);
-        GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
-        GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
+        program.set("u_Shift", shiftX, shiftY, shiftZ);
+        program.set("u_First", first ? 1 : 0);
         blasts.uniforms(program);
         ComputePass.textures(mask, moved, pressures[pressure]);
         pressure ^= 1;
@@ -307,16 +306,15 @@ final class FogFlow {
         dispatch(8);
 
         program = use(PRESSURE);
-        int colour = program.at("u_Colour");
         ComputePass.textures(mask, divergence, 0);
         ComputePass.image(0, pressures[pressure], GL15C.GL_READ_WRITE, GL30C.GL_R32F);
         for (int i = 0; i < (first ? 4 : 1) * SWEEPS * 2; i++) {
-            GL20C.glUniform1i(colour, i & 1);
+            program.set("u_Colour", i & 1);
             dispatch(8);
         }
 
         program = use(PROJECT);
-        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
+        program.set("u_Wind", windX, windZ);
         ComputePass.textures(mask, moved, pressures[pressure]);
         ComputePass.image(0, velocity, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         ComputePass.image(1, flow, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
@@ -394,10 +392,10 @@ final class FogFlow {
             }
         }
         VIEW_TEXTURE.allocate(width * VIEW_SCALE, (width + HEIGHT) * VIEW_SCALE);
-        ComputePass.Program program = use(VIEW);
-        GL20C.glUniform2f(program.at("u_Wind"), windX, windZ);
-        GL20C.glUniform3i(program.at("u_Eye"), Mth.floor(camera.x) - minX, Mth.floor(camera.y) - minY, Mth.floor(camera.z) - minZ);
-        GL20C.glUniform1i(program.at("u_Across"), viewAcross());
+        Program program = use(VIEW);
+        program.set("u_Wind", windX, windZ);
+        program.set("u_Eye", Mth.floor(camera.x) - minX, Mth.floor(camera.y) - minY, Mth.floor(camera.z) - minZ);
+        program.set("u_Across", viewAcross());
         ComputePass.textures(mask, flow);
         GL42C.glBindImageTexture(0, VIEW_TEXTURE.glId(), 0, false, 0, GL15C.GL_WRITE_ONLY, GL11C.GL_RGBA8);
         GL43C.glDispatchCompute(width * VIEW_SCALE / 8, (width + HEIGHT) * VIEW_SCALE / 8, 1);
@@ -437,11 +435,11 @@ final class FogFlow {
 
     // GL
 
-    private static ComputePass.Program use(int stage) {
-        ComputePass.Program program = programs[stage];
-        GL20C.glUseProgram(program.id);
-        GL20C.glUniform3i(program.at("u_Size"), width, HEIGHT, width);
-        GL20C.glUniform3i(program.at("u_Min"), minX, minY, minZ);
+    private static Program use(int stage) {
+        Program program = programs[stage];
+        program.use();
+        program.set("u_Size", width, HEIGHT, width);
+        program.set("u_Min", minX, minY, minZ);
         return program;
     }
 

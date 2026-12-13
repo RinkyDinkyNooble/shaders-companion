@@ -3,7 +3,6 @@ package com.rinkynooble.shaderscompanion.client;
 import java.util.Locale;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
-import org.lwjgl.opengl.GL20C;
 
 /**
  * The explosions that blow the fog's flow apart ({@link FogFlow}): the air rushes out of a ball as wide as they are strong
@@ -127,10 +126,10 @@ final class FogBlasts {
         this.count = kept;
     }
 
-    void uniforms(ComputePass.Program program) {
-        GL20C.glUniform1i(program.at("u_Blasts"), this.count);
-        GL20C.glUniform4fv(program.at("u_BlastAt"), this.at);
-        GL20C.glUniform1fv(program.at("u_BlastSpeed"), this.speed);
+    void uniforms(Program program) {
+        program.set("u_Blasts", this.count);
+        program.setVectors("u_BlastAt", this.at);
+        program.setFloats("u_BlastSpeed", this.speed);
     }
 
     /** How many blow now. */
