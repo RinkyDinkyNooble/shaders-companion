@@ -55,6 +55,9 @@ final class FogGround {
     private static final long AGAIN_UNKNOWN = 30_000_000_000L;
     private static final long AGAIN_KNOWN = 300_000_000_000L;
     private static final long COMPOSE_NANOS = 500_000_000L;
+    /** The camera moving more chunks than this in a frame was put somewhere else; a map then waits this long for the land there. */
+    private static final int JUMP = 2;
+    private static final long ARRIVE_NANOS = 2_000_000_000L;
     private static final int ROWS_PER_FRAME = 32;
     private static final long NONE = Long.MIN_VALUE;
     /** What falls on a cell while it rains: nothing (a desert), rain, snow, or not known (a biome the game doesn't have). */
@@ -90,6 +93,11 @@ final class FogGround {
     private static int centreZ;
     private static int composedX;
     private static int composedZ;
+    /** The centre of the map in the texture. */
+    private static int shownX;
+    private static int shownZ;
+    /** Since when the camera has been where the land isn't in the map yet, after joining or a teleport; 0 otherwise. */
+    private static long arrived;
     private static boolean dirty;
     private static long lastCompose;
     private static int chunkCursor;
@@ -118,7 +126,8 @@ final class FogGround {
     private static int texture;
     private static int textureSize;
 
-    private record Result(int generation, short[] texels, boolean settled) {
+    /** {@code arrived}: the arrival whose land this map holds, -1 for none. */
+    private record Result(int generation, int centreX, int centreZ, long arrived, short[] texels, boolean settled) {
     }
 
     private FogGround() {
@@ -163,11 +172,11 @@ final class FogGround {
     }
 
     static int centreBlockX() {
-        return composedX * TEXEL;
+        return shownX * TEXEL;
     }
 
     static int centreBlockZ() {
-        return composedZ * TEXEL;
+        return shownZ * TEXEL;
     }
 
     /** Whether the map holds a first result for this world. */
@@ -184,6 +193,7 @@ final class FogGround {
         Arrays.fill(tileKey, NONE);
         asking = 0;
         chunkCursor = 0;
+        arrived = System.nanoTime();
         dirty = false;
         filled = false;
         uploading = null;
@@ -208,22 +218,21 @@ final class FogGround {
 
     // Main thread: the land
 
-    /** Each client tick: some loaded chunks read (new ones first come, then each again in turn), some far tiles asked for. */
-    static void tick(double cameraX, double cameraZ) {
+    /** Each client tick: some loaded chunks read (new ones, nearest first, then each again in turn), some far tiles asked for. */
+    static void tick() {
         if (level == null) {
             return;
         }
-        centreX = (int) Math.floor(cameraX / TEXEL);
-        centreZ = (int) Math.floor(cameraZ / TEXEL);
         int reach = Minecraft.getInstance().options.getEffectiveRenderDistance() + 1;
         int side = 2 * reach + 1;
         int read = 0;
-        for (int i = 0; i < side * side && read < CHUNKS_PER_TICK; i++) {
-            int x = centreX - reach + i % side;
-            int z = centreZ - reach + i / side;
-            int cell = cell(x, z);
-            if (land.key[cell] != key(x, z) || !land.exact[cell]) {
-                read += readChunk(x, z) ? 1 : 0;
+        for (int ring = 0; ring <= reach; ring++) {
+            for (int z = centreZ - ring; z <= centreZ + ring; z++) {
+                for (int x = centreX - ring; x <= centreX + ring; x += Math.abs(z - centreZ) == ring ? 1 : 2 * ring) {
+                    if (read < CHUNKS_PER_TICK && (!known(x, z) || !land.exact[cell(x, z)])) {
+                        read += readChunk(x, z) ? 1 : 0;
+                    }
+                }
             }
         }
         // One known chunk again in turn: land changes
@@ -375,6 +384,20 @@ final class FogGround {
         });
     }
 
+    private static boolean known(int x, int z) {
+        return land.key[cell(x, z)] == key(x, z);
+    }
+
+    /** Whether the land of the chunk at the camera and of those around it is known. */
+    private static boolean knownHere() {
+        for (int i = 0; i < 9; i++) {
+            if (!known(centreX - 1 + i % 3, centreZ - 1 + i / 3)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static int cell(int x, int z) {
         return (z & SIZE - 1) * SIZE + (x & SIZE - 1);
     }
@@ -385,13 +408,23 @@ final class FogGround {
 
     // Render thread: the upload
 
-    static void frame() {
+    static void frame(double cameraX, double cameraZ) {
         if (level == null) {
             return;
         }
         long now = System.nanoTime();
+        int x = (int) Math.floor(cameraX / TEXEL);
+        int z = (int) Math.floor(cameraZ / TEXEL);
+        boolean jumped = Math.max(Math.abs(x - centreX), Math.abs(z - centreZ)) > JUMP;
+        centreX = x;
+        centreZ = z;
+        boolean known = arrived == 0L && !jumped || knownHere();
+        if (jumped && !known) {
+            arrived = now;
+        }
         boolean moved = Math.abs(centreX - composedX) >= 16 || Math.abs(centreZ - composedZ) >= 16;
-        if ((dirty || moved) && now - lastCompose > COMPOSE_NANOS && result == null && uploading == null && composing.compareAndSet(false, true)) {
+        if ((dirty || moved) && (known || now - arrived > ARRIVE_NANOS) && now - lastCompose > COMPOSE_NANOS && result == null && uploading == null
+                && composing.compareAndSet(false, true)) {
             dirty = false;
             lastCompose = now;
             composedX = centreX;
@@ -399,16 +432,15 @@ final class FogGround {
             Land from = land;
             FogConfig.Profile p = profile;
             int g = generation;
-            int cx = centreX;
-            int cz = centreZ;
-            boolean ease = filled;
+            long arrival = known ? arrived : -1L;
+            boolean ease = filled && arrived == 0L;
             // For where no land is known at all: what falls where the camera is
             BlockPos eye = Minecraft.getInstance().gameRenderer.getMainCamera().getBlockPosition();
             byte here = falls(level.getBiome(eye).value(), centreX, centreZ, eye.getY());
             Fog.WORKER.execute(() -> {
                 try {
                     long start = System.nanoTime();
-                    result = compose(from, p, g, cx, cz, here, ease);
+                    result = compose(from, p, g, x, z, here, ease, arrival);
                     composeMillis = (System.nanoTime() - start) / 1_000_000;
                 } catch (Throwable t) {
                     ShadersCompanion.LOGGER.error("Shaders Companion fog: the ground map failed", t);
@@ -437,6 +469,9 @@ final class FogGround {
             uploadRow += ROWS_PER_FRAME;
             if (uploadRow >= SIZE) {
                 dirty |= !uploading.settled;
+                shownX = uploading.centreX;
+                shownZ = uploading.centreZ;
+                arrived = uploading.arrived == arrived ? 0L : arrived;
                 uploading = null;
                 filled = true;
             }
@@ -450,7 +485,7 @@ final class FogGround {
      * place collects (0 to 1), moisture; the weights of the styles (a biome's density in its own style's); the tint; the
      * share of what falls (rain or snow), the part of it that is snow, the first over a wider stretch.
      */
-    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, byte atCamera, boolean ease) {
+    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, byte atCamera, boolean ease, long arrival) {
         int n = SIZE * SIZE;
         int minX = cx - SIZE / 2;
         int minZ = cz - SIZE / 2;
@@ -574,7 +609,7 @@ final class FogGround {
                 }
             }
         }
-        return new Result(g, texels, settled);
+        return new Result(g, cx, cz, arrival, texels, settled);
     }
 
     /**
@@ -717,8 +752,14 @@ final class FogGround {
         return s == null || !filled ? null : Arrays.copyOfRange(s, cell * VALUES, cell * VALUES + VALUES);
     }
 
-    /** The share of the rain that falls at a place (world x and z), as the texture gives it: between the four nearest chunks. */
+    /**
+     * The share of the rain that falls at a place (world x and z) at or near the camera, as the texture gives it: between the
+     * four nearest chunks. NaN where the map holds another place, or only a guess since the camera has just arrived.
+     */
     static float rainAt(double x, double z) {
+        if (arrived != 0L) {
+            return Float.NaN;
+        }
         double u = x / TEXEL - 0.5;
         double v = z / TEXEL - 0.5;
         int cellX = (int) Math.floor(u);
@@ -731,7 +772,8 @@ final class FogGround {
     }
 
     private static float shownRain(int x, int z) {
-        return shown[cell(x, z) * VALUES + 16];
+        int cell = cell(x, z);
+        return shownKey[cell] == key(x, z) ? shown[cell * VALUES + 16] : Float.NaN;
     }
 
     /** The map around the camera for a picture, 512 x 512 ABGR: red how much fog, green how far its top is above the ground, blue the ground's height. */
@@ -743,7 +785,7 @@ final class FogGround {
         }
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
-                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * VALUES;
+                int cell = cell(shownX - SIZE / 2 + x, shownZ - SIZE / 2 + z) * VALUES;
                 int r = Math.round(clamp(s[cell + 2]) * 255.0F);
                 int green = Math.round(clamp((s[cell] - s[cell + 1]) / 48.0F) * 255.0F);
                 int b = Math.round(clamp((s[cell + 1] - 40.0F) / 120.0F) * 255.0F);
@@ -762,7 +804,7 @@ final class FogGround {
         }
         for (int z = 0; z < SIZE; z++) {
             for (int x = 0; x < SIZE; x++) {
-                int cell = cell(composedX - SIZE / 2 + x, composedZ - SIZE / 2 + z) * VALUES;
+                int cell = cell(shownX - SIZE / 2 + x, shownZ - SIZE / 2 + z) * VALUES;
                 float snow = clamp(s[cell + 17]);
                 float rain = clamp(s[cell + 16]) - snow;
                 float dry = 1.0F - rain - snow;

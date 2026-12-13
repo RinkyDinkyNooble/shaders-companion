@@ -175,8 +175,8 @@ public final class Fog {
             status = "no profile for " + dimension + " in " + FogConfig.FILE + ": the shader pack's own fog";
             return;
         }
-        FogGround.frame();
         Vec3 at = camera.getPosition();
+        FogGround.frame(at.x, at.z);
         boolean near = FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
         updateWeather(mc.level, at, partialTick);
         double seconds = WorldClock.seconds();
@@ -203,7 +203,8 @@ public final class Fog {
             rainHere = Float.NaN;
             return;
         }
-        // The map changes in steps as land becomes known: worked off, unless the camera was moved elsewhere
+        // The map changes in steps as land becomes known: worked off, unless the camera was moved elsewhere. NaN while it
+        // doesn't hold the land there yet
         float there = FogGround.rainAt(camera.x, camera.z);
         boolean jumped = Math.hypot(camera.x - rainX, camera.z - rainZ) > RAIN_JUMP;
         rainHere = Float.isNaN(rainHere) || jumped ? there : rainHere + (there - rainHere) * (float) (1.0 - Math.exp(-elapsed / RAIN_EASE));
@@ -417,8 +418,7 @@ public final class Fog {
             }
             Minecraft mc = Minecraft.getInstance();
             if (linked && profile != null && mc.level != null && mc.level == level) {
-                Vec3 at = mc.gameRenderer.getMainCamera().getPosition();
-                FogGround.tick(at.x, at.z);
+                FogGround.tick();
             }
         } catch (Throwable t) {
             fail(t);
