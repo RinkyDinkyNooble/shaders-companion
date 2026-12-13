@@ -282,7 +282,7 @@ final class FarWorker {
                     store.trim(now);
                     store.writeWhenDue(now);
                     if (importer != null) {
-                        importer.pump(this);
+                        importer.pump(this::post);
                         if (importer.finished()) {
                             endImport();
                         } else if (now - lastPublish >= 50_000_000L) {
@@ -290,7 +290,7 @@ final class FarWorker {
                         }
                     } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && com.rinkynooble.shaderscompanion.client.Config.FAR_AUTO_IMPORT.get()) {
                         // The auto import only while the command's import doesn't run and little else waits
-                        autoImporter.pump(this);
+                        autoImporter.pump(this::post);
                     }
                 }
                 syncResidency();

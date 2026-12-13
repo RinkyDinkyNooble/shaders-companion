@@ -1,10 +1,14 @@
 package com.rinkynooble.shaderscompanion.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,23 +36,7 @@ import net.minecraft.world.level.storage.LevelResource;
  * was written. Thread-safe: reading and decoding run on whichever worker asks, the codecs and registries being frozen.
  * Common code: nothing here touches the client.
  */
-public final class SavedChunks {
-    /** What {@link #check} found. */
-    public enum Status {
-        /** Complete and lit: decode it. */
-        COMPLETE,
-        /** Not generated to the end yet (it is saved again when that changes). */
-        NOT_FULL,
-        /** Complete but not lit yet (the same). */
-        NOT_LIT
-    }
-
-    /** A region file's timestamp of one chunk: the chunk and when it was last written (seconds since 1970). */
-    @FunctionalInterface
-    public interface StampSink {
-        void accept(long chunk, int writtenSeconds);
-    }
-
+public final class SavedChunks implements ChunkSource {
     public final ServerLevel level;
     private final ChunkMap chunkMap;
     private final Path regionFolder;
@@ -77,7 +65,7 @@ public final class SavedChunks {
     }
 
     /** The dimension's region files (r.X.Z.mca, not empty). */
-    public List<Path> regionFiles() throws IOException {
+    private List<Path> regionFiles() throws IOException {
         List<Path> out = new ArrayList<>();
         if (Files.isDirectory(regionFolder)) {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(regionFolder, "r.*.mca")) {
@@ -92,7 +80,7 @@ public final class SavedChunks {
     }
 
     /** A region file's coordinates as a ChunkPos long, or Long.MIN_VALUE when the name isn't r.X.Z.mca. */
-    public static long regionKey(Path file) {
+    private static long regionKey(Path file) {
         String[] parts = file.getFileName().toString().split("\\.");
         if (parts.length != 4) {
             return Long.MIN_VALUE;
@@ -109,12 +97,13 @@ public final class SavedChunks {
      * written. A region file's first 8 KiB are its tables: 1,024 sector offsets (0: no chunk), then 1,024 timestamps in
      * seconds. A file that can't be read whole is skipped (the server may be replacing it).
      */
+    @Override
     public void stamps(int centerX, int centerZ, int radius, StampSink sink) throws IOException {
         int rx0 = (centerX - radius) >> 5;
         int rx1 = (centerX + radius) >> 5;
         int rz0 = (centerZ - radius) >> 5;
         int rz1 = (centerZ + radius) >> 5;
-        java.nio.ByteBuffer header = java.nio.ByteBuffer.allocate(8192);
+        ByteBuffer header = ByteBuffer.allocate(8192);
         for (Path file : regionFiles()) {
             long key = regionKey(file);
             int rx = ChunkPos.getX(key);
@@ -123,7 +112,7 @@ public final class SavedChunks {
                 continue;
             }
             header.clear();
-            try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.READ)) {
+            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
                 while (header.hasRemaining() && channel.read(header) >= 0) {
                     // read on
                 }
@@ -144,16 +133,17 @@ public final class SavedChunks {
         }
     }
 
-    /** The region keys ({@link #regionKey}) of region files: a chunk of a region file that doesn't exist was never saved. */
-    public static it.unimi.dsi.fastutil.longs.LongOpenHashSet regionsOf(List<Path> files) {
-        it.unimi.dsi.fastutil.longs.LongOpenHashSet regions = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        for (Path file : files) {
+    @Override
+    public LongOpenHashSet regions() throws IOException {
+        LongOpenHashSet regions = new LongOpenHashSet();
+        for (Path file : regionFiles()) {
             regions.add(regionKey(file));
         }
         return regions;
     }
 
     /** Asks the server's IO worker for a chunk's saved copy (any thread). */
+    @Override
     public CompletableFuture<Optional<CompoundTag>> read(long chunk) {
         return chunkMap.read(new ChunkPos(chunk));
     }
@@ -162,6 +152,7 @@ public final class SavedChunks {
      * Brings a saved chunk up to the game's version when an older game saved it (on a copy: the tag may be the server's
      * own, waiting to be written), as the server does when it loads it; the tag as it is otherwise.
      */
+    @Override
     public CompoundTag upgraded(CompoundTag tag) {
         if (ChunkStorage.getVersion(tag) >= dataVersion) {
             return tag;
@@ -174,6 +165,7 @@ public final class SavedChunks {
      * Whether a saved chunk (brought up to date) is complete and lit. Says once in the log when nearly every complete one
      * says it isn't: a mod then saves light in a way of its own, and nothing can be read ({@link #unlit}). One thread asks.
      */
+    @Override
     public Status check(CompoundTag tag) {
         Status status = ChunkDecoder.check(tag);
         lit += status == Status.COMPLETE ? 1 : 0;
@@ -186,12 +178,12 @@ public final class SavedChunks {
         return status;
     }
 
-    /** Whether nearly every complete chunk read so far says it has no light (asked of enough of them to tell). */
+    @Override
     public boolean unlit() {
         return notLit >= UNLIT_CHUNKS && lit < notLit / 20;
     }
 
-    /** The sections of a saved chunk ({@link ChunkDecoder#decode}); those that fail to decode are left out and counted in {@code errors[0]}. */
+    @Override
     public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
         return decoder.decode(chunk, chunkX, chunkZ, generation, errors);
     }

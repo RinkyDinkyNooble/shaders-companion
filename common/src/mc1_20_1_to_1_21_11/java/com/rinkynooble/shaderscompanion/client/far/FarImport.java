@@ -1,16 +1,18 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
+import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.function.Consumer;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 
 /**
@@ -53,8 +55,7 @@ final class FarImport {
     final int centerX;
     final int centerZ;
     final int radius;
-    /** The level's saved chunks, read through its server's chunk storage. */
-    private final SavedChunks saved;
+    private final ChunkSource saved;
     /** The auto import: fed by planSaved and add, never finished while the store runs. */
     final boolean auto;
     /** Chunks to read, in order. */
@@ -83,6 +84,7 @@ final class FarImport {
     long sectionsOnDisk;
     final int[] decodeErrors = new int[1];
     private boolean unlitTold;
+    private boolean failureLogged;
     long decodeNanos;
     long storeNanos;
     // The store's cache counters when the import started
@@ -90,10 +92,9 @@ final class FarImport {
     private long missesAtStart;
     private long loadsAtStart;
 
-    /** Made on the main thread from the integrated server's level of the player's dimension. */
-    FarImport(ServerLevel level, int centerX, int centerZ, int radius, int generation, boolean auto) {
+    FarImport(ChunkSource saved, int centerX, int centerZ, int radius, int generation, boolean auto) {
         this.auto = auto;
-        this.saved = new SavedChunks(level);
+        this.saved = saved;
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = Math.max(0, Math.min(MAX_RADIUS, radius));
@@ -105,7 +106,7 @@ final class FarImport {
      * saved ({@link SavedChunks#nearestFirst}).
      */
     void plan(FarNodes store) throws IOException {
-        LongOpenHashSet regions = SavedChunks.regionsOf(saved.regionFiles());
+        LongOpenHashSet regions = saved.regions();
         int side = 2 * radius + 1;
         long[] chunks = new long[side * side];
         int n = 0;
@@ -169,8 +170,8 @@ final class FarImport {
         return queue.size() + inFlight;
     }
 
-    /** Asks the server's IO worker for chunks until {@link #IN_FLIGHT} ({@link #AUTO_IN_FLIGHT}) are on their way (worker thread). */
-    void pump(FarWorker worker) {
+    /** Asks the server's IO worker for chunks until {@link #IN_FLIGHT} ({@link #AUTO_IN_FLIGHT}) are on their way (worker thread); {@code sink} takes them as they come, on whichever thread that is. */
+    void pump(Consumer<Loaded> sink) {
         int most = auto ? AUTO_IN_FLIGHT : IN_FLIGHT;
         while (!stopped && inFlight < most && !queue.isEmpty()) {
             long pos = queue.dequeueLong();
@@ -184,7 +185,7 @@ final class FarImport {
                 continue;
             }
             inFlight++;
-            read.whenComplete((tag, error) -> worker.post(new Loaded(this, pos, tag == null ? null : tag.orElse(null), error)));
+            read.whenComplete((tag, error) -> sink.accept(new Loaded(this, pos, tag == null ? null : tag.orElse(null), error)));
         }
     }
 
@@ -196,8 +197,7 @@ final class FarImport {
             failed++;
             return;
         }
-        CompoundTag tag = loaded.tag();
-        if (tag == null) {
+        if (loaded.tag() == null) {
             missing++;
             return;
         }
@@ -206,27 +206,34 @@ final class FarImport {
         if (store.liveColumns.contains(loaded.pos())) {
             // What the client showed is as new as this save, and stored
             live++;
-            store.markImported(loaded.pos(), readAt);
-            return;
-        }
-        CompoundTag current = saved.upgraded(tag);
-        if (current != tag) {
-            upgraded++;
-        }
-        tag = current;
-        // Not complete or not lit yet: stamped too, since the chunk is saved again when that changes
-        SavedChunks.Status status = saved.check(tag);
-        if (status != SavedChunks.Status.COMPLETE) {
-            if (status == SavedChunks.Status.NOT_FULL) {
-                notFull++;
-            } else {
-                notLit++;
+        } else {
+            try {
+                read(loaded.tag(), loaded.pos(), store, now);
+            } catch (RuntimeException | LinkageError e) {
+                // A broken chunk, or another mod's hand in bringing it up to date: left out until it is saved again
+                failed++;
+                if (!failureLogged) {
+                    failureLogged = true;
+                    ShadersCompanion.LOGGER.warn("Shaders Companion far store: the saved chunk {}, {} can't be read and is left out (logged once for this import)",
+                            ChunkPos.getX(loaded.pos()), ChunkPos.getZ(loaded.pos()), e);
+                }
             }
-            store.markImported(loaded.pos(), readAt);
+        }
+        // Also when it isn't complete or lit yet: it is saved again when that changes
+        store.markImported(loaded.pos(), readAt);
+    }
+
+    private void read(CompoundTag saved, long pos, FarNodes store, long now) {
+        CompoundTag tag = this.saved.upgraded(saved);
+        upgraded += tag != saved ? 1 : 0;
+        ChunkSource.Status status = this.saved.check(tag);
+        if (status != ChunkSource.Status.COMPLETE) {
+            notFull += status == ChunkSource.Status.NOT_FULL ? 1 : 0;
+            notLit += status == ChunkSource.Status.NOT_LIT ? 1 : 0;
             return;
         }
         long start = System.nanoTime();
-        List<CapturedSection> decoded = saved.decode(tag, ChunkPos.getX(loaded.pos()), ChunkPos.getZ(loaded.pos()), generation, decodeErrors);
+        List<CapturedSection> decoded = this.saved.decode(tag, ChunkPos.getX(pos), ChunkPos.getZ(pos), generation, decodeErrors);
         long decodedAt = System.nanoTime();
         decodeNanos += decodedAt - start;
         long newBefore = store.sessionNew;
@@ -243,7 +250,6 @@ final class FarImport {
         storeNanos += System.nanoTime() - decodedAt;
         sections += decoded.size();
         complete++;
-        store.markImported(loaded.pos(), readAt);
     }
 
     /** Something the player should know that came up since this was last asked, or null. */

@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.FarTextures;
+import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Camera;
@@ -209,7 +210,7 @@ public final class FarStore {
         if (serverLevel == null) {
             return;
         }
-        FarImport auto = new FarImport(serverLevel, cx, cz, FarTerrain.farRange() / 16 + 1, gen, true);
+        FarImport auto = new FarImport(new SavedChunks(serverLevel), cx, cz, FarTerrain.farRange() / 16 + 1, gen, true);
         autoGeneration = gen;
         autoDimension = level.dimension();
         worker.post(w -> w.startAutoImport(auto));
@@ -484,7 +485,7 @@ public final class FarStore {
         if (level == null) {
             return "The far store's import found no saved dimension " + capture.level().dimension().location();
         }
-        FarImport next = new FarImport(level, mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
+        FarImport next = new FarImport(new SavedChunks(level), mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
         lastImportChat = System.nanoTime();
         worker.post(w -> w.startImport(next));
         return "Far store import of the saved chunks within " + next.radius + " chunks of you: starting";

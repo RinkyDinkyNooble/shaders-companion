@@ -157,6 +157,8 @@ final class FarNodes {
     long changedLightOnly;
     long changedBiomesOnly;
     long sectionsIngested;
+    /** Sections left out because they couldn't be read. */
+    long sectionsBroken;
     /** Hidden voxels ({@link HiddenVoxels}): sections whose voxels were looked at, voxels replaced, the time it took. */
     long hiddenSections;
     long hiddenReplaced;
@@ -480,10 +482,18 @@ final class FarNodes {
 
     // Sections
 
-    /** Stores a captured section in its level-0 node, unless it is unchanged. */
+    /** Stores a captured section in its level-0 node, unless it is unchanged; one that can't be read is left out. */
     void ingest(CapturedSection captured, long now) {
         long start = System.nanoTime();
-        section.read(captured);
+        try {
+            section.read(captured);
+        } catch (RuntimeException | LinkageError e) {
+            // Block indices past their palette in a saved chunk, or a modded block that fails when asked about
+            if (sectionsBroken++ == 0) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion far store: section {} {} {} can't be read and is left out (logged once)", captured.x, captured.y, captured.z, e);
+            }
+            return;
+        }
         long hash = section.hash();
         sectionsIngested++;
         if (captured.live) {

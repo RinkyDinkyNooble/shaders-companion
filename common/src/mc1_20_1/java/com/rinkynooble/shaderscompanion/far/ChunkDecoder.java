@@ -50,11 +50,11 @@ final class ChunkDecoder {
     }
 
     /** Whether a saved chunk (brought up to the game's version) is complete and lit, by the game or by Starlight. */
-    static SavedChunks.Status check(CompoundTag chunk) {
+    static ChunkSource.Status check(CompoundTag chunk) {
         if (ChunkStatus.byName(chunk.getString("Status")) != ChunkStatus.FULL) {
-            return SavedChunks.Status.NOT_FULL;
+            return ChunkSource.Status.NOT_FULL;
         }
-        return chunk.getBoolean("isLightOn") || chunk.contains(STARLIGHT_LIT, Tag.TAG_INT) ? SavedChunks.Status.COMPLETE : SavedChunks.Status.NOT_LIT;
+        return chunk.getBoolean("isLightOn") || chunk.contains(STARLIGHT_LIT, Tag.TAG_INT) ? ChunkSource.Status.COMPLETE : ChunkSource.Status.NOT_LIT;
     }
 
     /**

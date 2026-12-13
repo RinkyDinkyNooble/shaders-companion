@@ -93,12 +93,12 @@ class ChunkDecoderTest {
 
     @Test
     void whichChunksCanBeRead() {
-        assertEquals(SavedChunks.Status.COMPLETE, ChunkDecoder.check(litByTheGame(chunk("minecraft:full"))));
-        assertEquals(SavedChunks.Status.COMPLETE, ChunkDecoder.check(litByStarlight(chunk("minecraft:full"))));
-        assertEquals(SavedChunks.Status.NOT_LIT, ChunkDecoder.check(chunk("minecraft:full")));
-        assertEquals(SavedChunks.Status.NOT_FULL, ChunkDecoder.check(litByTheGame(chunk("minecraft:features"))));
-        assertEquals(SavedChunks.Status.NOT_FULL, ChunkDecoder.check(litByStarlight(chunk("minecraft:light"))));
-        assertEquals(SavedChunks.Status.NOT_FULL, ChunkDecoder.check(new CompoundTag()));
+        assertEquals(ChunkSource.Status.COMPLETE, ChunkDecoder.check(litByTheGame(chunk("minecraft:full"))));
+        assertEquals(ChunkSource.Status.COMPLETE, ChunkDecoder.check(litByStarlight(chunk("minecraft:full"))));
+        assertEquals(ChunkSource.Status.NOT_LIT, ChunkDecoder.check(chunk("minecraft:full")));
+        assertEquals(ChunkSource.Status.NOT_FULL, ChunkDecoder.check(litByTheGame(chunk("minecraft:features"))));
+        assertEquals(ChunkSource.Status.NOT_FULL, ChunkDecoder.check(litByStarlight(chunk("minecraft:light"))));
+        assertEquals(ChunkSource.Status.NOT_FULL, ChunkDecoder.check(new CompoundTag()));
     }
 
     @Test
