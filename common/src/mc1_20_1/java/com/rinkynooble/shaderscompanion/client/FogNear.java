@@ -332,8 +332,8 @@ final class FogNear {
                 width, HEIGHT, width, ready, offsets.length / 3, dispatched, pass.millis(), pass.millisMost());
     }
 
-    /** Dev checks: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
-    static int[] texelForChecks(int x, int y, int z) {
+    /** For the status command: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
+    static int[] valuesAt(int x, int y, int z) {
         if (width == 0 || !Gl.hasClearTexImage()) {
             return null;
         }

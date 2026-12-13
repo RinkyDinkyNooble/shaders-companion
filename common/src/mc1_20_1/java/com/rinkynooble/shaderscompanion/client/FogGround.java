@@ -6,19 +6,18 @@ import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.biome.Biome;
@@ -82,17 +81,29 @@ final class FogGround {
         final boolean[] exact = new boolean[SIZE * SIZE];
         final float[] ground = new float[SIZE * SIZE];
         final float[] water = new float[SIZE * SIZE];
-        final float[] moisture = new float[SIZE * SIZE];
-        final short[] rule = new short[SIZE * SIZE];
+        /** The place of its biome in {@link #biomes}. */
+        final short[] biome = new short[SIZE * SIZE];
         final byte[] falls = new byte[SIZE * SIZE];
     }
 
-    /** What a biome is to the fog: its moisture, its rule ({@link FogConfig.Profile#ruleOf}), itself (null for one the game doesn't have). */
-    private record Climate(float moisture, int rule, Biome biome) {
+    /** What a biome is to the map: the place of its style ({@link FogPlaces}, -1 for no fog) and {@link FogConfig.BiomeFog}'s rest. */
+    private record Climate(int place, float density, float[] color, float moisture) {
+    }
+
+    /** What a map is made from besides the land: the settings, and the climates of {@link #biomes} with them (grows with it, guarded by the land). */
+    private record Look(float height, int places, List<Climate> climates, Climate unknown) {
     }
 
     private static Land land;
     private static FogConfig.Profile profile;
+    private static FogPlaces places;
+    /** The biomes of the land read so far (null first: one the game doesn't know), each one's place, and their climates. */
+    private static final List<Holder<Biome>> biomes = new ArrayList<>();
+    private static final Map<Biome, Integer> biomeIndex = new IdentityHashMap<>();
+    private static final Map<String, Integer> biomeByName = new HashMap<>();
+    private static List<Climate> climates;
+    /** The settings changed since the last map that was shown whole, with all of it arrived at its values. */
+    private static boolean changing;
     private static ClientLevel level;
     private static int generation;
     private static int centreX;
@@ -111,7 +122,6 @@ final class FogGround {
     private static final long[] tileAsked = new long[TILES * TILES];
     private static final long[] tileKey = new long[TILES * TILES];
     private static int asking;
-    private static final Map<String, Climate> climateByName = new HashMap<>();
     private static final AtomicBoolean composing = new AtomicBoolean();
     private static volatile Result result;
     private static Result uploading;
@@ -163,7 +173,7 @@ final class FogGround {
     private static boolean allocated;
 
     /** {@code arrived}: the arrival whose land this map holds, -1 for none; {@code changed}: per piece of rows, a bit per slice. */
-    private record Result(int generation, int centreX, int centreZ, long arrived, short[] texels, int[] changed, boolean settled) {
+    private record Result(int generation, FogPlaces places, int centreX, int centreZ, long arrived, short[] texels, int[] changed, boolean settled) {
     }
 
     private FogGround() {
@@ -212,10 +222,15 @@ final class FogGround {
         return filled;
     }
 
-    static void start(FogConfig.Profile p, ClientLevel world) {
+    static void start(FogConfig.Profile p, FogPlaces styles, ClientLevel world) {
         generation++;
-        profile = p;
         level = world;
+        biomes.clear();
+        biomeIndex.clear();
+        biomeByName.clear();
+        biomes.add(null);
+        use(p, styles);
+        changing = false;
         land = new Land();
         Arrays.fill(land.key, NONE);
         Arrays.fill(tileKey, NONE);
@@ -230,8 +245,30 @@ final class FogGround {
         tilesRead = 0;
         maps = 0;
         piecesSent = 0;
-        climateByName.clear();
         allocate();
+    }
+
+    /** Other settings for the same world: the next map is made with them and eased in from the one shown. */
+    static void change(FogConfig.Profile p, FogPlaces styles) {
+        use(p, styles);
+        dirty = true;
+        changing = true;
+    }
+
+    /** Whether a map with the settings of the last {@link #change} is shown, with nothing left of those before. */
+    static boolean changed() {
+        return !changing;
+    }
+
+    private static void use(FogConfig.Profile p, FogPlaces styles) {
+        profile = p;
+        places = styles;
+        climates = biomes.stream().map(FogGround::climate).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    private static Climate climate(Holder<Biome> biome) {
+        FogConfig.BiomeFog fog = profile.of(biome);
+        return new Climate(places.of(fog.style()), fog.density(), fog.color(), fog.moisture());
     }
 
     static void stop() {
@@ -240,6 +277,9 @@ final class FogGround {
             level = null;
             profile = null;
             land = null;
+            biomes.clear();
+            biomeIndex.clear();
+            biomeByName.clear();
             filled = false;
             uploading = null;
             result = null;
@@ -312,8 +352,7 @@ final class FogGround {
             ground += heights[i] / 8.0F;
         }
         Holder<Biome> biome = chunk.getNoiseBiome(QuartPos.fromBlock(x * 16 + 8), QuartPos.fromBlock(Math.round(ground) + 1), QuartPos.fromBlock(z * 16 + 8));
-        int rule = profile.ruleOf(biome);
-        put(x, z, ground, water / 16.0F, profile.moistureOf(biome, rule), rule, falls(biome.value(), x, z, ground), true);
+        put(x, z, ground, water / 16.0F, index(biome), falls(biome.value(), x, z, ground), true);
         chunksRead++;
         return true;
     }
@@ -330,7 +369,7 @@ final class FogGround {
         };
     }
 
-    private static void put(int x, int z, float ground, float water, float moisture, int rule, byte falls, boolean exact) {
+    private static void put(int x, int z, float ground, float water, int biome, byte falls, boolean exact) {
         int cell = cell(x, z);
         long key = key(x, z);
         Land l = land;
@@ -338,8 +377,8 @@ final class FogGround {
         if (same && l.exact[cell] && !exact) {
             return;
         }
-        if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.moisture[cell] == moisture
-                && l.rule[cell] == rule && l.falls[cell] == falls) {
+        if (same && Math.abs(l.ground[cell] - ground) < 0.5F && Math.abs(l.water[cell] - water) < 0.1F && l.biome[cell] == biome
+                && l.falls[cell] == falls) {
             l.exact[cell] |= exact;
             return;
         }
@@ -348,8 +387,7 @@ final class FogGround {
             l.exact[cell] = exact;
             l.ground[cell] = ground;
             l.water[cell] = water;
-            l.moisture[cell] = moisture;
-            l.rule[cell] = (short) rule;
+            l.biome[cell] = (short) biome;
             l.falls[cell] = falls;
         }
         dirty = true;
@@ -398,24 +436,26 @@ final class FogGround {
                 for (int x = 0; x < TILE; x++) {
                     int i = x + TILE * z;
                     if (!Float.isNaN(tile.ground()[i])) {
-                        Climate climate = climate(tile.biome()[i]);
-                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], climate.moisture, climate.rule,
-                                falls(climate.biome, tx * TILE + x, tz * TILE + z, tile.ground()[i]), false);
+                        int biome = biomeByName.computeIfAbsent(tile.biome()[i], name -> index(LevelCalls.biome(level, name)));
+                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], biome,
+                                falls(biome == 0 ? null : biomes.get(biome).value(), tx * TILE + x, tz * TILE + z, tile.ground()[i]), false);
                     }
                 }
             }
         }, Minecraft.getInstance());
     }
 
-    private static Climate climate(String name) {
-        return climateByName.computeIfAbsent(name, id -> {
-            ResourceLocation location = id.isEmpty() ? null : ResourceLocation.tryParse(id);
-            Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
-            return location == null ? new Climate(profile.moisture, 0, null) : biomes.getHolder(net.minecraft.resources.ResourceKey.create(Registries.BIOME, location))
-                    .map(holder -> {
-                        int rule = profile.ruleOf(holder);
-                        return new Climate(profile.moistureOf(holder, rule), rule, holder.value());
-                    }).orElse(new Climate(profile.moisture, 0, null));
+    /** A biome's place in {@link #biomes}; 0 for null. */
+    private static int index(Holder<Biome> biome) {
+        if (biome == null) {
+            return 0;
+        }
+        return biomeIndex.computeIfAbsent(biome.value(), value -> {
+            biomes.add(biome);
+            synchronized (land) {
+                climates.add(climate(biome));
+            }
+            return biomes.size() - 1;
         });
     }
 
@@ -469,7 +509,8 @@ final class FogGround {
             int cx = composedX;
             int cz = composedZ;
             Land from = land;
-            FogConfig.Profile p = profile;
+            Look look = new Look(profile.height, places.count(), climates, climates.get(0));
+            FogPlaces styles = places;
             int g = generation;
             long arrival = known ? arrived : -1L;
             boolean ease = filled && arrived == 0L && now - easeFrom > 0L;
@@ -479,7 +520,7 @@ final class FogGround {
             Fog.WORKER.execute(() -> {
                 try {
                     long start = System.nanoTime();
-                    result = compose(from, p, g, cx, cz, here, ease, arrival);
+                    result = compose(from, look, styles, g, cx, cz, here, ease, arrival);
                     composeMillis = (System.nanoTime() - start) / 1_000_000;
                 } catch (Throwable t) {
                     work = null;
@@ -503,6 +544,7 @@ final class FogGround {
             }
             if (uploadPiece == uploading.changed.length) {
                 dirty |= !uploading.settled;
+                changing &= !uploading.settled || uploading.places != places;
                 shownX = uploading.centreX;
                 shownZ = uploading.centreZ;
                 if (arrived != 0L && uploading.arrived == arrived) {
@@ -540,7 +582,7 @@ final class FogGround {
      * place collects (0 to 1), moisture; the weights of the styles (a biome's density in its own style's); the tint; the
      * share of what falls (rain or snow), the part of it that is snow, the first over a wider stretch.
      */
-    private static Result compose(Land from, FogConfig.Profile p, int g, int cx, int cz, byte atCamera, boolean ease, long arrival) {
+    private static Result compose(Land from, Look look, FogPlaces places, int g, int cx, int cz, byte atCamera, boolean ease, long arrival) {
         int n = SIZE * SIZE;
         int minX = cx - SIZE / 2;
         int minZ = cz - SIZE / 2;
@@ -553,7 +595,7 @@ final class FogGround {
         float[] ground = w.field();
         float[] water = w.field();
         float[] moisture = w.field();
-        int styles = p.styles.size();
+        int styles = look.places;
         float[][] weight = new float[styles][];
         for (int k = 0; k < styles; k++) {
             weight[k] = w.field();
@@ -570,16 +612,14 @@ final class FogGround {
                         known[i] = 1.0F;
                         ground[i] = from.ground[cell];
                         water[i] = from.water[cell];
-                        moisture[i] = from.moisture[cell];
                         falls[i] = from.falls[cell];
-                        int rule = from.rule[cell];
-                        int style = p.styleOf(rule);
-                        if (style >= 0) {
-                            weight[style][i] = p.densityOf(rule);
+                        Climate climate = look.climates.get(from.biome[cell]);
+                        moisture[i] = climate.moisture;
+                        if (climate.place >= 0) {
+                            weight[climate.place][i] = climate.density;
                         }
-                        float[] color = p.colorOf(rule);
                         for (int c = 0; c < 3; c++) {
-                            tint[c][i] = color[c];
+                            tint[c][i] = climate.color[c];
                         }
                     }
                 }
@@ -623,21 +663,21 @@ final class FogGround {
                 float mean = wide[i] > 1e-3F ? around[i] / wide[i] : 64.0F;
                 float here = near[i] > 1e-3F ? local[i] / near[i] : mean;
                 float wet = middle[i] > 1e-3F ? water[i] / middle[i] : 0.0F;
-                float damp = middle[i] > 1e-3F ? moisture[i] / middle[i] : p.moisture;
+                float damp = middle[i] > 1e-3F ? moisture[i] / middle[i] : look.unknown.moisture;
                 float below = Math.max(mean - here, 0.0F);
                 float above = Math.max(here - mean, 0.0F);
                 float total = clamp(damp * 0.85F + wet * 0.5F);
                 // Flat land keeps a thin layer, a hollow 20 blocks deep or a lake fills up, a ridge sheds it; dry land has none
                 float collects = clamp(0.35F + below / 20.0F + 0.35F * wet);
                 float amount = smooth(clamp((total - 0.08F) / 0.5F)) * collects * (float) Math.exp(-above / 14.0F);
-                float top = here + p.height * (5.0F + 8.0F * total + 5.0F * wet + 0.65F * Math.min(below, 48.0F));
+                float top = here + look.height * (5.0F + 8.0F * total + 5.0F * wet + 0.65F * Math.min(below, 48.0F));
                 value[0] = top;
                 value[1] = here;
                 value[2] = amount;
                 value[3] = total;
                 boolean land = middle[i] > 1e-3F;
                 for (int k = 0; k < styles; k++) {
-                    value[4 + k] = land ? weight[k][i] / middle[i] : k == p.style ? 1.0F : 0.0F;
+                    value[4 + k] = land ? weight[k][i] / middle[i] : k == look.unknown.place ? 1.0F : 0.0F;
                 }
                 for (int c = 0; c < 3; c++) {
                     value[12 + c] = land ? tint[c][i] / middle[i] : 1.0F;
@@ -674,7 +714,7 @@ final class FogGround {
                 }
             }
         }
-        return new Result(g, cx, cz, arrival, w.texels, changed, settled);
+        return new Result(g, places, cx, cz, arrival, w.texels, changed, settled);
     }
 
     /**
@@ -809,14 +849,8 @@ final class FogGround {
                 filled ? "ready" : "filling", chunksRead, tilesRead, maps, (long) piecesSent * SIZE * ROWS * 8 >> 20, composeMillis);
     }
 
-    /** Dev checks: what the texture must hold (half floats, slice after slice); null without a map or while the next is made. */
-    static short[] texelsForChecks() {
-        Work w = work;
-        return w == null || !filled || uploading != null || result != null || composing.get() ? null : w.texels;
-    }
-
     /** The shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint and 1, what falls: {share, snow, wide, 0}), or null. */
-    static float[] valueForChecks(int blockX, int blockZ) {
+    static float[] valuesAt(int blockX, int blockZ) {
         Work w = work;
         int cell = cell(blockX >> 4, blockZ >> 4);
         return w == null || !filled ? null : Arrays.copyOfRange(w.shown, cell * VALUES, cell * VALUES + VALUES);

@@ -1,0 +1,24 @@
+// Your cloud settings, for a shader pack that draws Shaders Companion's clouds (ABZA Shader: Volumetric Cloudscapes).
+// Only what you change goes in here. Everything else follows the mod's own settings, which are listed with what they do in
+// shaderscompanion/clouds-defaults.json (written again at every start).
+//
+// The file is read again when you save it. The chat says what is wrong with it and where;
+// /shaderscompanion clouds status lists everything.
+//
+// Dimensions: the mod has clouds for minecraft:overworld and abza:eden. You can add any other by its id, such as
+// "twilightforest:twilight_forest": {}, which starts with the overworld's settings. ABZA Shader draws no clouds in the
+// Nether, the End and worlds without air. A dimension set to false keeps the shader pack's own clouds.
+//
+// Lists (biomes) take the place of the built-in list. To keep the built-in rules, put "built-in" where they should go.
+//
+// An example: a lower layer in the overworld, slower wind, and more clouds over the desert.
+//   "minecraft:overworld": {
+//     "base": 160,
+//     "wind": { "speed": 2 },
+//     "biomes": [ { "match": ["minecraft:desert"], "coverage": 0.3 }, "built-in" ]
+//   }
+{
+  "format": 2,
+  "dimensions": {
+  }
+}

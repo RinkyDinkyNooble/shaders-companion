@@ -85,8 +85,7 @@ public final class Clouds {
     // The link
     private static ClientLevel level;
     private static CloudConfig.Profile profile;
-    private static int configVersion = -1;
-    private static int ticks;
+    private static final LiveSettings<CloudConfig> settings = new LiveSettings<>(CloudConfig.FILE, CloudConfig::notHere);
 
     // This frame's wind and clock
     private static double offsetX;
@@ -109,10 +108,6 @@ public final class Clouds {
     private static int framesSummed;
     private static double frameMillisAverage;
     private static long windowStart;
-    private static final long[] partMax = new long[3];
-    private static final long[] partMaxShown = new long[3];
-    /** A dev check's switch: biomes from the loaded chunks only, as in multiplayer. */
-    private static boolean loadedChunksOnly;
 
     private Clouds() {
     }
@@ -130,7 +125,7 @@ public final class Clouds {
         shapeTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
         detailTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
-        CloudConfig.load();
+        CloudConfig.FILE.load();
     }
 
     private static ResourceLocation id(String path) {
@@ -171,8 +166,6 @@ public final class Clouds {
             frameNanosMax = 0;
             frameNanosSum = 0;
             framesSummed = 0;
-            System.arraycopy(partMax, 0, partMaxShown, 0, partMax.length);
-            java.util.Arrays.fill(partMax, 0L);
         }
     }
 
@@ -183,10 +176,11 @@ public final class Clouds {
 
     private static void work(Minecraft mc, Camera camera, float partialTick) {
         updateNoise();
-        String dimension = mc.level.dimension().location().toString();
-        CloudConfig.Profile p = CloudConfig.profile(dimension);
-        if (!feature.linked() || level != mc.level || configVersion != CloudConfig.version() || p != profile) {
+        CloudConfig.Profile p = CloudConfig.FILE.get().dimensions().of(LevelCalls.dimension(mc.level));
+        if (!feature.linked() || level != mc.level || (p == null) != (profile == null)) {
             start(mc.level, p);
+        } else if (p != profile) {
+            change(p);
         }
         double seconds = WorldClock.seconds();
         rain = mc.level.getRainLevel(partialTick);
@@ -202,9 +196,7 @@ public final class Clouds {
             lastOffsetX = offsetX;
             lastOffsetZ = offsetZ;
             Vec3 position = camera.getPosition();
-            long mapStart = System.nanoTime();
             CloudClimate.frame(position.x, position.z, rain, thunder);
-            long wakesStart = System.nanoTime();
             CloudDisturbance.place(position.x - offsetX, position.y, position.z - offsetZ, p.base, p.top);
             if (CloudDisturbance.pending()) {
                 try (PixelTransfer transfer = PixelTransfer.save3D()) {
@@ -213,37 +205,20 @@ public final class Clouds {
             } else {
                 CloudDisturbance.boxesLastFrame = 0;
             }
-            long wakesEnd = System.nanoTime();
-            part(0, wakesStart - mapStart);
-            part(1, wakesEnd - wakesStart);
         } else {
             offsetX = 0.0;
             offsetZ = 0.0;
         }
-        long infoStart = System.nanoTime();
         writeInfo(noiseReady ? MAGIC : 0.0F, noiseReady ? p : null);
-        part(2, System.nanoTime() - infoStart);
-        running = statusLine(p, dimension);
+        running = statusLine(p);
     }
 
-    /** The most a part of the frame took this second: 0 the map, 1 the wakes, 2 the info texture. */
-    private static void part(int part, long nanos) {
-        partMax[part] = Math.max(partMax[part], nanos);
-    }
-
-    /** A new link, dimension or config: the map and the wakes start over. */
+    /** Another world, or the first frame the pack reads the clouds: the map and the wakes start over. */
     private static void start(ClientLevel world, CloudConfig.Profile p) {
         feature.link();
         level = world;
         profile = p;
-        configVersion = CloudConfig.version();
-        lastOffsetX = Double.NaN;
-        lastOffsetZ = Double.NaN;
-        lastStampSeconds = Double.NaN;
-        CloudDisturbance.clear();
-        if (p != null) {
-            CloudConfig.reportUnknownBiomes(p, world.registryAccess());
-        }
+        forgetWakes();
         if (!disturbAllocated) {
             disturbAllocated = true;
             try (PixelTransfer transfer = PixelTransfer.save3D()) {
@@ -254,10 +229,27 @@ public final class Clouds {
         }
         if (p != null) {
             MAP.allocate(CloudClimate.SIZE, CloudClimate.SIZE);
-            CloudClimate.start(p, world, loadedChunksOnly);
+            CloudClimate.start(p, world);
         } else {
             CloudClimate.stop();
         }
+    }
+
+    /** Other settings for the same world, shown at once but for the map, which is worked out again bit by bit. */
+    private static void change(CloudConfig.Profile p) {
+        if (p.windHeading != profile.windHeading || p.windSpeed != profile.windSpeed) {
+            // How far the clouds have drifted is the wind times the world's time: with another wind they are elsewhere
+            forgetWakes();
+        }
+        profile = p;
+        CloudClimate.change(p, level);
+    }
+
+    private static void forgetWakes() {
+        lastOffsetX = Double.NaN;
+        lastOffsetZ = Double.NaN;
+        lastStampSeconds = Double.NaN;
+        CloudDisturbance.clear();
     }
 
     /** The info says the clouds aren't kept; the next frame with work starts over, noise that wasn't all there too. */
@@ -277,8 +269,8 @@ public final class Clouds {
     }
 
     private static void tick() {
-        if (++ticks % 40 == 0 && CloudConfig.changedOnDisk()) {
-            CloudConfig.load();
+        if (Config.CLOUDS.get()) {
+            settings.tick();
         }
         Minecraft mc = Minecraft.getInstance();
         CloudConfig.Profile p = profile;
@@ -460,15 +452,15 @@ public final class Clouds {
 
     // Status, commands and checks
 
-    private static String statusLine(CloudConfig.Profile p, String dimension) {
+    private static String statusLine(CloudConfig.Profile p) {
         String noiseState = noiseReady ? "noise ready (" + noiseMillis + " ms to make)" : noise != null ? "noise uploading" : "noise being made";
         String cost = String.format(Locale.ROOT, "render thread %.3f ms a frame (most %.3f in the last second), wakes %.3f ms a tick", frameMillisAverage,
                 frameNanosMaxShown / 1.0e6, CloudDisturbance.tickNanos / 1.0e6);
         if (p == null) {
-            return "no profile for " + dimension + " in " + CloudConfig.FILE + ": the shader pack's own clouds (enabled 0); " + noiseState + "; " + cost;
+            return "none in " + LevelCalls.dimension(level) + " (" + CloudConfig.FILE.fileName() + "): the shader pack's own clouds; " + noiseState + "; " + cost;
         }
-        return String.format(Locale.ROOT, "%s %s; %s; %s; wakes: %d entities carved %d texels last tick, %d boxes uploaded last frame; %s",
-                noiseReady ? "for the shader pack:" : "starting (the pack's own clouds until the noise is up):", p.describe(), CloudClimate.status(), noiseState,
+        return String.format(Locale.ROOT, "%s %s, %s; %s; %s; wakes: %d entities carved %d texels last tick, %d boxes uploaded last frame; %s",
+                noiseReady ? "for the shader pack:" : "starting (the pack's own clouds until the noise is up):", LevelCalls.dimension(level), p.describe(), CloudClimate.status(), noiseState,
                 CloudDisturbance.entitiesLastTick, CloudDisturbance.stampsLastTick, CloudDisturbance.boxesLastFrame, cost);
     }
 
@@ -476,52 +468,26 @@ public final class Clouds {
     public static List<String> statusLines() {
         List<String> lines = new ArrayList<>();
         lines.add("Clouds: " + status());
-        lines.add("Config: " + CloudConfig.FILE + ", profiles: " + (CloudConfig.profiles().isEmpty() ? "none" : String.join(", ", CloudConfig.profiles().keySet()))
-                + (CloudConfig.problems().isEmpty() ? "" : "; " + CloudConfig.problems().size() + " problems, the first: " + CloudConfig.problems().get(0)));
+        lines.addAll(settings.status(CloudConfig.FILE.get().dimensions()));
         if (feature.linked()) {
-            lines.add("Info: " + infoForChecks());
+            lines.add("Info: " + infoText());
         }
         return lines;
     }
 
     /** {@code /shaderscompanion clouds reload}. */
     public static String reload() {
-        return CloudConfig.load();
+        return CloudConfig.FILE.reload();
     }
 
-    /** The info texture's eight texels as last written, for the checks and the status command. */
-    public static String infoForChecks() {
+    /** The info texture's eight texels as last written, for the status command and the dump. */
+    public static String infoText() {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < INFO_WIDTH; i++) {
             text.append(i == 0 ? "" : " | ").append("t").append(i).append(String.format(Locale.ROOT, " (%.3f, %.3f, %.3f, %.3f)", info[i * 4], info[i * 4 + 1],
                     info[i * 4 + 2], info[i * 4 + 3]));
         }
         return text.toString();
-    }
-
-    /** The texel a check reads: index 0 to 31 of the info texture as last written. */
-    public static float infoValueForChecks(int index) {
-        return info[index];
-    }
-
-    /** Dev checks: biomes from the loaded chunks only (the multiplayer path) from the next start on. */
-    public static void loadedChunksOnlyForChecks(boolean on) {
-        loadedChunksOnly = on;
-        configVersion = -1;
-    }
-
-    /** The layer of a dimension's profile, (base, top), or null without one: for the dev scene. */
-    public static float[] layerForChecks(String dimension) {
-        CloudConfig.Profile p = CloudConfig.profile(dimension);
-        return p == null ? null : new float[]{p.base, p.top};
-    }
-
-    /** One line for the dev checks: the map's fill, the wakes, the costs. */
-    public static String checksLine() {
-        return String.format(Locale.ROOT, "map %d%% (filled in %d ms; %s), noise %s, wakes %d entities %d texels last tick (%d carved now, %d in all), render thread %.3f ms a frame (most %.3f; parts most map %.3f, wakes %.3f, info %.3f), wakes %.3f ms a tick",
-                CloudClimate.filledPercent(), CloudClimate.fillMillis(), CloudClimate.status(), noiseReady ? "ready (" + noiseMillis + " ms)" : "not ready",
-                CloudDisturbance.entitiesLastTick, CloudDisturbance.stampsLastTick, CloudDisturbance.carvedTexels(), CloudDisturbance.stampsTotal, frameMillisAverage,
-                frameNanosMaxShown / 1.0e6, partMaxShown[0] / 1.0e6, partMaxShown[1] / 1.0e6, partMaxShown[2] / 1.0e6, CloudDisturbance.tickNanos / 1.0e6);
     }
 
     /**
@@ -545,7 +511,7 @@ public final class Clouds {
             Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
             save(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, CloudDisturbance.SZ, 2, new File(folder, prefix + "-disturb.png"));
         }
-        ShadersCompanion.LOGGER.info("Shaders Companion clouds: dumped as screenshots/{}-*.png; {}", prefix, infoForChecks());
+        ShadersCompanion.LOGGER.info("Shaders Companion clouds: dumped as screenshots/{}-*.png; {}", prefix, infoText());
         return prefix;
     }
 

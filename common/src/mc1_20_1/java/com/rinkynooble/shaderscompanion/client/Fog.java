@@ -68,8 +68,8 @@ public final class Fog {
     private static final Feature feature = new Feature("World-Space Fog", Config.FOG, new TextureDemand(CompanionTexture.FOG), Fog::unlink);
     private static ClientLevel level;
     private static FogConfig.Profile profile;
-    private static int configVersion = -1;
-    private static int ticks;
+    private static FogPlaces places;
+    private static final LiveSettings<FogConfig> settings = new LiveSettings<>(FogConfig.FILE, FogConfig::notHere);
     /** How wet the ground is from rain, 0 to 1 (NaN: take the rain's as it is, on joining). */
     private static double wetness = Double.NaN;
     private static double lastSeconds;
@@ -94,7 +94,7 @@ public final class Fog {
         FogGround.register();
         FogNear.register();
         FogFlow.register();
-        FogConfig.load();
+        FogConfig.FILE.load();
     }
 
     /**
@@ -130,22 +130,14 @@ public final class Fog {
     }
 
     private static void work(Minecraft mc, Camera camera, float partialTick) {
-        String dimension = mc.level.dimension().location().toString();
-        FogConfig.Profile p = FogConfig.profile(dimension);
-        if (!feature.linked() || level != mc.level || configVersion != FogConfig.version()) {
-            if (level != mc.level) {
-                wetness = Double.NaN;
-                FogFlow.reset();
-            }
-            feature.link();
-            level = mc.level;
+        FogConfig.Profile p = FogConfig.FILE.get().dimensions().of(LevelCalls.dimension(mc.level));
+        if (!feature.linked() || level != mc.level || (p == null) != (profile == null)) {
+            start(mc.level, p);
+        } else if (p != profile) {
+            // Other settings for the same place: shown at once, but for what the ground map holds, which the next maps ease in
             profile = p;
-            configVersion = FogConfig.version();
-            if (p != null) {
-                FogGround.start(p, mc.level);
-            } else {
-                FogGround.stop();
-            }
+            places = new FogPlaces(p.styles(), places);
+            FogGround.change(p, places);
         }
         if (p == null) {
             writeInfo(0.0F, null, null, partialTick);
@@ -153,6 +145,9 @@ public final class Fog {
         }
         Vec3 at = camera.getPosition();
         FogGround.frame(at.x, at.z);
+        if (FogGround.changed()) {
+            places.forgetUnused();
+        }
         FogNear.update(Mth.floor(at.x) >> 4, Mth.floor(at.y) >> 4, Mth.floor(at.z) >> 4);
         updateWeather(mc.level, at, partialTick);
         double seconds = WorldClock.seconds();
@@ -160,17 +155,34 @@ public final class Fog {
         writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, camera, partialTick);
     }
 
-    /** For the debug overlay, the status command and the dev checks. */
+    /** Another world, or the first frame the pack reads the fog. */
+    private static void start(ClientLevel world, FogConfig.Profile p) {
+        if (level != world) {
+            wetness = Double.NaN;
+            FogFlow.reset();
+        }
+        feature.link();
+        level = world;
+        profile = p;
+        if (p == null) {
+            FogGround.stop();
+        } else {
+            places = new FogPlaces(p.styles(), null);
+            FogGround.start(p, places, world);
+        }
+    }
+
+    /** For the debug overlay and the status command. */
     public static String status() {
         if (feature.off() != null) {
             return feature.off();
         }
         if (profile == null) {
-            return "no profile for " + level.dimension().location() + " in " + FogConfig.FILE + ": the shader pack's own fog";
+            return "none in " + LevelCalls.dimension(level) + " (" + FogConfig.FILE.fileName() + "): the shader pack's own fog";
         }
         return String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
-                level.dimension().location(), hour(profile.hours, time) * 100.0F, amount(profile.hours) * 100.0F, rain, thunder, wetness * 100.0,
-                profile.styles.isEmpty() ? "none" : String.join(", ", profile.styles.stream().map(FogConfig.Style::name).toList()),
+                LevelCalls.dimension(level), hour(profile.hours, time) * 100.0F, amount(profile.hours) * 100.0F, rain, thunder, wetness * 100.0,
+                profile.styles().isEmpty() ? "none" : String.join(", ", profile.styles().stream().map(FogConfig.Style::name).toList()),
                 FogGround.status(), Lattice.kept() ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
     }
 
@@ -252,7 +264,7 @@ public final class Fog {
         t[3] = magic != 0.0F && Lattice.kept() ? FogNear.width() : 0.0F;
         if (p != null) {
             double seconds = WorldClock.seconds();
-            t[4] = p.styles.size();
+            t[4] = places.count();
             t[5] = (float) wrap(seconds, 4096.0);
             t[6] = Double.isNaN(wetness) ? 0.0F : (float) wetness;
             t[7] = p.lampGlow;
@@ -276,8 +288,10 @@ public final class Fog {
             t[32] = rain;
             t[33] = thunder;
             writeCabin(t, camera, partialTick);
-            for (int s = 0; s < p.styles.size(); s++) {
-                writeStyle(t, (1 + s) * INFO_WIDTH * 4, p, p.styles.get(s), seconds);
+            for (int s = 0; s < places.count(); s++) {
+                if (places.style(s) != null) {
+                    writeStyle(t, (1 + s) * INFO_WIDTH * 4, p, places.style(s), seconds);
+                }
             }
         }
         if (infoBuffer == null) {
@@ -292,8 +306,8 @@ public final class Fog {
     private static void writeCabin(float[] t, Camera camera, float partialTick) {
         Entity rider = camera.getEntity();
         Entity vehicle = rider == null ? null : rider.getVehicle();
-        FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.cabin(vehicle);
-        if (cabin == null || Math.min(cabin.width(), Math.min(cabin.height(), cabin.length())) <= 0.0F) {
+        FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.FILE.get().cabin(vehicle);
+        if (cabin == null) {
             return;
         }
         Vec3 middle = rider.getEyePosition(partialTick).subtract(camera.getPosition());
@@ -396,8 +410,8 @@ public final class Fog {
     }
 
     private static void tick() {
-        if (++ticks % 40 == 0 && FogConfig.changedOnDisk()) {
-            FogConfig.load();
+        if (Config.FOG.get()) {
+            settings.tick();
         }
         Minecraft mc = Minecraft.getInstance();
         if (feature.linked() && profile != null && mc.level != null && mc.level == level) {
@@ -409,15 +423,14 @@ public final class Fog {
     public static List<String> statusLines() {
         List<String> lines = new ArrayList<>();
         lines.add("Fog: " + status());
-        lines.add("Config: " + FogConfig.FILE + ", profiles: " + (FogConfig.profiles().isEmpty() ? "none" : String.join(", ", FogConfig.profiles().keySet()))
-                + (FogConfig.problems().isEmpty() ? "" : "; " + FogConfig.problems().size() + " problems, the first: " + FogConfig.problems().get(0)));
+        lines.addAll(settings.status(FogConfig.FILE.get().dimensions()));
         if (feature.linked() && profile != null) {
             lines.add("Here: " + here());
         }
         return lines;
     }
 
-    /** What the fog's textures hold where the camera is, for the status command and the dev checks. */
+    /** What the fog's textures hold where the camera is, for the status command. */
     public static String here() {
         return at(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())
                 + (Float.isNaN(rainHere) ? "; the rain at the camera not known yet" : String.format(Locale.ROOT, "; the rain at the camera %.3f", rainHere));
@@ -428,13 +441,13 @@ public final class Fog {
         int x = Mth.floor(at.x);
         int y = Mth.floor(at.y);
         int z = Mth.floor(at.z);
-        float[] map = FogGround.valueForChecks(x, z);
-        int[] near = FogNear.texelForChecks(x, y, z);
-        float[] flow = FogFlow.valueForChecks(x, y, z);
+        float[] map = FogGround.valuesAt(x, z);
+        int[] near = FogNear.valuesAt(x, y, z);
+        float[] flow = FogFlow.valuesAt(x, y, z);
         StringBuilder styles = new StringBuilder();
-        for (int s = 0; map != null && profile != null && s < profile.styles.size(); s++) {
-            if (map[4 + s] > 0.005F) {
-                styles.append(String.format(Locale.ROOT, ", %s %.2f", profile.styles.get(s).name(), map[4 + s]));
+        for (int s = 0; map != null && profile != null && s < places.count(); s++) {
+            if (places.style(s) != null && map[4 + s] > 0.005F) {
+                styles.append(String.format(Locale.ROOT, ", %s %.2f", places.style(s).name(), map[4 + s]));
             }
         }
         return (map == null ? "map not ready" : String.format(Locale.ROOT, "ground %.1f, mist up to %.1f, collects %.2f, moisture %.2f%s", map[1], map[0], map[2], map[3], styles))
@@ -452,7 +465,7 @@ public final class Fog {
 
     /** {@code /shaderscompanion fog reload}. */
     public static String reload() {
-        return FogConfig.load();
+        return FogConfig.FILE.reload();
     }
 
     /** {@code /shaderscompanion fog dump}: the ground map around the camera as two PNGs in screenshots, -map and -rain; returns the first's name. */

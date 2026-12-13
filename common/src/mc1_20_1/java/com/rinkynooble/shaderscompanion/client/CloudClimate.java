@@ -32,13 +32,13 @@ import org.lwjgl.system.MemoryUtil;
  * of the profile's blend radius or finer) and blurred with a Gaussian (sigma half the blend radius), then interpolated
  * to the texels. Biomes: in singleplayer the integrated server's biome source for any column (its climate noise, no
  * chunk generation), on the worker; otherwise the client's loaded chunks, read on the main thread within a budget, and
- * the profile's default elsewhere. Each biome takes the first biome rule that matches it, and its own climate for what
- * the rule leaves out (or has no rule): coverage from its downfall, type from its temperature. Sampled at the layer's
- * base height (clamped to the build height), so mountains and caves don't change the climate.
+ * the profile's default elsewhere. What a biome has is the profile's matter ({@link CloudConfig.Profile#of}). Sampled at
+ * the layer's base height (clamped to the build height), so mountains and caves don't change the climate.
  * <p>
- * The whole map starts over (the default climate, then every tile again) when the dimension or the config changes;
- * every tile is worked out again (without sampling again) when the rain or thunder level passes a quarter step, as
- * storm darkness follows them where it rains or snows; in multiplayer the tiles around a newly read chunk again.
+ * The whole map starts over (the default climate, then every tile again) in another dimension. Other settings
+ * ({@link #change}) and the rain or thunder level passing a quarter step (storm darkness follows them where it rains or
+ * snows) have every tile worked out again from the biomes known, each shown as it was until then; in multiplayer a newly
+ * read chunk the tiles around it.
  */
 final class CloudClimate {
     static final int SIZE = 512;
@@ -60,14 +60,17 @@ final class CloudClimate {
     private static final float RAIN_STORM = 0.3F;
     private static final float THUNDER_STORM = 0.3F;
 
-    /** A fill's fixed inputs: the profile, where biomes come from, the sampling grid and the blur. */
-    record Setup(int generation, CloudConfig.Profile profile, ServerLevel server, int sampleY, int cell, int kernel, float[] weights, String dimension) {
+    /**
+     * A fill's fixed inputs: the profile, where biomes come from, the sampling grid and the blur. {@code world} is the first
+     * generation in the same world: biomes sampled since then still hold.
+     */
+    record Setup(int generation, int world, CloudConfig.Profile profile, ServerLevel server, int sampleY, int cell, int kernel, float[] weights, String dimension) {
     }
 
     private record TileResult(long key, int generation, int rain, int stamp, byte[] rgba) {
     }
 
-    private record Sample(int generation, int cellX, int cellZ, Holder<Biome> biome) {
+    private record Sample(int world, int cell, int cellX, int cellZ, Holder<Biome> biome) {
     }
 
     // Render thread
@@ -111,23 +114,55 @@ final class CloudClimate {
     private static Setup ringSetup;
     private static int ringSide;
     private static long[] ringKey;
-    private static short[] ringClimate;
-    private static final List<float[]> climates = new ArrayList<>();
+    /** Per cell its biome's place in {@link #biomes}. */
+    private static short[] ringBiome;
+    /** The biomes sampled, null first for where none is known, and what each has with the setup's profile. */
+    private static final List<Holder<Biome>> biomes = new ArrayList<>();
     private static final Map<Biome, Short> biomeIndex = new IdentityHashMap<>();
+    private static final List<float[]> climates = new ArrayList<>();
 
     private CloudClimate() {
     }
 
     // Render thread
 
-    /**
-     * A new fill (dimension, config): the texture all default climate, every tile again (render thread). With
-     * {@code loadedChunksOnly} (a dev check) the biomes come from the loaded chunks as in multiplayer.
-     */
-    static void start(CloudConfig.Profile profile, ClientLevel level, boolean loadedChunksOnly) {
+    /** A new world: the texture all default climate, every tile again (render thread). */
+    static void start(CloudConfig.Profile profile, ClientLevel level) {
         Minecraft mc = Minecraft.getInstance();
-        ServerLevel server = !loadedChunksOnly && mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null
-                ? mc.getSingleplayerServer().getLevel(level.dimension()) : null;
+        ServerLevel server = mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null ? mc.getSingleplayerServer().getLevel(level.dimension()) : null;
+        begin(profile, level, server, currentGeneration + 1);
+        Arrays.fill(heldKey, NONE);
+        samples.clear();
+        sampledCells.clear();
+        cameraColour = null;
+        System.arraycopy(profile.color, 0, shownColour, 0, 3);
+        // Every texel the default climate until its tile is worked out
+        byte[] fallback = bytes(floats(profile.of(null)), 0.0F);
+        for (int i = 0; i < SIZE * SIZE; i++) {
+            System.arraycopy(fallback, 0, cpu, i * 4, 4);
+        }
+        ByteBuffer all = MemoryUtil.memAlloc(SIZE * SIZE * 4);
+        try (PixelTransfer transfer = PixelTransfer.bind2D(Clouds.MAP.glId())) {
+            all.put(cpu).flip();
+            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, all);
+        } finally {
+            MemoryUtil.memFree(all);
+        }
+        ShadersCompanion.LOGGER.info("Shaders Companion clouds: climate map for {} from {}, biomes every {} blocks at y {}, blend radius {} ({} cells each way)",
+                setup.dimension, server != null ? "the integrated server's biome source" : "the loaded chunks", setup.cell, setup.sampleY, profile.blend, setup.kernel);
+    }
+
+    /** Other settings for the same world: every tile is worked out again from the biomes known, and shown as it was until then. */
+    static void change(CloudConfig.Profile profile, ClientLevel level) {
+        Setup before = setup;
+        begin(profile, level, before.server, before.world);
+        if (setup.cell != before.cell) {
+            // Another grid: the loaded chunks are read again for it
+            sampledCells.clear();
+        }
+    }
+
+    private static void begin(CloudConfig.Profile profile, ClientLevel level, ServerLevel server, int world) {
         int sampleY = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, Math.round(profile.base)));
         int cell = profile.blend < 128.0F ? 32 : profile.blend < 256.0F ? 64 : 128;
         float sigma = profile.blend * 0.5F / cell;
@@ -142,38 +177,19 @@ final class CloudClimate {
             weights[k] /= total;
         }
         int generation = currentGeneration + 1;
-        setup = new Setup(generation, profile, server, sampleY, cell, kernel, weights, profile.dimension);
+        setup = new Setup(generation, world, profile, server, sampleY, cell, kernel, weights, LevelCalls.dimension(level));
         currentGeneration = generation;
-        Arrays.fill(heldKey, NONE);
         Arrays.fill(flightKey, NONE);
         Arrays.fill(wantStamp, 0);
         inFlight = 0;
         results.clear();
         dirtyTiles.clear();
-        samples.clear();
-        sampledCells.clear();
-        cameraColour = null;
-        System.arraycopy(profile.color, 0, shownColour, 0, 3);
-        // Every texel the default climate until its tile is worked out
-        byte[] fallback = bytes(climateOf(profile.fallback, true, profile.color), 0.0F);
-        for (int i = 0; i < SIZE * SIZE; i++) {
-            System.arraycopy(fallback, 0, cpu, i * 4, 4);
-        }
-        ByteBuffer all = MemoryUtil.memAlloc(SIZE * SIZE * 4);
-        try (PixelTransfer transfer = PixelTransfer.bind2D(Clouds.MAP.glId())) {
-            all.put(cpu).flip();
-            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, all);
-        } finally {
-            MemoryUtil.memFree(all);
-        }
         filled = 0;
         fillStart = System.nanoTime();
         fillDoneNanos = -1;
         workerNanos.set(0);
         biomeSamples.set(0);
         tilesWorked.set(0);
-        ShadersCompanion.LOGGER.info("Shaders Companion clouds: climate map for {} from {}, biomes every {} blocks at y {}, blend radius {} ({} cells each way)",
-                profile.dimension, server != null ? "the integrated server's biome source" : "the loaded chunks", cell, sampleY, profile.blend, kernel);
     }
 
     /**
@@ -193,7 +209,8 @@ final class CloudClimate {
         if (ringSetup != null && ringSetup.generation != currentGeneration) {
             ringSetup = null;
             ringKey = null;
-            ringClimate = null;
+            ringBiome = null;
+            biomes.clear();
             climates.clear();
             biomeIndex.clear();
         }
@@ -343,7 +360,7 @@ final class CloudClimate {
                 if (chunk == null) {
                     continue;
                 }
-                samples.add(new Sample(s.generation, cx, cz, chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(s.sampleY), QuartPos.fromBlock(z))));
+                samples.add(new Sample(s.world, cell, cx, cz, chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(s.sampleY), QuartPos.fromBlock(z))));
                 sampledCells.add(cellKey);
                 samplesLastTick++;
             }
@@ -381,14 +398,6 @@ final class CloudClimate {
         return String.format("map %d%% (%d of %d tiles%s, %s)", filled * 100 / SLOTS, filled, SLOTS,
                 fillDoneNanos >= 0 ? String.format(", filled in %d ms", fillDoneNanos / 1_000_000) : inFlight > 0 ? ", " + inFlight + " being worked out" : "",
                 s.server != null ? "biomes from the integrated server" : "biomes from loaded chunks, " + sampledCells.size() + " read");
-    }
-
-    static long fillMillis() {
-        return fillDoneNanos < 0 ? -1 : fillDoneNanos / 1_000_000;
-    }
-
-    static int filledPercent() {
-        return filled * 100 / SLOTS;
     }
 
     /**
@@ -489,7 +498,7 @@ final class CloudClimate {
             for (int dz = -k; dz <= k; dz++) {
                 for (int dx = -k; dx <= k; dx++) {
                     float w = s.weights[Math.abs(dx)] * s.weights[Math.abs(dz)];
-                    float[] climate = climates.get(climateAt(s, cx + dx, cz + dz));
+                    float[] climate = climateAt(s, cx + dx, cz + dz);
                     for (int c = 0; c < 3; c++) {
                         sum[c] += climate[5 + c] * w;
                     }
@@ -508,34 +517,60 @@ final class CloudClimate {
         workerNanos.addAndGet(System.nanoTime() - start);
     }
 
-    /** The ring of sampled cells and the climate table, made again for a new setup. */
+    /** Gets the ring of sampled cells and the climate table ready for a setup: in the same world the biomes known stay. */
     private static void prepareRing(Setup s) {
         if (ringSetup == s) {
             return;
         }
+        Setup before = ringSetup;
+        long[] keys = ringKey;
+        short[] sampled = ringBiome;
         ringSetup = s;
         ringSide = SIZE * TEXEL / s.cell + 2 * (s.kernel + 3);
         ringKey = new long[ringSide * ringSide];
-        ringClimate = new short[ringSide * ringSide];
+        ringBiome = new short[ringSide * ringSide];
         Arrays.fill(ringKey, NONE);
+        boolean sameWorld = before != null && before.world == s.world;
+        if (!sameWorld) {
+            biomes.clear();
+            biomeIndex.clear();
+            biomes.add(null);
+        }
         climates.clear();
-        biomeIndex.clear();
-        climates.add(climateOf(s.profile.fallback, true, s.profile.color));
+        biomes.forEach(biome -> climates.add(floats(s.profile.of(biome))));
+        if (sameWorld && (s.server == null || before.sampleY == s.sampleY)) {
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i] != NONE && sampled[i] != 0) {
+                    regrid((int) (keys[i] >> 32) * before.cell, (int) keys[i] * before.cell, before.cell, sampled[i], s.cell);
+                }
+            }
+        }
+    }
+
+    /** A cell of another grid (its lowest block, its size and its biome): the cells of this one whose centre lies in it have its biome. */
+    private static void regrid(int blockX, int blockZ, int size, short biome, int cell) {
+        for (int z = -Math.floorDiv(cell / 2 - blockZ, cell); z * cell + cell / 2 < blockZ + size; z++) {
+            for (int x = -Math.floorDiv(cell / 2 - blockX, cell); x * cell + cell / 2 < blockX + size; x++) {
+                int slot = ringSlot(x, z);
+                ringKey[slot] = key(x, z);
+                ringBiome[slot] = biome;
+            }
+        }
     }
 
     /** Multiplayer samples from the main thread: into the ring, and the tiles around each changed cell worked out again. */
     private static void drainSamples(Setup s) {
         for (Sample sample; (sample = samples.poll()) != null; ) {
-            if (sample.generation != s.generation) {
+            if (sample.world != s.world || sample.cell != s.cell) {
                 continue;
             }
-            short climate = climateIndex(s, sample.biome);
+            short biome = index(s, sample.biome);
             int slot = ringSlot(sample.cellX, sample.cellZ);
             long cellKey = key(sample.cellX, sample.cellZ);
-            boolean changed = ringKey[slot] != cellKey || ringClimate[slot] != climate;
+            boolean changed = ringKey[slot] != cellKey || ringBiome[slot] != biome;
             boolean known = ringKey[slot] == cellKey;
             ringKey[slot] = cellKey;
-            ringClimate[slot] = climate;
+            ringBiome[slot] = biome;
             if (changed && known) {
                 // Tiles whose blur reaches this cell
                 int reach = (s.kernel + 1) * s.cell;
@@ -556,69 +591,42 @@ final class CloudClimate {
         return Math.floorMod(cellZ, ringSide) * ringSide + Math.floorMod(cellX, ringSide);
     }
 
-    /** A cell's climate index, sampled now if the ring doesn't hold it (the default where no biome is known). */
-    private static int climateAt(Setup s, int cellX, int cellZ) {
+    /** What a cell has, its biome sampled now if the ring doesn't hold the cell (the default where no biome is known). */
+    private static float[] climateAt(Setup s, int cellX, int cellZ) {
         int slot = ringSlot(cellX, cellZ);
         long cellKey = key(cellX, cellZ);
-        if (ringKey[slot] == cellKey) {
-            return ringClimate[slot];
-        }
-        short climate = 0;
-        if (s.server != null) {
-            int x = cellX * s.cell + s.cell / 2;
-            int z = cellZ * s.cell + s.cell / 2;
-            try {
-                climate = climateIndex(s, s.server.getUncachedNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(s.sampleY), QuartPos.fromBlock(z)));
-                biomeSamples.incrementAndGet();
-            } catch (RuntimeException e) {
-                climate = 0;
+        if (ringKey[slot] != cellKey) {
+            short biome = 0;
+            if (s.server != null) {
+                int x = cellX * s.cell + s.cell / 2;
+                int z = cellZ * s.cell + s.cell / 2;
+                try {
+                    biome = index(s, s.server.getUncachedNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(s.sampleY), QuartPos.fromBlock(z)));
+                    biomeSamples.incrementAndGet();
+                } catch (RuntimeException e) {
+                    biome = 0;
+                }
             }
+            ringKey[slot] = cellKey;
+            ringBiome[slot] = biome;
         }
-        ringKey[slot] = cellKey;
-        ringClimate[slot] = climate;
-        return climate;
+        return climates.get(ringBiome[slot]);
     }
 
-    private static short climateIndex(Setup s, Holder<Biome> biome) {
-        Short index = biomeIndex.get(biome.value());
-        if (index != null) {
-            return index;
-        }
-        short added = (short) Math.min(climates.size(), Short.MAX_VALUE);
-        if (added == Short.MAX_VALUE) {
-            return 0;
-        }
-        climates.add(climateOf(s.profile, biome));
-        biomeIndex.put(biome.value(), added);
-        return added;
+    /** A biome's place in {@link #biomes}. */
+    private static short index(Setup s, Holder<Biome> biome) {
+        return biomeIndex.computeIfAbsent(biome.value(), value -> {
+            biomes.add(biome);
+            climates.add(floats(s.profile.of(biome)));
+            return (short) (biomes.size() - 1);
+        });
     }
 
-    /** A biome's climate: its first matching rule, and its own climate for what the rule leaves out. */
-    private static float[] climateOf(CloudConfig.Profile profile, Holder<Biome> biome) {
-        Biome.ClimateSettings settings = biome.value().getModifiedClimateSettings();
-        float downfall = Math.max(0.0F, Math.min(1.0F, settings.downfall()));
-        boolean precipitation = settings.hasPrecipitation();
-        float coverage = Math.min(1.0F, 0.1F + 0.6F * downfall) * (precipitation ? 1.0F : 0.5F);
-        float warmth = Math.max(0.0F, Math.min(1.0F, (settings.temperature() - 0.15F) / 0.85F));
-        float type = 0.15F + 0.45F * warmth + 0.4F * warmth * downfall;
-        float density = 1.0F;
-        float storm = 0.0F;
-        float[] color = profile.color;
-        for (CloudConfig.Rule rule : profile.rules) {
-            if (rule.matches(biome)) {
-                coverage = Float.isNaN(rule.coverage()) ? coverage : rule.coverage();
-                type = Float.isNaN(rule.type()) ? type : rule.type();
-                density = Float.isNaN(rule.density()) ? density : rule.density();
-                storm = Float.isNaN(rule.storm()) ? storm : rule.storm();
-                color = rule.color() == null ? color : rule.color();
-                break;
-            }
-        }
-        return new float[]{coverage, type, density, storm, precipitation ? 1.0F : 0.0F, color[0], color[1], color[2]};
-    }
-
-    private static float[] climateOf(CloudConfig.Climate climate, boolean precipitation, float[] color) {
-        return new float[]{climate.coverage(), climate.type(), climate.density(), climate.storm(), precipitation ? 1.0F : 0.0F, color[0], color[1], color[2]};
+    /** Coverage, type, density, storm, 1 where it rains or snows, and the tint. */
+    private static float[] floats(CloudConfig.BiomeClouds clouds) {
+        CloudConfig.Climate climate = clouds.climate();
+        return new float[]{climate.coverage(), climate.type(), climate.density(), climate.storm(), clouds.rains() ? 1.0F : 0.0F, clouds.color()[0], clouds.color()[1],
+                clouds.color()[2]};
     }
 
     /** One texel's RGBA8: coverage, type, density / 2, storm (with the rain's part where it rains). */
@@ -642,7 +650,7 @@ final class CloudClimate {
         float[] raw = new float[span * span * 4];
         for (int z = 0; z < span; z++) {
             for (int x = 0; x < span; x++) {
-                float[] climate = climates.get(climateAt(s, firstX + x, firstZ + z));
+                float[] climate = climateAt(s, firstX + x, firstZ + z);
                 int i = (z * span + x) * 4;
                 raw[i] = climate[0];
                 raw[i + 1] = climate[1];

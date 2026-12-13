@@ -69,7 +69,6 @@ final class CloudDisturbance {
     static int entitiesLastTick;
     static long tickNanos;
     static int boxesLastFrame;
-    static long stampsTotal;
 
     private CloudDisturbance() {
     }
@@ -209,7 +208,6 @@ final class CloudDisturbance {
                 }
             }
         }
-        stampsTotal += stampsLastTick;
         tickNanos = System.nanoTime() - start;
     }
 
@@ -410,17 +408,6 @@ final class CloudDisturbance {
             }
         }
         return pixels;
-    }
-
-    /** Texels carved now (R above zero), for the checks. */
-    static int carvedTexels() {
-        int count = 0;
-        for (int i = 0; i < data.length; i += 2) {
-            if (data[i] != 0) {
-                count++;
-            }
-        }
-        return count;
     }
 
     // Half floats (values from 0 to 65504; Java 17 has no conversion of its own)

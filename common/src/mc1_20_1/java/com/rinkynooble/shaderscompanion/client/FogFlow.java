@@ -513,8 +513,8 @@ final class FogFlow {
                 viewAcross() == 0 ? "west to east" : "north to south", Math.hypot(windX, windZ));
     }
 
-    /** Dev checks and the status command: the air's movement apart from the wind (blocks a second) and the fog it carries at a block, or null. */
-    static float[] valueForChecks(int x, int y, int z) {
+    /** For the status command: the air's movement apart from the wind (blocks a second) and the fog it carries at a block, or null. */
+    static float[] valuesAt(int x, int y, int z) {
         if (width() == 0 || x < minX || y < minY || z < minZ || x >= minX + width || y >= minY + HEIGHT || z >= minZ + width) {
             return null;
         }
