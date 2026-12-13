@@ -347,7 +347,7 @@ public final class Fog {
             }
             boolean hollows = layer.from() == FogConfig.FROM_HOLLOWS;
             boolean land = layer.from() == FogConfig.FROM_LAND;
-            float reach = layer.thickness() * 0.8F + layer.swell();
+            float reach = layer.thickness() * 2.6F + layer.swell();
             t[at] = layer.from() | Math.round(layer.gathers() * 31.0F) << 2 | Mth.ceil(hollows ? layer.swell() : reach) << 7;
             t[at + 1] = hollows ? amount : land ? layer.height() * p.height : layer.height();
             t[at + 2] = hollows ? layer.thickness() / 12.0F : layer.thickness() * 0.5F;
