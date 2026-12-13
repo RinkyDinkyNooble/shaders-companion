@@ -103,8 +103,7 @@ final class MirrorPlaneSearch {
      * Switches between chosen planes compare shares smoothed this long. A small surface covers a few cells, and a ray
      * landing on the other side of its edge changes its share by a large part from one sweep to the next: on the fast
      * shares, three glass surfaces of 2 to 4 % of the screen traded the one slot about once a second with the camera
-     * still (the dev client's store scene, 2026-11-21), each time switching the reflections on them; smoothed over half
-     * a second, still once every 12 seconds.
+     * still, each time switching the reflections on them; smoothed over half a second, still once every 12 seconds.
      */
     private static final float STEADY_SECONDS = 1.5F;
     /**
@@ -117,8 +116,8 @@ final class MirrorPlaneSearch {
     /**
      * ...or when its share now is FAST_SWITCH_RATIO times the weakest one's (steady, or now where lower) and
      * FAST_SWITCH_MARGIN more of the weighted screen, for FAST_SWITCH_DELAY_NANOS: a large surface the camera turns to,
-     * which the steady shares would follow only slowly. Small surfaces never qualify, however their shares jump (the
-     * store scene's peak at 5 %).
+     * which the steady shares would follow only slowly. Small surfaces never qualify, however their shares jump (those
+     * three's peak at 5 %).
      */
     private static final float FAST_SWITCH_RATIO = 2.0F;
     private static final float FAST_SWITCH_MARGIN = 0.08F;
@@ -627,6 +626,27 @@ final class MirrorPlaneSearch {
 
     private static void choosePlanes(Vec3 cameraPos, float seconds, int slots) {
         long now = System.nanoTime();
+        scorePlanes(seconds, now);
+        dropSlots(cameraPos, slots, now);
+        // Empty slots take the planes that cover the most at once
+        long best = bestUnchosen(cameraPos);
+        for (int slot = 0; slot < slots && best != NO_PLANE; slot++) {
+            if (slotPlanes[slot] == NO_PLANE) {
+                choose(slot, best, now);
+                challenger = NO_PLANE;
+                best = bestUnchosen(cameraPos);
+            }
+        }
+        if (best == NO_PLANE) {
+            challenger = NO_PLANE;
+        } else {
+            challengeWeakest(best, cameraPos, slots, now);
+        }
+        share();
+    }
+
+    /** Every plane's share of the rays, now and steadied over a longer time. */
+    private static void scorePlanes(float seconds, long now) {
         float smoothing = Smoothing.follow(seconds, SMOOTHING_SECONDS);
         scores.replaceAll((key, value) -> value * (1.0F - smoothing));
         // The water levels rays hit (within AREA_HOLD_NANOS), whose water may go on past the terrain's range
@@ -655,7 +675,10 @@ final class MirrorPlaneSearch {
             steadyScores.putIfAbsent(entry.getKey(), entry.getValue() * steadying);
         }
         steadyScores.values().removeIf(value -> value < 1.0E-4F);
-        // Slots past the ones in use (the pack asks for fewer planes now) are let go
+    }
+
+    /** Lets go of the slots past the ones in use (the pack asks for fewer planes now) and of planes no longer seen. */
+    private static void dropSlots(Vec3 cameraPos, int slots, long now) {
         for (int slot = slots; slot < slotPlanes.length; slot++) {
             slotPlanes[slot] = NO_PLANE;
         }
@@ -677,52 +700,42 @@ final class MirrorPlaneSearch {
                     slotSeen[slot] = now;
                 }
             }
-            float score = scores.getOrDefault(plane, 0.0F);
-            if (heightOf(plane, cameraPos) <= MIN_HEIGHT || score < MIN_SCORE * 0.5F && now - slotSeen[slot] > DROP_HOLD_NANOS) {
+            if (heightOf(plane, cameraPos) <= MIN_HEIGHT || score(plane) < MIN_SCORE * 0.5F && now - slotSeen[slot] > DROP_HOLD_NANOS) {
                 slotPlanes[slot] = NO_PLANE;
             }
         }
-        // Empty slots take the planes that cover the most at once
-        long best = bestUnchosen(cameraPos);
-        for (int slot = 0; slot < slots && best != NO_PLANE; slot++) {
-            if (slotPlanes[slot] == NO_PLANE) {
-                choose(slot, best, now);
-                challenger = NO_PLANE;
-                best = bestUnchosen(cameraPos);
+    }
+
+    /**
+     * With every slot taken, another plane takes the weakest one's slot (with one slot: the current plane's) once it has
+     * covered clearly more for a while on the steady shares, or at once when it covers much more of the screen now (a large
+     * surface the camera turns to). {@code best} is the plane not chosen that covers the most now.
+     */
+    private static void challengeWeakest(long best, Vec3 cameraPos, int slots, long now) {
+        int weakest = 0;
+        for (int slot = 1; slot < slots; slot++) {
+            if (steadyScore(slotPlanes[slot]) < steadyScore(slotPlanes[weakest])) {
+                weakest = slot;
             }
         }
-        // With every slot taken, another plane takes the weakest one's slot (with one slot: the current plane's) once it
-        // has covered clearly more for a while on the steady shares, or at once when it covers much more of the screen
-        // now (a large surface the camera turns to)
+        float weakestScore = steadyScore(slotPlanes[weakest]);
+        // Against the weakest one's share now where that is lower: a plane the camera has turned away from yields
+        // at once instead of when its steady share has faded
+        float weakestNow = Math.min(weakestScore, score(slotPlanes[weakest]));
         long contender = NO_PLANE;
         long delay = 0L;
-        int weakest = 0;
-        if (best != NO_PLANE) {
-            for (int slot = 1; slot < slots; slot++) {
-                if (steadyScores.getOrDefault(slotPlanes[slot], 0.0F) < steadyScores.getOrDefault(slotPlanes[weakest], 0.0F)) {
-                    weakest = slot;
-                }
-            }
-            float weakestScore = steadyScores.getOrDefault(slotPlanes[weakest], 0.0F);
-            // Against the weakest one's share now where that is lower: a plane the camera has turned away from yields
-            // at once instead of when its steady share has faded
-            float weakestNow = Math.min(weakestScore, scores.getOrDefault(slotPlanes[weakest], 0.0F));
-            float fastScore = scores.getOrDefault(best, 0.0F);
-            if (fastScore > weakestNow * FAST_SWITCH_RATIO && fastScore - weakestNow > FAST_SWITCH_MARGIN) {
-                contender = best;
-                delay = FAST_SWITCH_DELAY_NANOS;
-            } else {
-                long steadiest = steadiestUnchosen(cameraPos);
-                float steadyScore = steadyScores.getOrDefault(steadiest, 0.0F);
-                if (steadiest != NO_PLANE && steadyScore > weakestScore * SWITCH_RATIO && steadyScore - weakestScore > SWITCH_MARGIN) {
-                    contender = steadiest;
-                    delay = SWITCH_DELAY_NANOS;
-                }
+        if (score(best) > weakestNow * FAST_SWITCH_RATIO && score(best) - weakestNow > FAST_SWITCH_MARGIN) {
+            contender = best;
+            delay = FAST_SWITCH_DELAY_NANOS;
+        } else {
+            long steadiest = steadiestUnchosen(cameraPos);
+            float steadyScore = steadyScore(steadiest);
+            if (steadiest != NO_PLANE && steadyScore > weakestScore * SWITCH_RATIO && steadyScore - weakestScore > SWITCH_MARGIN) {
+                contender = steadiest;
+                delay = SWITCH_DELAY_NANOS;
             }
         }
-        if (contender == NO_PLANE) {
-            challenger = NO_PLANE;
-        } else if (challenger != contender) {
+        if (contender == NO_PLANE || challenger != contender) {
             challenger = contender;
             challengerSince = now;
         } else if (now - challengerSince >= delay) {
@@ -730,6 +743,10 @@ final class MirrorPlaneSearch {
             challenger = NO_PLANE;
             switches++;
         }
+    }
+
+    /** The shares of the chosen planes, and the largest of the others. */
+    private static void share() {
         rival = NO_PLANE;
         rivalShare = 0.0F;
         for (Map.Entry<Long, Float> entry : scores.entrySet()) {
@@ -739,9 +756,17 @@ final class MirrorPlaneSearch {
             }
         }
         for (int slot = 0; slot < slotPlanes.length; slot++) {
-            slotShares[slot] = slotPlanes[slot] == NO_PLANE ? 0.0F : scores.getOrDefault(slotPlanes[slot], 0.0F);
-            slotSteadyShares[slot] = slotPlanes[slot] == NO_PLANE ? 0.0F : steadyScores.getOrDefault(slotPlanes[slot], 0.0F);
+            slotShares[slot] = slotPlanes[slot] == NO_PLANE ? 0.0F : score(slotPlanes[slot]);
+            slotSteadyShares[slot] = slotPlanes[slot] == NO_PLANE ? 0.0F : steadyScore(slotPlanes[slot]);
         }
+    }
+
+    private static float score(long plane) {
+        return scores.getOrDefault(plane, 0.0F);
+    }
+
+    private static float steadyScore(long plane) {
+        return steadyScores.getOrDefault(plane, 0.0F);
     }
 
     /** The plane not chosen yet that covers the most, at least MIN_SCORE, with the camera in front of it; or NO_PLANE. */

@@ -69,6 +69,8 @@ final class LensDrops {
     private static final double FASTEST = 400.0;
     /** The share of its radius a moving drop loses per screen height it slides (into its trail and beads). */
     private static final float LOSS = 0.6F;
+    /** The fastest a drop slides, in screen heights a second. */
+    private static final float FASTEST_DROP = 6.0F;
 
     private static final Random random = new Random();
 
@@ -304,122 +306,137 @@ final class LensDrops {
         float gravityY = -GRAVITY * up.y();
         for (int d = 0; d < count; d++) {
             age[d] += dt;
-            if (age[d] >= dryAt[d] || r[d] < 0.002F) {
-                remove(d--);
-                continue;
-            }
-            float size = r[d] / UNIT;
-            if (torn[d] >= 0.0F) {
-                // Torn off: flies on and fades within a few hundredths of a second, streaking
-                torn[d] += dt;
-                float ox = x[d];
-                float oy = y[d];
-                x[d] += vx[d] * dt;
-                y[d] += vy[d] * dt;
-                addTrail(ox, oy, x[d], y[d], r[d] * 0.25F, r[d] * 0.1F, seed[d], 0.5F + 0.3F * seed[d]);
-                if (torn[d] > 0.1F) {
-                    remove(d--);
-                }
-                continue;
-            }
-            // The air over this drop: the camera's, and outward from the middle when moving forward
-            float airHereX = ax + (x[d] - aspect * 0.5F) * forward * AIR_FORWARD;
-            float airHereY = ay + (y[d] - 0.5F) * forward * AIR_FORWARD;
-            float relX = airHereX - vx[d];
-            float relY = airHereY - vy[d];
-            float rel = (float) Math.sqrt(relX * relX + relY * relY);
-            float fx = AIR * rel * relX / size + joltX;
-            float fy = AIR * rel * relY / size + joltY + gravityY;
-            float force = (float) Math.sqrt(fx * fx + fy * fy);
-            float holdHere = HOLD * hold[d] * thick / (size * size);
-            // A jolt past its limit tears the drop off the lens (larger drops tear off sooner)
-            float jolt = (float) Math.sqrt(joltX * joltX + joltY * joltY);
-            if (jolt > TEAR * hold[d] * thick / size && size > 0.5F) {
-                torn[d] = 0.0F;
-                float speed = 1.5F + 1.0F * seed[d];
-                vx[d] = joltX / jolt * speed;
-                vy[d] = joltY / jolt * speed;
-                continue;
-            }
-            if (!moving[d]) {
-                if (force <= holdHere) {
-                    vx[d] = 0.0F;
-                    vy[d] = 0.0F;
-                    continue;
-                }
-                moving[d] = true;
-                trailX[d] = x[d];
-                trailY[d] = y[d];
-            }
-            // Sliding: rubbing with half its hold against the way it moves, slowed by the liquid, wandering a little
-            // from side to side and catching and slipping as it goes
-            float speed = (float) Math.sqrt(vx[d] * vx[d] + vy[d] * vy[d]);
-            float catchSlip = 0.5F + 0.6F * (0.5F + 0.5F * (float) Math.sin(path[d] / Math.max(r[d], 1e-4F) * 1.7F + seed[d] * 40.0F));
-            if (speed > 1e-4F) {
-                float rub = 0.5F * holdHere * catchSlip;
-                fx -= vx[d] / speed * rub;
-                fy -= vy[d] / speed * rub;
-                float wander = 1.5F * speed * (float) Math.sin(path[d] / Math.max(r[d], 1e-4F) * 0.9F + seed[d] * 23.0F);
-                fx += -vy[d] / speed * wander;
-                fy += vx[d] / speed * wander;
-            }
-            // The liquid's own drag, heavier for small drops (more contact for their water)
-            float damping = 2.5F * thick / Math.max(size, 0.3F);
-            vx[d] += (fx - vx[d] * damping) * dt;
-            vy[d] += (fy - vy[d] * damping) * dt;
-            float vmax = 6.0F;
-            speed = (float) Math.sqrt(vx[d] * vx[d] + vy[d] * vy[d]);
-            if (speed > vmax) {
-                vx[d] *= vmax / speed;
-                vy[d] *= vmax / speed;
-                speed = vmax;
-            }
-            if (speed < 0.01F && force <= holdHere) {
-                moving[d] = false;
-                vx[d] = 0.0F;
-                vy[d] = 0.0F;
-                continue;
-            }
-            float ox = x[d];
-            float oy = y[d];
-            x[d] += vx[d] * dt;
-            y[d] += vy[d] * dt;
-            float ds = speed * dt;
-            path[d] += ds;
-            // The water it leaves on the way
-            r[d] = Math.max(0.0F, r[d] * (1.0F - LOSS * ds));
-            float across = r[d] / (float) Math.sqrt(stretch(d));
-            float tdx = x[d] - trailX[d];
-            float tdy = y[d] - trailY[d];
-            if (tdx * tdx + tdy * tdy > 0.8F * 0.8F * r[d] * r[d]) {
-                addTrail(trailX[d], trailY[d], ox, oy, across * 0.55F, across * 0.55F, seed[d], (2.5F + 1.5F * seed[d]) * (float) Math.sqrt(thick));
-                trailX[d] = ox;
-                trailY[d] = oy;
-            }
-            toBead[d] -= ds;
-            if (toBead[d] <= 0.0F && r[d] > 0.006F) {
-                // A bead left behind, its water taken from the drop
-                float bead = r[d] * (0.25F + 0.12F * random.nextFloat());
-                float behindX = speed > 0 ? -vx[d] / speed : 0.0F;
-                float behindY = speed > 0 ? -vy[d] / speed : 1.0F;
-                int b = add(x[d] + behindX * r[d] * 1.2F, y[d] + behindY * r[d] * 1.2F, bead);
-                if (b >= 0) {
-                    hold[b] = 1.5F;
-                    dryAt[b] = Math.min(dryAt[b], dryAt[d] - age[d] + 0.5F);
-                }
-                r[d] = (float) Math.cbrt(Math.max(0.0, (double) r[d] * r[d] * r[d] - (double) bead * bead * bead));
-                toBead[d] = (4.0F + 3.0F * random.nextFloat()) * r[d];
-            }
-            // Gone off the screen
-            if (x[d] < -2.0F * r[d] || x[d] > aspect + 2.0F * r[d] || y[d] < -2.0F * r[d] || y[d] > 1.0F + 2.0F * r[d]) {
+            if (age[d] >= dryAt[d] || r[d] < 0.002F || !move(d, dt, ax, ay, forward, joltX, joltY, gravityY)) {
                 remove(d--);
             }
         }
         merge();
+        dryTrails(dt);
+    }
+
+    /** A drop's step: it holds on, slides or is torn off. Whether it is still there. */
+    private static boolean move(int d, float dt, float ax, float ay, float forward, float joltX, float joltY, float gravityY) {
+        if (torn[d] >= 0.0F) {
+            return flyOff(d, dt);
+        }
+        float size = r[d] / UNIT;
+        // The air over this drop: the camera's, and outward from the middle when moving forward
+        float airHereX = ax + (x[d] - aspect * 0.5F) * forward * AIR_FORWARD;
+        float airHereY = ay + (y[d] - 0.5F) * forward * AIR_FORWARD;
+        float relX = airHereX - vx[d];
+        float relY = airHereY - vy[d];
+        float rel = (float) Math.sqrt(relX * relX + relY * relY);
+        float fx = AIR * rel * relX / size + joltX;
+        float fy = AIR * rel * relY / size + joltY + gravityY;
+        float force = (float) Math.sqrt(fx * fx + fy * fy);
+        float holdHere = HOLD * hold[d] * thick / (size * size);
+        // A jolt past its limit tears the drop off the lens (larger drops tear off sooner)
+        float jolt = (float) Math.sqrt(joltX * joltX + joltY * joltY);
+        if (jolt > TEAR * hold[d] * thick / size && size > 0.5F) {
+            torn[d] = 0.0F;
+            float speed = 1.5F + 1.0F * seed[d];
+            vx[d] = joltX / jolt * speed;
+            vy[d] = joltY / jolt * speed;
+            return true;
+        }
+        if (!moving[d] && force > holdHere) {
+            moving[d] = true;
+            trailX[d] = x[d];
+            trailY[d] = y[d];
+        }
+        float speed = moving[d] ? accelerate(d, dt, size, fx, fy, holdHere) : 0.0F;
+        if (speed < 0.01F && force <= holdHere) {
+            moving[d] = false;
+            vx[d] = 0.0F;
+            vy[d] = 0.0F;
+            return true;
+        }
+        slide(d, dt, speed);
+        boolean offScreen = x[d] < -2.0F * r[d] || x[d] > aspect + 2.0F * r[d] || y[d] < -2.0F * r[d] || y[d] > 1.0F + 2.0F * r[d];
+        return !offScreen;
+    }
+
+    /** A torn off drop flies on and fades within a few hundredths of a second, streaking. Whether it is still there. */
+    private static boolean flyOff(int d, float dt) {
+        torn[d] += dt;
+        float ox = x[d];
+        float oy = y[d];
+        x[d] += vx[d] * dt;
+        y[d] += vy[d] * dt;
+        addTrail(ox, oy, x[d], y[d], r[d] * 0.25F, r[d] * 0.1F, seed[d], 0.5F + 0.3F * seed[d]);
+        return torn[d] <= 0.1F;
+    }
+
+    /**
+     * What the forces on a sliding drop do to its speed, which is returned: it rubs with half its hold against the way it
+     * moves, slowed by the liquid, wandering a little from side to side and catching and slipping as it goes.
+     */
+    private static float accelerate(int d, float dt, float size, float fx, float fy, float holdHere) {
+        float speed = (float) Math.sqrt(vx[d] * vx[d] + vy[d] * vy[d]);
+        float catchSlip = 0.5F + 0.6F * (0.5F + 0.5F * (float) Math.sin(path[d] / Math.max(r[d], 1e-4F) * 1.7F + seed[d] * 40.0F));
+        if (speed > 1e-4F) {
+            float rub = 0.5F * holdHere * catchSlip;
+            fx -= vx[d] / speed * rub;
+            fy -= vy[d] / speed * rub;
+            float wander = 1.5F * speed * (float) Math.sin(path[d] / Math.max(r[d], 1e-4F) * 0.9F + seed[d] * 23.0F);
+            fx += -vy[d] / speed * wander;
+            fy += vx[d] / speed * wander;
+        }
+        // The liquid's own drag, heavier for small drops (more contact for their water)
+        float damping = 2.5F * thick / Math.max(size, 0.3F);
+        vx[d] += (fx - vx[d] * damping) * dt;
+        vy[d] += (fy - vy[d] * damping) * dt;
+        speed = (float) Math.sqrt(vx[d] * vx[d] + vy[d] * vy[d]);
+        if (speed > FASTEST_DROP) {
+            vx[d] *= FASTEST_DROP / speed;
+            vy[d] *= FASTEST_DROP / speed;
+            speed = FASTEST_DROP;
+        }
+        return speed;
+    }
+
+    /** A sliding drop's way in a step, and the water it leaves on it: a trail, and now and then a bead. */
+    private static void slide(int d, float dt, float speed) {
+        float ox = x[d];
+        float oy = y[d];
+        x[d] += vx[d] * dt;
+        y[d] += vy[d] * dt;
+        float ds = speed * dt;
+        path[d] += ds;
+        r[d] = Math.max(0.0F, r[d] * (1.0F - LOSS * ds));
+        float across = r[d] / (float) Math.sqrt(stretch(d));
+        float tdx = x[d] - trailX[d];
+        float tdy = y[d] - trailY[d];
+        if (tdx * tdx + tdy * tdy > 0.8F * 0.8F * r[d] * r[d]) {
+            addTrail(trailX[d], trailY[d], ox, oy, across * 0.55F, across * 0.55F, seed[d], (2.5F + 1.5F * seed[d]) * (float) Math.sqrt(thick));
+            trailX[d] = ox;
+            trailY[d] = oy;
+        }
+        toBead[d] -= ds;
+        if (toBead[d] <= 0.0F && r[d] > 0.006F) {
+            leaveBead(d, speed);
+        }
+    }
+
+    /** A bead left behind a sliding drop, its water taken from the drop. */
+    private static void leaveBead(int d, float speed) {
+        float bead = r[d] * (0.25F + 0.12F * random.nextFloat());
+        float behindX = speed > 0 ? -vx[d] / speed : 0.0F;
+        float behindY = speed > 0 ? -vy[d] / speed : 1.0F;
+        int b = add(x[d] + behindX * r[d] * 1.2F, y[d] + behindY * r[d] * 1.2F, bead);
+        if (b >= 0) {
+            hold[b] = 1.5F;
+            dryAt[b] = Math.min(dryAt[b], dryAt[d] - age[d] + 0.5F);
+        }
+        r[d] = (float) Math.cbrt(Math.max(0.0, (double) r[d] * r[d] * r[d] - (double) bead * bead * bead));
+        toBead[d] = (4.0F + 3.0F * random.nextFloat()) * r[d];
+    }
+
+    /** The trails' step: the oldest dry first (each lasts about as long), so they drop off the ring's tail. */
+    private static void dryTrails(float dt) {
         for (int i = 0, t = (trailHead - trails + MAX_TRAILS) % MAX_TRAILS; i < trails; i++, t = (t + 1) % MAX_TRAILS) {
             tage[t] += dt;
         }
-        // The oldest trails dry first (each lasts about as long): drop them off the ring's tail
         while (trails > 0) {
             int oldest = (trailHead - trails + MAX_TRAILS) % MAX_TRAILS;
             if (tage[oldest] < tlife[oldest]) {
