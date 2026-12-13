@@ -117,6 +117,38 @@ class EnclosedBlocksTest {
         assertEquals(STONE, get(column, 11, 34, 11));
     }
 
+    /** A building that fills its chunk: its corner columns have the next chunks beside them, and walls like themselves. */
+    @Test
+    void theCornersOfABuildingAtTheBorderStay() {
+        int[][] column = column(3, STONE);
+        box(column, 0, 16, 0, 15, 40, 15, PLANKS);
+        box(column, 1, 17, 1, 14, 39, 14, AIR);
+        box(column, 0, 41, 0, 15, 47, 15, AIR);
+        // A way out, so its rooms are no secret
+        set(column, 0, 20, 7, DOOR);
+        hide(column);
+        for (int y = 16; y <= 40; y++) {
+            for (int corner = 0; corner < 4; corner++) {
+                assertEquals(PLANKS, get(column, (corner & 1) * 15, y, (corner >> 1) * 15), "corner " + corner + " at " + y);
+            }
+        }
+    }
+
+    /** A thick wall or cliff at the border, with lower ground in the chunk: its outside shows what it shows elsewhere, but no ore. */
+    @Test
+    void aCliffAtTheBorderStaysButItsOresDoNot() {
+        int[][] column = column(3, STONE);
+        box(column, 4, 8, 0, 15, 47, 15, AIR);
+        box(column, 0, 8, 0, 3, 40, 15, PLANKS);
+        box(column, 0, 41, 0, 3, 47, 15, AIR);
+        set(column, 0, 20, 5, ORE);
+        set(column, 1, 24, 5, ORE);
+        hide(column);
+        assertEquals(PLANKS, get(column, 0, 30, 8));
+        assertEquals(PLANKS, get(column, 0, 20, 5));
+        assertEquals(PLANKS, get(column, 1, 24, 5));
+    }
+
     /** In any column: exactly the cells that no way through see-through blocks reaches, and that touch none it does, change. */
     @Test
     void nothingThatCanBeSeenChanges() {
@@ -136,8 +168,14 @@ class EnclosedBlocksTest {
                 for (int y = 0; y < 32; y++) {
                     for (int z = 0; z < 16; z++) {
                         boolean visible = seen[x][y][z] || besideSeen(seen, x, y, z) || y == 31 && get(before, x, y, z) < 10;
-                        assertEquals(!visible, hidden[y >> 4][x | z << 4 | (y & 15) << 8], x + " " + y + " " + z);
-                        if (visible) {
+                        boolean replaced = hidden[y >> 4][x | z << 4 | (y & 15) << 8];
+                        if (x > 0 && x < 15 && z > 0 && z < 15) {
+                            assertEquals(!visible, replaced, x + " " + y + " " + z);
+                        } else {
+                            // At the side what could be seen from the next chunk may stay
+                            assertTrue(!visible || !replaced, x + " " + y + " " + z);
+                        }
+                        if (!replaced) {
                             assertEquals(get(before, x, y, z), get(column, x, y, z));
                         } else {
                             assertTrue(get(column, x, y, z) < 10);

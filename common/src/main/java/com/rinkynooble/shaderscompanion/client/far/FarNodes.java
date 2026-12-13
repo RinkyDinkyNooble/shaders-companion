@@ -59,7 +59,7 @@ final class FarNodes {
     final int minY;
     final int maxY;
     /**
-     * Whether the mesher fills dark air here ({@link FarMesher#FILL}): only in a dimension with sky light and no ceiling,
+     * Whether the mesher fills dark air here ({@link VoxelClass#FILL}): only in a dimension with sky light and no ceiling,
      * where air without sky light is a cave or a closed room. Without sky light (the Nether, the End) every air voxel is
      * dark, and under a ceiling the open space is too.
      */

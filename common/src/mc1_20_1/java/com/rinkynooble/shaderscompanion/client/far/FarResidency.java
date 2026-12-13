@@ -10,34 +10,22 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.minecraft.util.Mth;
 
 /**
- * The far terrain's resident set (research/lod/M2-PLAN.md, "Residency"), owned by the store's worker: which nodes of
+ * The far terrain's resident set, owned by the store's worker: which nodes of
  * which level must have a mesh, their mesh jobs for {@link FarMesher}, and the finished meshes for the render thread.
  * <p>
- * <b>Levels and rings</b> come from the screen (DESIGN "Nodes and levels"): with H the window height, FOV the vertical
- * field of view and P the pixels a voxel may cover ({@code farPixelsPerVoxel}), level L is fine enough from
- * {@code K * 2^L} blocks out, {@code K = (H / 2) / tan(FOV / 2) / P} (252 at 1009 pixels, FOV 90, P 2). Level 0's ring
- * runs from the camera to {@code 2K}, level L's from {@code K * 2^L} to {@code K * 2^(L+1)}, level 6's to the far
- * range, and every ring stops at the far range ({@code farRange}). Distances are 3D, from the camera to the nearest
- * (or farthest) point of the node's box.
- * <p>
- * The rings are drawn as an <b>octree cut</b> (M2b, the GPU's selection in {@code far_select.csh}): a node of level L
- * (L at least 1) is split into its children while the camera is nearer to its box than {@code K * 2^L}; a node is
- * drawn when it isn't split and its parent is (or it is at the top level, the last whose {@code K * 2^L} is within the
- * far range), within the far range. That tiles space with no overlap and no gap, so level seams line up. A node is
- * <b>resident</b> at level L when that rule holds with every distance test widened by a margin (half a node, at least
- * 16 blocks) and it isn't entirely inside the chunk terrain (Embeddium's cylinder of the render distance around the
- * camera, less one chunk); it
- * <b>leaves</b> only once the rule fails by a whole node more, or it is inside the cylinder less two chunks (hysteresis;
- * a change of the settings the rings come from takes the set afresh). The set is worked out again when the camera has
- * moved 8 blocks since (the main thread posts it at most 4 times a second, and at once on a jump), so the GPU's exact
- * rule always finds a resident node within the margin.
+ * The set follows the levels' rings around the camera ({@link FarRings}) and is worked out again when the camera has
+ * moved 8 blocks (the main thread posts where it is going, {@link CameraLead}), so the GPU's exact rule always finds a
+ * resident node. A node leaves later than it would enter; a change of the settings the rings come from takes the set
+ * afresh.
  * <p>
  * The nodes around the chunk terrain's edge are meshed with their <b>caves</b> ({@link NodeMesh#caves}; meshed again when
- * they come near it), which the selection draws up to {@link #CAVE_REACH} past it: there a cave leads from the chunk
- * terrain into the far terrain, whose other nodes hold filled rock in its place.
+ * they come near it), which the selection draws up to {@link FarRings#CAVE_REACH} past it: there a cave leads from the
+ * chunk terrain into the far terrain, whose other nodes hold filled rock in its place.
+ * <p>
+ * <b>Room</b>: the meshes that are sent to the render thread fit in the GPU's geometry buffer together. When they are too
+ * many, the farthest nodes are left out ({@link MeshRoom}).
  * <p>
  * <b>Meshing</b>: nearest first, coarser levels first at the same distance, at most {@link #MAX_IN_FLIGHT} jobs at the
  * mesher at a time (so the worker makes a job only when the mesher is about to need one). A node whose voxels change
@@ -48,14 +36,11 @@ import net.minecraft.util.Mth;
 final class FarResidency {
     static final int MAX_IN_FLIGHT = 4;
     /** Camera moves smaller than this don't change the set. */
-    private static final double MOVE_BLOCKS = 8;
-    /**
-     * How far past the chunk terrain's radius the selection draws the nodes' caves, in blocks (far_select.csh's CAVE_REACH):
-     * the chunk terrain ends up to a chunk and a section's diagonal past it.
-     */
-    private static final double CAVE_REACH = 40;
-    /** Nodes get their caves this far before the selection draws them, so they are meshed by then. */
-    private static final double CAVE_MARGIN = 24;
+    static final double MOVE_BLOCKS = 8;
+    /** A node left out for lack of room is meshed again once it is nearer by this than where the room ends, in blocks. */
+    private static final double ROOM_MARGIN = 32;
+    /** The part of the GPU's room that is used: the rest is lost between the runs, and a mesh's new copy needs its place before the old one goes. */
+    private static final double ROOM_USED = 7.0 / 8.0;
     /** A move this large restarts the fill clock (a teleport, or the first view). */
     private static final double JUMP_BLOCKS = 256;
     /** Most worker time a pump spends on nodes that need no job (not stored, uniform air). */
@@ -66,29 +51,6 @@ final class FarResidency {
      */
     private static final java.util.concurrent.atomic.AtomicLong BASES = new java.util.concurrent.atomic.AtomicLong(1L << 40);
 
-    /**
-     * The camera and the settings the rings come from (posted by the main thread). keepInside: the nodes inside the chunk
-     * terrain's cylinder stay resident too (the far shadow map draws them as shadow casters, FarShadow).
-     */
-    record View(double x, double y, double z, int renderDistance, int windowHeight, double fovDegrees, int pixelsPerVoxel, int farRange, boolean keepInside) {
-        /** Blocks from which a level-0 voxel covers at most the allowed pixels (K). */
-        double k() {
-            return windowHeight / 2.0 / Math.tan(Math.toRadians(fovDegrees) / 2.0) / pixelsPerVoxel;
-        }
-
-        boolean sameRings(View o) {
-            return o != null && renderDistance == o.renderDistance && windowHeight == o.windowHeight && fovDegrees == o.fovDegrees
-                    && pixelsPerVoxel == o.pixelsPerVoxel && farRange == o.farRange && keepInside == o.keepInside;
-        }
-
-        double distance(View o) {
-            double dx = x - o.x;
-            double dy = y - o.y;
-            double dz = z - o.z;
-            return Math.sqrt(dx * dx + dy * dy + dz * dz);
-        }
-    }
-
     /** For the render thread: this node's mesh is gone (it left the set, or its mesh became empty). */
     record Drop(long key) {
     }
@@ -97,8 +59,11 @@ final class FarResidency {
     static final byte ABSENT = 1;
     static final byte EMPTY = 2;
     static final byte MESHED = 3;
+    /** It has geometry, which the GPU has no room for. */
+    static final byte LEFT_OUT = 4;
+    private static final int STATUSES = 5;
 
-    private static final class Entry {
+    private static final class Entry extends MeshRoom.Claim {
         final long key;
         final int level;
         long version;
@@ -110,7 +75,6 @@ final class FarResidency {
         boolean sent;
         /** Meshed with its caves, since it came near the chunk terrain's edge. */
         boolean caves;
-        double distance;
         int pass;
         byte status = WAITING;
         int quads;
@@ -145,7 +109,9 @@ final class FarResidency {
     private final AtomicBoolean wakePosted = new AtomicBoolean();
     /** For the render thread, in order: {@link NodeMesh}es to show and {@link Drop}s. Only the worker adds. */
     final ConcurrentLinkedQueue<Object> outbox = new ConcurrentLinkedQueue<>();
-    private View setView;
+    private final MeshRoom<Entry> room = new MeshRoom<>();
+    /** The camera the set was worked out for. */
+    private FarCamera setCamera;
     private int pass;
     private boolean closed;
 
@@ -156,16 +122,14 @@ final class FarResidency {
     private long fillMesherCpuStart;
     private long fillWorkerCpuStart;
     /** The last fill: its time, jobs, and the mesher's and the worker's processor time during it (-1 before one). */
-    volatile long lastFillNanos = -1;
-    volatile int lastFillJobs;
-    volatile long lastFillMesherCpu;
-    volatile long lastFillWorkerCpu;
-    /** Fills finished so far. */
-    volatile int fills;
+    private long lastFillNanos = -1;
+    private int lastFillJobs;
+    private long lastFillMesherCpu;
+    private long lastFillWorkerCpu;
 
     // Statistics (worker), per level
     private final int[] residentCount = new int[Node.LEVELS];
-    private final int[] statusCount = new int[Node.LEVELS * 4];
+    private final int[] statusCount = new int[Node.LEVELS * STATUSES];
     private final long[] quads = new long[Node.LEVELS];
     private final long[] borderQuads = new long[Node.LEVELS];
     private final long[] darkQuads = new long[Node.LEVELS];
@@ -194,20 +158,20 @@ final class FarResidency {
         store.changeListener = this::changed;
     }
 
-    /** The camera moved, or the settings changed (worker thread). */
-    void camera(View view) {
+    /** The camera moved, or the settings or the GPU's room changed (worker thread). */
+    void camera(FarCamera camera) {
         if (closed) {
             return;
         }
-        boolean rings = view.sameRings(setView);
-        if (rings && setView.distance(view) < MOVE_BLOCKS) {
+        boolean rings = camera.sameRings(setCamera);
+        if (rings && camera.room() == setCamera.room() && setCamera.distance(camera) + Math.abs(camera.slack() - setCamera.slack()) < MOVE_BLOCKS) {
             return;
         }
-        boolean jump = !rings || setView.distance(view) >= JUMP_BLOCKS;
-        setView = view;
+        boolean jump = !rings || setCamera.distance(camera) >= JUMP_BLOCKS;
+        setCamera = camera;
         long start = System.nanoTime();
         // A settings change takes the set afresh; hysteresis is for camera movement
-        recompute(view, !rings);
+        recompute(camera, !rings);
         recomputes++;
         recomputeNanos += System.nanoTime() - start;
         if (jump) {
@@ -223,97 +187,28 @@ final class FarResidency {
         return java.lang.management.ManagementFactory.getThreadMXBean().getThreadCpuTime(thread.getId());
     }
 
-    private void recompute(View v, boolean fresh) {
+    private void recompute(FarCamera camera, boolean fresh) {
         pass++;
-        double k = v.k();
-        double far = v.farRange;
-        int top = 0;
-        for (int level = 1; level < Node.LEVELS; level++) {
-            if (k * (1 << level) < far) {
-                top = level;
+        FarRings.visit(camera, store.minY, store.maxY, (key, level, distance, enters, caves) -> {
+            Entry e = resident.get(key);
+            if (!enters && (e == null || fresh)) {
+                return;
             }
-        }
-        // The chunk terrain: Embeddium's cylinder of the render distance around the camera less one chunk (entering), less
-        // two (leaving), as FarRenderer.chunkRadius; none while the far shadow map wants the nodes there as casters
-        double enterRadius = v.keepInside ? 0 : FarRenderer.chunkRadius(v.renderDistance);
-        double leaveRadius = Math.max(0, enterRadius - 16);
-        // The nodes with caves: from just inside the chunk terrain's radius to past what the selection draws
-        double caveOuter = FarRenderer.chunkRadius(v.renderDistance) + CAVE_REACH + CAVE_MARGIN;
-        double caveInner = Math.max(0, FarRenderer.chunkRadius(v.renderDistance) - CAVE_MARGIN);
-        for (int level = 0; level <= top; level++) {
-            int size = Node.SIZE << level;
-            double enterMargin = Math.max(16.0, size / 2.0);
-            double stayMargin = enterMargin + size;
-            // Split below this distance (the node's own level), and the parent split below that one
-            double split = level == 0 ? 0 : k * (1 << level);
-            double parentSplit = k * (2 << level);
-            double enterFar = far + enterMargin;
-            double stayFar = far + stayMargin;
-            double reach = level == top ? stayFar : Math.min(stayFar, parentSplit + stayMargin + 2.0 * size * Math.sqrt(3.0));
-            double reach2 = reach * reach;
-            int y0 = Math.floorDiv(store.minY, size);
-            int y1 = Math.floorDiv(store.maxY - 1, size);
-            int nx0 = Math.floorDiv(Mth.floor(v.x - reach), size);
-            int nx1 = Math.floorDiv(Mth.floor(v.x + reach), size);
-            int nz0 = Math.floorDiv(Mth.floor(v.z - reach), size);
-            int nz1 = Math.floorDiv(Mth.floor(v.z + reach), size);
-            for (int nz = nz0; nz <= nz1; nz++) {
-                double bz0 = (double) nz * size;
-                double bz1 = bz0 + size;
-                double dz = Math.max(0, Math.max(bz0 - v.z, v.z - bz1));
-                double pz0 = (double) Math.floorDiv(nz, 2) * size * 2;
-                double pdz = Math.max(0, Math.max(pz0 - v.z, v.z - pz0 - size * 2));
-                double fz = Math.max(Math.abs(v.z - bz0), Math.abs(v.z - bz1));
-                for (int nx = nx0; nx <= nx1; nx++) {
-                    double bx0 = (double) nx * size;
-                    double bx1 = bx0 + size;
-                    double dx = Math.max(0, Math.max(bx0 - v.x, v.x - bx1));
-                    double horizontal2 = dx * dx + dz * dz;
-                    if (horizontal2 > reach2) {
-                        continue;
-                    }
-                    double px0 = (double) Math.floorDiv(nx, 2) * size * 2;
-                    double pdx = Math.max(0, Math.max(px0 - v.x, v.x - px0 - size * 2));
-                    double fx = Math.max(Math.abs(v.x - bx0), Math.abs(v.x - bx1));
-                    double far2 = fx * fx + fz * fz;
-                    for (int ny = y0; ny <= y1; ny++) {
-                        double by0 = (double) ny * size;
-                        double by1 = by0 + size;
-                        double dy = Math.max(0, Math.max(by0 - v.y, v.y - by1));
-                        double min2 = horizontal2 + dy * dy;
-                        double min = Math.sqrt(min2);
-                        double py0 = (double) Math.floorDiv(ny, 2) * size * 2;
-                        double pdy = Math.max(0, Math.max(py0 - v.y, v.y - py0 - size * 2));
-                        double parentMin = Math.sqrt(pdx * pdx + pdy * pdy + pdz * pdz);
-                        boolean insideEnter = far2 < enterRadius * enterRadius && by0 > v.y - enterRadius && by1 < v.y + enterRadius;
-                        boolean insideLeave = far2 < leaveRadius * leaveRadius && by0 > v.y - leaveRadius && by1 < v.y + leaveRadius;
-                        long key = Node.key(level, nx, ny, nz);
-                        Entry e = resident.get(key);
-                        double margin = e != null && !fresh ? stayMargin : enterMargin;
-                        boolean keep = (level == top || parentMin < parentSplit + margin) && (level == 0 || min >= split - margin)
-                                && min < (e != null && !fresh ? stayFar : enterFar) && !(e != null && !fresh ? insideLeave : insideEnter);
-                        if (!keep) {
-                            continue;
-                        }
-                        boolean caves = store.caveFill && horizontal2 < caveOuter * caveOuter && by0 < v.y + caveOuter && by1 > v.y - caveOuter
-                                && !(far2 < caveInner * caveInner && by0 > v.y - caveInner && by1 < v.y + caveInner);
-                        if (e == null) {
-                            e = new Entry(key);
-                            e.version = ++counter;
-                            resident.put(key, e);
-                            residentCount[level]++;
-                            statusCount[level * 4 + WAITING]++;
-                        } else if (caves && !e.caves) {
-                            // Meshed again, now with its caves (queued below)
-                            e.version = ++counter;
-                        }
-                        e.caves |= caves;
-                        e.pass = pass;
-                        e.distance = min;
-                    }
-                }
+            caves &= store.caveFill;
+            if (e == null) {
+                e = new Entry(key);
+                e.version = ++counter;
+                resident.put(key, e);
+                residentCount[level]++;
+                statusCount[level * STATUSES + WAITING]++;
+            } else if (caves && !e.caves) {
+                // Meshed again, now with its caves (queued below)
+                e.version = ++counter;
             }
-        }
+            e.caves |= caves;
+            e.pass = pass;
+            e.distance = distance;
+        });
         LongArrayList gone = new LongArrayList();
         for (Entry e : resident.values()) {
             if (e.pass != pass) {
@@ -323,6 +218,10 @@ final class FarResidency {
         for (int i = 0; i < gone.size(); i++) {
             remove(resident.get(gone.getLong(i)));
         }
+        room.moved(resident.values(), (long) (camera.room() * ROOM_USED), ROOM_MARGIN, this::letGo, e -> {
+            setStatus(e, WAITING);
+            e.meshedVersion = -1;
+        });
         // Priorities follow the camera
         queue.clear();
         for (Entry e : resident.values()) {
@@ -335,18 +234,37 @@ final class FarResidency {
     }
 
     private static boolean needsMesh(Entry e) {
-        return e.version != e.meshedVersion && !e.inFlight;
+        return e.version != e.meshedVersion && !e.inFlight && e.status != LEFT_OUT;
+    }
+
+    /** A node's mesh has to go, or to stay away: the GPU has no room for it, with nearer ones there. */
+    private void letGo(Entry e) {
+        subtract(e);
+        setStatus(e, LEFT_OUT);
+        drop(e);
+    }
+
+    /** The render thread lets a node's mesh go, if it was sent one. */
+    private void drop(Entry e) {
+        if (e.sent) {
+            outbox.add(new Drop(e.key));
+            e.sent = false;
+        }
+    }
+
+    private void setStatus(Entry e, byte status) {
+        statusCount[e.level * STATUSES + e.status]--;
+        e.status = status;
+        statusCount[e.level * STATUSES + status]++;
     }
 
     private void remove(Entry e) {
         resident.remove(e.key);
         residentCount[e.level]--;
-        statusCount[e.level * 4 + e.status]--;
+        statusCount[e.level * STATUSES + e.status]--;
         subtract(e);
-        if (e.sent) {
-            outbox.add(new Drop(e.key));
-            e.sent = false;
-        }
+        room.release(e);
+        drop(e);
     }
 
     /** A node's voxels changed (FarNodes' listener, worker thread): it and its neighbours at its level are meshed again. */
@@ -358,7 +276,7 @@ final class FarResidency {
         int y = Node.keyY(key);
         int z = Node.keyZ(key);
         for (int d = 0; d < 6; d++) {
-            bump(Node.key(level, x + FarMesher.STEP_X[d], y + FarMesher.STEP_Y[d], z + FarMesher.STEP_Z[d]));
+            bump(Node.key(level, x + NodeSides.STEP_X[d], y + NodeSides.STEP_Y[d], z + NodeSides.STEP_Z[d]));
         }
     }
 
@@ -368,7 +286,7 @@ final class FarResidency {
             return;
         }
         e.version = ++counter;
-        if (!e.queued && !e.inFlight) {
+        if (!e.queued && needsMesh(e)) {
             e.queued = true;
             queue.add(e);
         }
@@ -432,7 +350,6 @@ final class FarResidency {
             lastFillJobs = fillJobs;
             lastFillMesherCpu = cpu(mesher.thread) - fillMesherCpuStart;
             lastFillWorkerCpu = cpu(Thread.currentThread()) - fillWorkerCpuStart;
-            fills++;
             ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: {} resident nodes meshed in {} ms ({} jobs; the mesher's processor {} ms, the worker's {} ms)",
                     resident.size(), lastFillNanos / 1_000_000, fillJobs, lastFillMesherCpu / 1_000_000, lastFillWorkerCpu / 1_000_000);
         }
@@ -463,30 +380,33 @@ final class FarResidency {
     }
 
     private void setResult(Entry e, byte status, NodeMesh mesh) {
-        statusCount[e.level * 4 + e.status]--;
         subtract(e);
         e.meshedVersion = e.version;
-        e.status = status;
-        statusCount[e.level * 4 + status]++;
-        if (mesh != null && !mesh.empty()) {
-            e.quads = mesh.quadCount;
-            e.border = mesh.borderQuads();
-            e.dark = mesh.darkQuads;
-            e.translucent = mesh.translucentQuads();
-            e.palette = mesh.palette.length;
-            e.bytes = mesh.bytes();
-            quads[e.level] += e.quads;
-            borderQuads[e.level] += e.border;
-            darkQuads[e.level] += e.dark;
-            translucentQuads[e.level] += e.translucent;
-            paletteEntries[e.level] += e.palette;
-            bytes[e.level] += e.bytes;
-            outbox.add(mesh);
-            e.sent = true;
-        } else if (e.sent) {
-            outbox.add(new Drop(e.key));
-            e.sent = false;
+        if (mesh == null || mesh.empty()) {
+            setStatus(e, status);
+            room.release(e);
+            drop(e);
+            return;
         }
+        if (!room.take(e, mesh.units(), this::letGo)) {
+            letGo(e);
+            return;
+        }
+        setStatus(e, status);
+        e.quads = mesh.quadCount;
+        e.border = mesh.borderQuads();
+        e.dark = mesh.darkQuads;
+        e.translucent = mesh.translucentQuads();
+        e.palette = mesh.palette.length;
+        e.bytes = mesh.bytes();
+        quads[e.level] += e.quads;
+        borderQuads[e.level] += e.border;
+        darkQuads[e.level] += e.dark;
+        translucentQuads[e.level] += e.translucent;
+        paletteEntries[e.level] += e.palette;
+        bytes[e.level] += e.bytes;
+        outbox.add(mesh);
+        e.sent = true;
     }
 
     private void subtract(Entry e) {
@@ -525,18 +445,19 @@ final class FarResidency {
         for (int level = 0; level < Node.LEVELS; level++) {
             q += quads[level];
             b += bytes[level];
-            geometry += statusCount[level * 4 + MESHED];
+            geometry += statusCount[level * STATUSES + MESHED];
         }
         String fill = filling ? String.format(", filling for %.1f s", (System.nanoTime() - fillStart) / 1.0e9)
                 : lastFillNanos >= 0 ? String.format(", filled in %.1f s", lastFillNanos / 1.0e9) : "";
-        return String.format("%d resident nodes (%d waiting for a mesh, %d at the mesher), %d with geometry, %d quads (%.1f MB), %.0f us a node meshed%s", total,
-                queue.size(), inFlight, geometry, q, b / 1048576.0, meshes == 0 ? 0.0 : meshNanos / 1.0e3 / meshes, fill);
+        String out = room.leftOut() == 0 ? "" : String.format(", the farthest %d left out (farGpuMb is full)", room.leftOut());
+        return String.format("%d resident nodes (%d waiting for a mesh, %d at the mesher), %d with geometry, %d quads (%.1f MB)%s, %.0f us a node meshed%s", total,
+                queue.size(), inFlight, geometry, q, b / 1048576.0, out, meshes == 0 ? 0.0 : meshNanos / 1.0e3 / meshes, fill);
     }
 
     /** The {@code far stats} lines. */
     String[] lines() {
         List<String> lines = new ArrayList<>();
-        View v = setView;
+        FarCamera v = setCamera;
         long q = 0;
         long b = 0;
         long border = 0;
@@ -547,21 +468,22 @@ final class FarResidency {
             b += bytes[level];
             border += borderQuads[level];
             dark += darkQuads[level];
-            geometry += statusCount[level * 4 + MESHED];
+            geometry += statusCount[level * STATUSES + MESHED];
         }
         lines.add(String.format("Far terrain: %d resident nodes, %d with geometry, %d quads (%d border, %d dark), %.1f MB of quads and palettes; far range %d, K %.0f, "
-                        + "camera %.0f %.0f %.0f, render distance %d%s", resident.size(), geometry, q, border, dark, b / 1048576.0, v == null ? 0 : v.farRange,
-                v == null ? 0.0 : v.k(), v == null ? 0.0 : v.x, v == null ? 0.0 : v.y, v == null ? 0.0 : v.z, v == null ? 0 : v.renderDistance,
-                v != null && v.keepInside ? ", the chunk terrain's nodes kept for the far shadow map" : ""));
+                        + "camera %.0f %.0f %.0f, render distance %d%s", resident.size(), geometry, q, border, dark, b / 1048576.0, v == null ? 0 : v.farRange(),
+                v == null ? 0.0 : v.k(), v == null ? 0.0 : v.x(), v == null ? 0.0 : v.y(), v == null ? 0.0 : v.z(), v == null ? 0 : v.renderDistance(),
+                v != null && v.keepInside() ? ", the chunk terrain's nodes kept for the far shadow map" : ""));
         for (int level = 0; level < Node.LEVELS; level++) {
             if (residentCount[level] == 0) {
                 continue;
             }
             double inner = v == null ? 0 : level == 0 ? 0 : v.k() * (1 << level);
-            double outer = v == null ? 0 : level == Node.LEVELS - 1 ? v.farRange : Math.min(v.k() * (2 << level), v.farRange);
-            lines.add(String.format("  level %d (%.0f to %.0f blocks): %d resident, %d not stored, %d empty, %d waiting, %d with geometry; %d quads (%d border, %d dark, %d translucent), "
+            double outer = v == null ? 0 : level == Node.LEVELS - 1 ? v.farRange() : Math.min(v.k() * (2 << level), v.farRange());
+            lines.add(String.format("  level %d (%.0f to %.0f blocks): %d resident, %d not stored, %d empty, %d waiting, %d left out for lack of room, %d with geometry; %d quads (%d border, %d dark, %d translucent), "
                             + "%d palette entries, %.2f MB; %.0f us a node meshed (%d meshes)", level, inner, outer, residentCount[level],
-                    statusCount[level * 4 + ABSENT], statusCount[level * 4 + EMPTY], statusCount[level * 4 + WAITING], statusCount[level * 4 + MESHED], quads[level],
+                    statusCount[level * STATUSES + ABSENT], statusCount[level * STATUSES + EMPTY], statusCount[level * STATUSES + WAITING],
+                    statusCount[level * STATUSES + LEFT_OUT], statusCount[level * STATUSES + MESHED], quads[level],
                     borderQuads[level], darkQuads[level], translucentQuads[level], paletteEntries[level], bytes[level] / 1048576.0,
                     meshesPerLevel[level] == 0 ? 0.0 : meshNanosPerLevel[level] / 1.0e3 / meshesPerLevel[level], meshesPerLevel[level]));
         }
@@ -575,34 +497,5 @@ final class FarResidency {
                     lastFillMesherCpu / 1.0e9, lastFillWorkerCpu / 1.0e9));
         }
         return lines.toArray(new String[0]);
-    }
-
-    /**
-     * Dev checks: per level resident, with geometry, quads, border quads, bytes; then meshes, mesh nanos, max mesh nanos,
-     * jobs, job nanos, whether a fill is running (1), the last fill's nanos, fills finished, the last fill's mesher and
-     * worker processor nanos and its jobs.
-     */
-    long[] numbers() {
-        long[] out = new long[Node.LEVELS * 5 + 11];
-        for (int level = 0; level < Node.LEVELS; level++) {
-            out[level * 5] = residentCount[level];
-            out[level * 5 + 1] = statusCount[level * 4 + MESHED];
-            out[level * 5 + 2] = quads[level];
-            out[level * 5 + 3] = borderQuads[level];
-            out[level * 5 + 4] = bytes[level];
-        }
-        int at = Node.LEVELS * 5;
-        out[at] = meshes;
-        out[at + 1] = meshNanos;
-        out[at + 2] = meshMaxNanos;
-        out[at + 3] = jobs;
-        out[at + 4] = jobNanos;
-        out[at + 5] = filling || setView == null ? 1 : 0;
-        out[at + 6] = lastFillNanos;
-        out[at + 7] = fills;
-        out[at + 8] = lastFillMesherCpu;
-        out[at + 9] = lastFillWorkerCpu;
-        out[at + 10] = lastFillJobs;
-        return out;
     }
 }

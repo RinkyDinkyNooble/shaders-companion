@@ -28,7 +28,7 @@ final class FarMeshMap {
 
     static String write(FarNodes store, int level, int minX, int minZ, int widthX, int widthZ, Path file) throws IOException {
         long start = System.nanoTime();
-        FarMesher.Mesher mesher = new FarMesher.Mesher(4L << 20, new java.util.ArrayDeque<>());
+        NodeMesher mesher = new NodeMesher(4L << 20, new java.util.ArrayDeque<>());
         FarMesher.Pool pool = new FarMesher.Pool();
         int voxel = 1 << level;
         int vx0 = Math.floorDiv(minX, voxel);
@@ -51,17 +51,17 @@ final class FarMeshMap {
         int[] lastClass = new int[n];
         boolean[] underUnknown = new boolean[n];
         Arrays.fill(expectTop, NONE);
-        Arrays.fill(lastClass, FarMesher.AIR);
+        Arrays.fill(lastClass, VoxelClass.AIR);
         // LodMap's rule: the top known voxel that isn't air or see-through
         int[] lodId = new int[n];
         int[] lodClass = new int[n];
         Arrays.fill(lodId, -1);
-        // Water's id first: it may be new, and the classes must cover it (as MeshJob.make)
+        // Water's and stone's ids first: they may be new, and the classes must cover it (as MeshJob.make)
         int waterId = store.waterId();
+        int stoneId = store.stoneId();
         byte[] classes = store.meshClasses();
-        int classCount = store.states.size();
-        boolean fill = store.caveFill && level >= FarMesher.fillFromLevel;
-        int[] mapColours = new int[classCount + 16];
+        VoxelRules rules = new VoxelRules(classes, store.states.size(), store.caveFill, waterId, stoneId);
+        int[] mapColours = new int[rules.count() + 16];
         Arrays.fill(mapColours, -1);
         int nx0 = Math.floorDiv(vx0, Node.SIZE);
         int nz0 = Math.floorDiv(vz0, Node.SIZE);
@@ -146,13 +146,18 @@ final class FarMeshMap {
                                 int i = Node.index(lx, ly, lz);
                                 int id = node == null ? StateIds.UNKNOWN : node.state(i);
                                 int light = node == null ? 0 : node.light(i);
-                                int c = FarMesher.voxelClass(id, light, classes, classCount, fill);
+                                if (id == StateIds.UNKNOWN && (ny * Node.SIZE + ly) * voxel >= store.maxY) {
+                                    // Above the build height: open sky, as the mesher takes it
+                                    id = StateIds.AIR;
+                                    light = 0xF0;
+                                }
+                                int c = rules.classOf(id, light);
                                 if (expectTop[p] == NONE) {
-                                    if (FarMesher.face(c, lastClass[p])) {
+                                    if (VoxelClass.face(c, lastClass[p])) {
                                         // The first voxel from the top whose up face is drawn
                                         expectTop[p] = ny * Node.SIZE + ly;
-                                        expectId[p] = c == FarMesher.WATER ? waterId : c == FarMesher.FILL ? store.stoneId() : id;
-                                    } else if (FarMesher.draws(c) && lastClass[p] == FarMesher.UNKNOWN) {
+                                        expectId[p] = c == VoxelClass.WATER ? waterId : c == VoxelClass.FILL ? stoneId : id;
+                                    } else if (VoxelClass.draws(c) && lastClass[p] == VoxelClass.UNKNOWN) {
                                         underUnknown[p] = true;
                                     }
                                     lastClass[p] = c;
@@ -202,11 +207,11 @@ final class FarMeshMap {
                 match++;
             }
             if (hasMesh && lodId[p] >= 0) {
-                int lod = lodClass[p] == FarMesher.WATER ? waterId : lodId[p];
+                int lod = lodClass[p] == VoxelClass.WATER ? waterId : lodId[p];
                 int ms = NodeMesh.paletteState(meshEntry[p]);
                 if (lod == ms) {
                     lodSame++;
-                } else if (lodClass[p] == FarMesher.AIR) {
+                } else if (lodClass[p] == VoxelClass.AIR) {
                     lodDecoration++;
                 } else if (mapColour(store, ms, mapColours) == -2) {
                     lodSeeThrough++;

@@ -1,6 +1,6 @@
 #version 430 core
 
-// Far terrain quads by vertex pulling (research/lod/M2-PLAN.md, "GPU"): no vertex attributes but the record, from
+// Far terrain quads by vertex pulling: no vertex attributes but the record, from
 // the draw's base instance through a per-instance attribute. Drawn through a shared index pattern (4 vertices a quad,
 // the command's base vertex its range's first quad times 4), so gl_VertexID / 4 is the quad in the geometry buffer and
 // gl_VertexID % 4 its corner, and the vertex cache runs this once per corner. Quad layout: NodeMesh. Writes the far
@@ -24,11 +24,9 @@ uniform int u_BiomeCount;      // biomes with colours
 uniform int u_Translucent;     // 1 in the water and glass pass
 uniform vec2 u_Jitter;         // added to clip-space x and y (times w): the pack's TAA offset, 0 without
 uniform vec4 u_ViewZ;          // the view matrix's z row (gbufferModelView's): view-space z of a camera-relative position
-uniform float u_PlantShade;    // a planted face's colour factor (word 1's top bit: a level-0 up face with a plant on it)
-uniform vec2 u_PlantFade;      // the factor fades out from x to y blocks, before level 0 ends (coarser levels know no plants)
+uniform vec2 u_PlantFade;      // PLANT_SHADE fades out from x to y blocks, before level 0 ends (coarser levels know no plants)
 uniform int u_WaterState;      // the far water's state id (-1 while unknown)
 uniform int u_SeaLevel;        // the level's sea level: the sea's top block is the one below it
-uniform float u_WaterLower;    // 1: water at its surface; 0: at its voxel's top, as before 3.0.2 (dev checks)
 #ifdef VIEW
 uniform vec4 u_ClipPlane;      // a mirror view's cut plane for camera-relative positions, drawn where it is 0 or more; (0, 0, 0, 1) for none
 uniform float u_WaterCut;      // 1 for a level mirror plane: far water less than a voxel above it is the mirror's own water
@@ -39,7 +37,12 @@ out float v_ViewZ;
 flat out vec4 v_Albedo;
 flat out vec4 v_Data;
 
-const int RECORD_INTS = 53;
+// RECORD_INTS (FarGpuBuffers: the ints of a node's record) is defined by the mod as it compiles this (FarGl)
+
+// A planted face's colour factor (word 1's top bit: a level-0 up face with a plant on it, which the far terrain leaves
+// out), on its encoded colour. Measured at the seam: the chunk terrain shows a block with a plant on it at 0.58 of a bare
+// grass top's luminance (linear), 0.594 against the far terrain's 0.98, and 0.594 ^ (1 / 2.2) = 0.79
+const float PLANT_SHADE = 0.79;
 // Per direction (Minecraft's Direction order: down, up, north, south, west, east): the normal's axis and the in-plane
 // axes u and v (NodeMesh)
 const int NORMAL_AXIS[6] = int[6](1, 1, 2, 2, 0, 0);
@@ -100,7 +103,7 @@ void main() {
     // Water's up faces, and the top edge of its side faces (the steps between levels), at the water's surface
     if (int(state) == u_WaterState && (dir == 1 || (dir >= 2 && corner >= 2))) {
         int top = origin.y + p.y * (1 << level);
-        position.y += (waterSurface(top, level) - float(top)) * u_WaterLower;
+        position.y += waterSurface(top, level) - float(top);
     }
     v_Position = position;
     v_ViewZ = dot(u_ViewZ, vec4(position, 1.0));
@@ -125,7 +128,7 @@ void main() {
     }
     if ((w1 >> 31) != 0u) {
         // The plants the far terrain leaves out darken the ground they stand on (their colour, shadows and occlusion)
-        albedo.rgb *= mix(u_PlantShade, 1.0, smoothstep(u_PlantFade.x, u_PlantFade.y, length(position)));
+        albedo.rgb *= mix(PLANT_SHADE, 1.0, smoothstep(u_PlantFade.x, u_PlantFade.y, length(position)));
     }
     albedo.a = u_Translucent != 0 ? max(albedo.a, 1.0 / 255.0) : 1.0;
     v_Albedo = albedo;

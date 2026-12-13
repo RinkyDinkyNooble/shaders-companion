@@ -2,48 +2,56 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
+import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.client.Gl;
+import com.rinkynooble.shaderscompanion.client.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.StagingRing;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
-import java.util.Map;
-import java.util.TreeMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL43C;
 
 /**
- * The far terrain's GPU buffers (research/lod/M2-PLAN.md, "GPU"; render thread only), owned by {@link FarRenderer}:
+ * The far terrain's GPU buffers (render thread only), owned by {@link FarRenderer}:
  * <ul>
  * <li><b>Geometry</b>: one buffer of uints holding every uploaded mesh as its quads (2 uints a quad, as
- * {@link NodeMesh#quads}) followed by its palette (1 uint an entry), in one allocation per mesh from a first-fit
- * sub-allocator over runs of {@link #UNIT_UINTS} uints. It starts at {@link #FIRST_GEOMETRY_BYTES} and doubles (a copy
- * on the GPU) when an allocation doesn't fit, up to {@code farGpuMb} (at most the GPU's largest shader storage block). A
- * mesh that doesn't fit then waits, and is tried again once a run of its size is free.</li>
+ * {@link NodeMesh#quads}) followed by its palette (1 uint an entry), each mesh in one run of it ({@link GeometryRuns}).
+ * It starts at {@link #FIRST_GEOMETRY_BYTES} and doubles (a copy on the GPU) when a mesh doesn't fit, up to
+ * {@code farGpuMb} (at most the GPU's largest shader storage block, and no further than the graphics card had memory
+ * for). The residency sends no more than fits ({@link MeshRoom}); a mesh that finds no run all the same, between many
+ * small ones, waits until others have gone.</li>
  * <li><b>Node records</b>: {@link #RECORD_INTS} ints per record slot (layout at {@link #record}); a slot whose level
  * is -1 is free. Slots are reused; the selection pass walks slots 0 to {@link #recordHigh}.</li>
- * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers, uploaded
- * whole when its version changes (a few kilobytes).</li>
- * <li>The <b>instance ids</b>: one int per record slot (its index), the draw's per-instance attribute, so a draw
- * command's base instance names its record.</li>
+ * <li><b>Colour tables</b> ({@link StateColors}): its colours, info and biome colours as three buffers.</li>
+ * <li>The <b>vertex array</b> ({@link #bind}): one int per record slot (its index) as the per-instance attribute, so a
+ * draw command's base instance names its record, and the index pattern all quads share (quad q: 4q, 4q + 1, 4q + 2, 4q,
+ * 4q + 2, 4q + 3), which a command offsets to its range by its base vertex (4 per quad), so the vertex cache shades each
+ * corner once.</li>
  * </ul>
- * Meshes are uploaded in the order they arrive ({@link #markDirty}), within a byte budget a frame; once a mesh is on
- * the GPU the render thread keeps only its {@link NodeMesh#stub}.
+ * Meshes are uploaded in the order they arrive ({@link #markDirty}), within a byte and time budget a frame and only as
+ * much as the GPU has read of the frames before ({@link StagingRing}), so no write waits for it; once a mesh is on the
+ * GPU the render thread keeps only its {@link NodeMesh#stub}.
  */
 final class FarGpuBuffers {
     static final int RECORD_INTS = 53;
-    static final int RECORD_BYTES = RECORD_INTS * 4;
-    /** The allocation unit of the geometry buffer: 64 uints, 256 bytes (32 quads). */
-    static final int UNIT_UINTS = 64;
-    static final long UNIT_BYTES = UNIT_UINTS * 4L;
-    static final long FIRST_GEOMETRY_BYTES = 32L << 20;
-    static final int FIRST_RECORDS = 4096;
+    private static final int RECORD_BYTES = RECORD_INTS * 4;
+    private static final long FIRST_GEOMETRY_BYTES = 32L << 20;
+    private static final int FIRST_RECORDS = 4096;
     /** Most bytes uploaded a frame, and most render-thread time spent on uploads (whichever comes first). */
-    static final long UPLOAD_BYTES_PER_FRAME = 4L << 20;
-    static final long UPLOAD_NANOS_PER_FRAME = 1_500_000L;
+    private static final long UPLOAD_BYTES_PER_FRAME = 4L << 20;
+    private static final long UPLOAD_NANOS_PER_FRAME = 1_500_000L;
+    /** The quads one draw command can have (the index pattern's length); a node's range holds 16,384 at most. */
+    private static final int PATTERN_QUADS = 65536;
+    /** The staging ring, in ints: two such frames, and more than ten times the largest mesh. */
+    private static final int STAGING_INTS = (int) (2 * UPLOAD_BYTES_PER_FRAME / 4);
 
     /** One uploaded mesh: its record slot and its geometry run. */
     private record Slot(int record, int unit, int units, int quads) {
@@ -53,9 +61,11 @@ final class FarGpuBuffers {
     long geometryBytes;
     int records;
     int recordCapacity;
-    int instanceIds;
-    /** Grows with every new instance id buffer (a deleted buffer's name can come back for a new one). */
-    int instanceIdsGeneration;
+    private int instanceIds;
+    private int vertexArray;
+    private int quadPattern;
+    /** The vertex array reads another buffer of instance ids, or isn't made yet. */
+    private boolean vertexArrayStale;
     int colours;
     int info;
     int biomes;
@@ -63,89 +73,76 @@ final class FarGpuBuffers {
     int recordHigh;
     /** Grows each time every mesh goes ({@link #clearAll}): what was drawn from the old ones is stale. */
     int generation;
+    private StagingRing staging;
     private long coloursVersion = -1;
     private int[] coloursUploaded;
-    private int[] infoUploaded;
     private int[] biomesUploaded;
     /** States and biomes whose colours are uploaded (the shaders draw others grey). */
     int stateCount;
     int biomeCount;
 
-    /** Free geometry runs, start unit to length in units. */
-    private final TreeMap<Integer, Integer> free = new TreeMap<>();
-    private long unitsUsed;
+    private final GeometryRuns runs = new GeometryRuns();
     private final Long2ObjectOpenHashMap<Slot> slots = new Long2ObjectOpenHashMap<>();
     private final IntArrayList freeRecords = new IntArrayList();
     /** Nodes whose mesh on the GPU differs from the render thread's, in arrival order. */
     private final LongLinkedOpenHashSet dirty = new LongLinkedOpenHashSet();
     private final int[] record = new int[RECORD_INTS];
-    /**
-     * Frames to wait before uploading again after the geometry buffer grew: a write into the new buffer while the GPU
-     * still copies the old one into it waited 10 to 40 ms for the copy (measured), a few frames later it doesn't.
-     */
-    private int pauseFrames;
-    private static final int PAUSE_AFTER_GROWTH = 3;
-    /** {@link #put}: the buffer grew, try the mesh again after the pause. */
-    private static final long RETRY = -2;
-    /** Meshes that didn't fit in farGpuMb, with the units each needs, oldest first: tried again once room frees. */
-    private final Long2IntLinkedOpenHashMap waitingForRoom = new Long2IntLinkedOpenHashMap();
-    /** Geometry units were freed (or added) since the waiting meshes were last tried. */
+    /** A free record's level. */
+    private static final int[] NO_LEVEL = {-1};
+    /** Nodes whose mesh found no run long enough: tried again, the nearest first, once others gave theirs back. */
+    private final LongOpenHashSet waitingForRoom = new LongOpenHashSet();
     private boolean roomFreed;
     /** The GPU's largest shader storage block in bytes (0: not asked yet; render thread). */
     private static long storageBlockLimit;
+    /** The geometry buffer's size when the graphics card had no memory for a larger one; it stays there until the buffers are made again. */
+    private long cardLimit = Long.MAX_VALUE;
+    /** The player was told that the card is full (once a game). */
+    private static boolean cardFullTold;
 
     // Statistics
     long quadsOnGpu;
-    long uploadedBytes;
     long uploads;
-    /** Meshes that don't fit in farGpuMb now (not drawn; tried again once room frees). */
-    long noRoom;
-    long uploadNanos;
-    long uploadFrames;
-    long uploadMaxNanos;
-    /** When the first and the last upload since {@link #resetUploadClock} happened (System.nanoTime, 0 before). */
-    long firstUploadAt;
-    long lastUploadAt;
-    long bytesSinceClock;
     /** Bytes uploaded in each of the last seconds (for the status line's rate). */
     private long secondStart;
     private long secondBytes;
     long lastSecondBytes;
 
     FarGpuBuffers() {
-        geometryBytes = Math.min(FIRST_GEOMETRY_BYTES, maxGeometryBytes());
-        geometry = newBuffer(geometryBytes);
-        free.put(0, (int) (geometryBytes / UNIT_BYTES));
-        recordCapacity = FIRST_RECORDS;
-        records = newBuffer((long) recordCapacity * RECORD_BYTES);
-        clearRecords(0, recordCapacity);
-        instanceIds = newInstanceIds(recordCapacity);
-        colours = newBuffer(16);
-        info = newBuffer(16);
-        biomes = newBuffer(16);
+        try {
+            geometryBytes = Math.min(FIRST_GEOMETRY_BYTES, mostGeometryBytes());
+            geometry = newBuffer(geometryBytes);
+            runs.grow((int) (geometryBytes / GeometryRuns.UNIT_BYTES));
+            recordCapacity = FIRST_RECORDS;
+            records = newBuffer((long) recordCapacity * RECORD_BYTES);
+            clearRecords(0, recordCapacity);
+            instanceIds = newInstanceIds(recordCapacity);
+            colours = newBuffer(16);
+            info = newBuffer(16);
+            biomes = newBuffer(16);
+            staging = new StagingRing(STAGING_INTS);
+        } catch (RuntimeException e) {
+            delete();
+            throw e;
+        }
     }
 
-    /** farGpuMb in bytes, within the GPU's largest shader storage block (logged once when that limits it). */
-    private static long maxGeometryBytes() {
+    /** farGpuMb in bytes, within the GPU's largest shader storage block (logged once when that limits it) and what the card has room for. */
+    long mostGeometryBytes() {
         long wanted = (long) Config.FAR_GPU_MB.get() << 20;
         if (storageBlockLimit == 0) {
             long limit = GL32C.glGetInteger64(GL43C.GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
-            storageBlockLimit = limit > 0 ? limit / UNIT_BYTES * UNIT_BYTES : Long.MAX_VALUE;
+            storageBlockLimit = limit > 0 ? limit / GeometryRuns.UNIT_BYTES * GeometryRuns.UNIT_BYTES : Long.MAX_VALUE;
             if (wanted > storageBlockLimit) {
                 ShadersCompanion.LOGGER.info("Shaders Companion far terrain: farGpuMb ({} MB) is past this GPU's largest storage buffer; the geometry stays within {} MB",
                         wanted >> 20, storageBlockLimit >> 20);
             }
         }
-        return Math.min(wanted, storageBlockLimit);
+        return Math.min(Math.min(wanted, storageBlockLimit), cardLimit);
     }
 
     /** A buffer of this size with undefined contents (bound and unbound on GL_COPY_WRITE_BUFFER: the caller saves it). */
     private static int newBuffer(long bytes) {
-        int id = GL15C.glGenBuffers();
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, id);
-        GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, bytes, GL15C.GL_DYNAMIC_DRAW);
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
-        return id;
+        return GpuMemory.buffer("the distant land", bytes, GL15C.GL_DYNAMIC_DRAW);
     }
 
     private static int newInstanceIds(int count) {
@@ -160,29 +157,33 @@ final class FarGpuBuffers {
         return id;
     }
 
+    /** Marks these record slots as free: every int -1, the level among them. */
     private void clearRecords(int from, int to) {
-        int[] empty = new int[(to - from) * RECORD_INTS];
-        for (int i = 0; i < to - from; i++) {
-            empty[i * RECORD_INTS + 3] = -1;
-        }
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, records);
-        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) from * RECORD_BYTES, empty);
+        GL43C.glClearBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32I, (long) from * RECORD_BYTES, (long) (to - from) * RECORD_BYTES, GL30C.GL_RED_INTEGER,
+                GL11C.GL_INT, new int[]{-1});
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
     }
 
     /** Deletes every buffer (the GPU path went off: the far terrain is drawn neither on screen nor into the views). */
     void delete() {
-        for (int id : new int[]{geometry, records, instanceIds, colours, info, biomes}) {
+        for (int id : new int[]{geometry, records, instanceIds, quadPattern, colours, info, biomes}) {
             if (id != 0) {
                 GL15C.glDeleteBuffers(id);
             }
         }
-        geometry = records = instanceIds = colours = info = biomes = 0;
+        geometry = records = instanceIds = quadPattern = colours = info = biomes = 0;
+        if (vertexArray != 0) {
+            GL30C.glDeleteVertexArrays(vertexArray);
+            vertexArray = 0;
+        }
+        if (staging != null) {
+            staging.delete();
+            staging = null;
+        }
         slots.clear();
         dirty.clear();
-        free.clear();
         waitingForRoom.clear();
-        noRoom = 0;
     }
 
     /** Every mesh gone (a new residency, or the store stopped): every slot freed. */
@@ -193,14 +194,11 @@ final class FarGpuBuffers {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, saved);
         slots.clear();
         dirty.clear();
-        free.clear();
-        free.put(0, (int) (geometryBytes / UNIT_BYTES));
-        unitsUsed = 0;
+        runs.clear();
         freeRecords.clear();
         recordHigh = 0;
         quadsOnGpu = 0;
         waitingForRoom.clear();
-        noRoom = 0;
     }
 
     void markDirty(long key) {
@@ -216,140 +214,156 @@ final class FarGpuBuffers {
     }
 
     long geometryBytesUsed() {
-        return unitsUsed * UNIT_BYTES;
+        return runs.used() * GeometryRuns.UNIT_BYTES;
+    }
+
+    /** Meshes that wait for a run long enough (not drawn). */
+    int waiting() {
+        return waitingForRoom.size();
     }
 
     /** Video memory of every buffer here, in bytes. */
     long bytesAllocated() {
-        return geometryBytes + (long) recordCapacity * (RECORD_BYTES + 4) + (coloursUploaded == null ? 0 : coloursUploaded.length * 4L)
-                + (infoUploaded == null ? 0 : infoUploaded.length * 4L) + (biomesUploaded == null ? 0 : biomesUploaded.length * 4L);
+        return geometryBytes + (long) recordCapacity * (RECORD_BYTES + 4) + (quadPattern == 0 ? 0 : PATTERN_QUADS * 24L) + (coloursUploaded == null ? 0 : coloursUploaded.length / 6 * 7 * 4L)
+                + (biomesUploaded == null ? 0 : biomesUploaded.length * 4L) + staging.bytes();
     }
 
-    void resetUploadClock() {
-        firstUploadAt = 0;
-        lastUploadAt = 0;
-        bytesSinceClock = 0;
+    /** Binds what the far terrain's programs draw from: the vertex array and the storage buffers (the caller saves the bindings). */
+    void bind() {
+        if (vertexArray == 0) {
+            vertexArray = GL30C.glGenVertexArrays();
+            int[] pattern = new int[PATTERN_QUADS * 6];
+            int[] corners = {0, 1, 2, 0, 2, 3};
+            for (int i = 0; i < pattern.length; i++) {
+                pattern[i] = i / 6 * 4 + corners[i % 6];
+            }
+            quadPattern = GL15C.glGenBuffers();
+            Gl.bindVertexArray(vertexArray);
+            GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER, quadPattern);
+            GL15C.glBufferData(GL15C.GL_ELEMENT_ARRAY_BUFFER, pattern, GL15C.GL_STATIC_DRAW);
+            vertexArrayStale = true;
+        }
+        Gl.bindVertexArray(vertexArray);
+        if (vertexArrayStale) {
+            vertexArrayStale = false;
+            GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, instanceIds);
+            GL20C.glEnableVertexAttribArray(0);
+            GL30C.glVertexAttribIPointer(0, 1, GL11C.GL_INT, 4, 0L);
+            Gl.vertexAttribDivisor(0, 1);
+        }
+        int[] storage = {geometry, records, 0, 0, colours, info, biomes};
+        for (int binding = 0; binding < storage.length; binding++) {
+            if (storage[binding] != 0) {
+                GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, binding, storage[binding]);
+            }
+        }
     }
 
     /**
-     * Brings the GPU in step with the render thread's meshes for the dirty nodes, oldest first, within the frame's
-     * byte and time budget: a node with a full mesh is uploaded (replacing its old one) and its entry in
-     * {@code meshes} becomes a stub; a node no longer in {@code meshes} is freed. GL_COPY_WRITE_BUFFER and
-     * GL_COPY_READ_BUFFER are put back.
+     * The frame's uploads: the colour tables' changes, then the GPU in step with the render thread's meshes for the dirty
+     * nodes, oldest first, within the frame's byte and time budget: a node with a full mesh is uploaded (replacing its old
+     * one) and its entry in {@code meshes} becomes a stub; a node no longer in {@code meshes} is freed.
+     * GL_COPY_WRITE_BUFFER and GL_COPY_READ_BUFFER are put back.
      */
-    void upload(Long2ObjectOpenHashMap<NodeMesh> meshes) {
+    void upload(Long2ObjectOpenHashMap<NodeMesh> meshes, FarCamera camera) {
+        int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
+        int savedRead = GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
+        try {
+            uploadColours();
+            uploadMeshes(meshes, camera);
+            staging.endFrame();
+        } finally {
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, savedWrite != 0 && GL15C.glIsBuffer(savedWrite) ? savedWrite : 0);
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, savedRead != 0 && GL15C.glIsBuffer(savedRead) ? savedRead : 0);
+        }
+    }
+
+    private void uploadMeshes(Long2ObjectOpenHashMap<NodeMesh> meshes, FarCamera camera) {
         long now = System.nanoTime();
         if (now - secondStart >= 1_000_000_000L) {
             lastSecondBytes = secondBytes;
             secondBytes = 0;
             secondStart = now;
         }
-        if (pauseFrames > 0) {
-            pauseFrames--;
-            return;
-        }
         if (roomFreed) {
             roomFreed = false;
-            retryWaiting();
+            retryWaiting(camera);
         }
-        if (dirty.isEmpty()) {
-            return;
-        }
-        int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
-        int savedRead = GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
         long bytes = 0;
         int meshesUploaded = 0;
         int recordsBefore = recordCapacity;
         long geometryBefore = geometryBytes;
-        try {
-            LongIterator it = dirty.iterator();
-            while (it.hasNext() && bytes < UPLOAD_BYTES_PER_FRAME && System.nanoTime() - now < UPLOAD_NANOS_PER_FRAME) {
-                long key = it.nextLong();
-                it.remove();
-                NodeMesh mesh = meshes.get(key);
-                if (waitingForRoom.containsKey(key)) {
-                    waitingForRoom.remove(key);
-                    noRoom = waitingForRoom.size();
-                }
-                if (mesh == null || mesh.empty()) {
-                    release(key);
-                } else if (!mesh.stubbed()) {
-                    long b = put(mesh);
-                    if (b == RETRY) {
-                        // The buffer grew: this mesh first once the pause is over
-                        dirty.addAndMoveToFirst(key);
-                        break;
-                    }
-                    if (b >= 0) {
-                        bytes += b;
-                        meshesUploaded++;
-                        meshes.put(key, mesh.stub());
-                    }
-                }
+        while (!dirty.isEmpty() && bytes < UPLOAD_BYTES_PER_FRAME && System.nanoTime() - now < UPLOAD_NANOS_PER_FRAME) {
+            long key = dirty.firstLong();
+            NodeMesh mesh = meshes.get(key);
+            boolean gone = mesh == null || mesh.empty();
+            boolean whole = !gone && !mesh.stubbed();
+            if ((gone || whole) && !staging.reserve(RECORD_INTS + (whole ? mesh.quads.length + mesh.palette.length : 0))) {
+                // The GPU hasn't read the last frames' uploads yet
+                break;
             }
-        } finally {
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, savedWrite != 0 && GL15C.glIsBuffer(savedWrite) ? savedWrite : 0);
-            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, savedRead != 0 && GL15C.glIsBuffer(savedRead) ? savedRead : 0);
+            dirty.removeFirstLong();
+            waitingForRoom.remove(key);
+            if (gone) {
+                release(key);
+            } else if (whole && put(mesh)) {
+                bytes += mesh.bytes() + RECORD_BYTES;
+                meshesUploaded++;
+                meshes.put(key, mesh.stub());
+            }
         }
-        long end = System.nanoTime();
-        if (end - now > 4_000_000L) {
-            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB){}{}", (end - now) / 1000, meshesUploaded,
-                    bytes >> 10,
+        secondBytes += bytes;
+        long nanos = System.nanoTime() - now;
+        if (nanos > 4_000_000L) {
+            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB){}{}", nanos / 1000, meshesUploaded, bytes >> 10,
                     recordCapacity != recordsBefore ? ", records grown to " + recordCapacity : "", geometryBytes != geometryBefore ? ", geometry grown" : "");
-        }
-        uploadNanos += end - now;
-        uploadFrames++;
-        uploadMaxNanos = Math.max(uploadMaxNanos, end - now);
-        if (bytes > 0) {
-            uploadedBytes += bytes;
-            secondBytes += bytes;
-            bytesSinceClock += bytes;
-            if (firstUploadAt == 0) {
-                firstUploadAt = now;
-            }
-            lastUploadAt = end;
         }
     }
 
-    /**
-     * Uploads a mesh into a new run and its record; returns the bytes, -1 when it doesn't fit, {@link #RETRY} when the
-     * geometry buffer grew for it (uploads pause for a few frames).
-     */
-    private long put(NodeMesh mesh) {
-        int uints = mesh.quadCount * 2 + mesh.palette.length;
-        int units = (uints + UNIT_UINTS - 1) / UNIT_UINTS;
-        int unit = allocate(units);
-        if (unit == -2) {
-            return RETRY;
-        }
-        if (unit < 0) {
-            // Not drawn; its old mesh (if any) goes, so nothing stale stays on screen
-            release(mesh.key);
-            waitForRoom(mesh.key, units);
-            return -1;
+    /** Uploads a mesh into a new run and its record (their staging room is reserved); false when it doesn't fit. */
+    private boolean put(NodeMesh mesh) {
+        int units = mesh.units();
+        int unit = runs.take(units);
+        if (unit < 0 && grow()) {
+            unit = runs.take(units);
         }
         Slot old = slots.get(mesh.key);
-        int slot = old != null ? old.record : newRecord();
-        if (slot < 0) {
-            freeRun(unit, units);
-            release(mesh.key);
-            waitForRoom(mesh.key, units);
-            return -1;
+        if (unit < 0 && old != null) {
+            // No room beside the old copy: in its place, if that is long enough with what is free around it
+            giveBack(old);
+            old = new Slot(old.record, 0, 0, 0);
+            slots.put(mesh.key, old);
+            unit = runs.take(units);
         }
-        long offset = (long) unit * UNIT_BYTES;
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, geometry);
-        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, offset, mesh.quads);
-        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, offset + mesh.quadCount * 8L, mesh.palette);
-        int quadBase = unit * (UNIT_UINTS / 2);
-        writeRecord(slot, mesh, quadBase, unit * UNIT_UINTS + mesh.quadCount * 2);
+        int slot = unit < 0 ? -1 : old != null ? old.record : newRecord();
+        if (slot < 0) {
+            if (unit >= 0) {
+                runs.giveBack(unit, units);
+            }
+            // Not drawn; its old mesh (if any) goes, so nothing stale stays on screen
+            release(mesh.key);
+            waitingForRoom.add(mesh.key);
+            return false;
+        }
+        staging.put(mesh.quads, 0, mesh.quads.length);
+        staging.put(mesh.palette, 0, mesh.palette.length);
+        staging.copyTo(geometry, unit * GeometryRuns.UNIT_BYTES);
+        writeRecord(slot, mesh, unit * (GeometryRuns.UNIT_UINTS / 2), unit * GeometryRuns.UNIT_UINTS + mesh.quads.length);
         if (old != null) {
-            freeRun(old.unit, old.units);
-            quadsOnGpu -= old.quads;
+            giveBack(old);
         }
         slots.put(mesh.key, new Slot(slot, unit, units, mesh.quadCount));
         quadsOnGpu += mesh.quadCount;
         uploads++;
-        return uints * 4L + RECORD_BYTES;
+        return true;
+    }
+
+    private void giveBack(Slot slot) {
+        if (slot.units > 0) {
+            runs.giveBack(slot.unit, slot.units);
+            quadsOnGpu -= slot.quads;
+            roomFreed = true;
+        }
     }
 
     /**
@@ -377,53 +391,33 @@ final class FarGpuBuffers {
         }
         System.arraycopy(mesh.caves, 0, r, 44, NodeMesh.CAVES);
         r[44] += quadBase;
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, records);
-        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) slot * RECORD_BYTES, r);
+        staging.put(r, 0, RECORD_INTS);
+        staging.copyTo(records, (long) slot * RECORD_BYTES);
     }
 
-    /** A mesh that didn't fit waits for room (its full mesh stays with the render thread until it is uploaded). */
-    private void waitForRoom(long key, int units) {
-        waitingForRoom.put(key, units);
-        noRoom = waitingForRoom.size();
+    /** Runs were given back: the waiting meshes are marked for upload again, the nearest first. */
+    private void retryWaiting(FarCamera camera) {
+        long[] keys = waitingForRoom.toLongArray();
+        LongArrays.quickSort(keys, (a, b) -> Double.compare(distance(camera, a), distance(camera, b)));
+        for (long key : keys) {
+            dirty.add(key);
+        }
+        waitingForRoom.clear();
     }
 
-    /**
-     * Room was freed: the waiting meshes that fit in the largest free run now (all of them while the buffer can still
-     * grow) are marked for upload again, oldest first.
-     */
-    private void retryWaiting() {
-        if (waitingForRoom.isEmpty()) {
-            return;
-        }
-        long largest = 0;
-        if (geometryBytes < maxGeometryBytes()) {
-            largest = Long.MAX_VALUE;
-        } else {
-            for (int length : free.values()) {
-                largest = Math.max(largest, length);
-            }
-        }
-        var it = waitingForRoom.long2IntEntrySet().fastIterator();
-        while (it.hasNext()) {
-            var e = it.next();
-            if (e.getIntValue() <= largest) {
-                dirty.add(e.getLongKey());
-                it.remove();
-            }
-        }
-        noRoom = waitingForRoom.size();
+    private static double distance(FarCamera camera, long key) {
+        return FarRings.distance(camera, Node.keyLevel(key), Node.keyX(key), Node.keyY(key), Node.keyZ(key));
     }
 
-    /** Frees a node's slot and run (its mesh went, or became empty). */
+    /** Frees a node's slot and run (its mesh went, or became empty; the staging room for its record is reserved). */
     private void release(long key) {
         Slot s = slots.remove(key);
         if (s == null) {
             return;
         }
-        freeRun(s.unit, s.units);
-        quadsOnGpu -= s.quads;
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, records);
-        GL15C.glBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, (long) s.record * RECORD_BYTES + 12, new int[]{-1});
+        giveBack(s);
+        staging.put(NO_LEVEL, 0, 1);
+        staging.copyTo(records, (long) s.record * RECORD_BYTES + 12);
         freeRecords.add(s.record);
     }
 
@@ -433,7 +427,12 @@ final class FarGpuBuffers {
         }
         if (recordHigh >= recordCapacity) {
             int capacity = recordCapacity * 2;
-            int bigger = newBuffer((long) capacity * RECORD_BYTES);
+            // Not asked again once the card was full: every waiting mesh would try, every frame
+            int bigger = cardLimit != Long.MAX_VALUE ? 0 : GpuMemory.tryBuffer((long) capacity * RECORD_BYTES, GL15C.GL_DYNAMIC_DRAW);
+            if (bigger == 0) {
+                cardFull();
+                return -1;
+            }
             copy(records, bigger, (long) recordCapacity * RECORD_BYTES);
             GL15C.glDeleteBuffers(records);
             records = bigger;
@@ -442,70 +441,49 @@ final class FarGpuBuffers {
             clearRecords(oldCapacity, capacity);
             GL15C.glDeleteBuffers(instanceIds);
             instanceIds = newInstanceIds(capacity);
-            instanceIdsGeneration++;
+            vertexArrayStale = true;
         }
         return recordHigh++;
     }
 
-    /**
-     * First fit over the free runs. When nothing fits, grows the buffer and returns -2 (try again after the pause), or -1
-     * when even farGpuMb is too small.
-     */
-    private int allocate(int units) {
-        for (Map.Entry<Integer, Integer> run : free.entrySet()) {
-            if (run.getValue() >= units) {
-                int start = run.getKey();
-                int length = run.getValue();
-                free.remove(start);
-                if (length > units) {
-                    free.put(start + units, length - units);
-                }
-                unitsUsed += units;
-                return start;
-            }
-        }
-        return grow() ? -2 : -1;
-    }
-
-    private void freeRun(int start, int units) {
-        unitsUsed -= units;
-        roomFreed = true;
-        int end = start + units;
-        Map.Entry<Integer, Integer> before = free.floorEntry(start);
-        if (before != null && before.getKey() + before.getValue() == start) {
-            start = before.getKey();
-            units += before.getValue();
-            free.remove(before.getKey());
-        }
-        Integer after = free.get(end);
-        if (after != null) {
-            free.remove(end);
-            units += after;
-        }
-        free.put(start, units);
-    }
-
-    /** Doubles the geometry buffer (copied on the GPU), up to farGpuMb; false when it is there already. */
+    /** Doubles the geometry buffer (copied on the GPU), up to farGpuMb; false when it is there already, or the card has no room. */
     private boolean grow() {
-        long max = maxGeometryBytes();
+        long max = mostGeometryBytes();
         if (geometryBytes >= max) {
             return false;
         }
         long bigger = Math.min(max, geometryBytes * 2);
         long start = System.nanoTime();
-        int buffer = newBuffer(bigger);
-        copy(geometry, buffer, geometryBytes);
+        int buffer = GpuMemory.tryBuffer(bigger, GL15C.GL_DYNAMIC_DRAW);
+        if (buffer == 0 || !GpuMemory.fits(() -> copy(geometry, buffer, geometryBytes))) {
+            if (buffer != 0) {
+                GL15C.glDeleteBuffers(buffer);
+            }
+            cardFull();
+            return false;
+        }
         GL15C.glDeleteBuffers(geometry);
         geometry = buffer;
-        int oldUnits = (int) (geometryBytes / UNIT_BYTES);
-        int newUnits = (int) (bigger / UNIT_BYTES);
         geometryBytes = bigger;
-        pauseFrames = PAUSE_AFTER_GROWTH;
-        freeRun(oldUnits, newUnits - oldUnits);
-        unitsUsed += newUnits - oldUnits;
+        runs.grow((int) (bigger / GeometryRuns.UNIT_BYTES));
+        roomFreed = true;
         ShadersCompanion.LOGGER.info("Shaders Companion far terrain: geometry buffer grown to {} MB in {} us (the render thread's part of the copy)", bigger >> 20,
                 (System.nanoTime() - start) / 1000);
         return true;
+    }
+
+    /** The graphics card has no memory left for more geometry: what is there stays, and the player is told once. */
+    private void cardFull() {
+        if (cardLimit != Long.MAX_VALUE) {
+            return;
+        }
+        cardLimit = geometryBytes;
+        ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the graphics card has no memory left for more than {} MB of geometry", geometryBytes >> 20);
+        if (!cardFullTold) {
+            cardFullTold = true;
+            Feature.chat.accept("Shaders Companion: the graphics card has no memory left for all of Horizon Terrain, so the farthest land is left out."
+                    + " A shorter farRange, a lower resolution or smaller shadow maps need less.");
+        }
     }
 
     private static void copy(int from, int to, long bytes) {
@@ -516,33 +494,41 @@ final class FarGpuBuffers {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
     }
 
-    /** Uploads the colour tables when StateColors changed (GL_COPY_WRITE_BUFFER put back). */
-    void syncColours() {
-        long version = StateColors.version();
-        int[] c = StateColors.colours();
-        int[] in = StateColors.info();
-        int[] b = StateColors.biomeColours();
-        if (version == coloursVersion && c == coloursUploaded && in == infoUploaded && b == biomesUploaded) {
+    /** Uploads what changed in StateColors' tables: the whole of one that was replaced, else the states worked out since. */
+    private void uploadColours() {
+        if (StateColors.version() == coloursVersion) {
             return;
         }
-        int saved = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
-        upload(colours, c);
-        upload(info, in);
-        upload(biomes, b);
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, saved != 0 && GL15C.glIsBuffer(saved) ? saved : 0);
-        coloursVersion = version;
-        coloursUploaded = c;
-        infoUploaded = in;
-        biomesUploaded = b;
-        stateCount = Math.min(StateColors.resolvedStates(), in.length);
-        int biomesDone = 0;
-        while (biomesDone * 4 + 3 < b.length && b[biomesDone * 4 + 3] != 0) {
-            biomesDone++;
+        int[] c = StateColors.colours();
+        int[] in = StateColors.info();
+        int from = StateColors.changedFrom();
+        int count = StateColors.changedTo() - from;
+        if (c != coloursUploaded || count * 7 > STAGING_INTS / 2) {
+            replace(colours, c);
+            replace(info, in);
+            coloursUploaded = c;
+        } else if (count > 0) {
+            if (!staging.reserve(count * 7)) {
+                return;
+            }
+            staging.put(c, from * 6, count * 6);
+            staging.copyTo(colours, from * 24L);
+            staging.put(in, from, count);
+            staging.copyTo(info, from * 4L);
         }
-        biomeCount = biomesDone;
+        int[] b = StateColors.biomeColours();
+        if (b != biomesUploaded) {
+            replace(biomes, b);
+            biomesUploaded = b;
+        }
+        coloursVersion = StateColors.version();
+        StateColors.uploaded();
+        stateCount = StateColors.resolvedStates();
+        biomeCount = b.length / 4;
     }
 
-    private static void upload(int buffer, int[] data) {
+    /** New contents for a buffer, in new memory (the GPU may still read the old). */
+    private static void replace(int buffer, int[] data) {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
         if (data.length == 0) {
             GL15C.glBufferData(GL31C.GL_COPY_WRITE_BUFFER, 16, GL15C.GL_DYNAMIC_DRAW);
