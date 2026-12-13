@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.config;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.platform.FileSwap;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,14 +35,18 @@ import java.util.function.Supplier;
  * about once a second).
  */
 public final class ConfigSpec {
+    /** A changed file is read once it is this old, in milliseconds. */
+    private static final long SETTLED_MILLIS = 500L;
     private final List<ConfigValue<?>> values;
     /** Section comments by section name (in the order the sections were pushed). */
     private final Map<String, List<String>> sectionComments;
     /** The order the values are written in: the file's order as it was last read, then the values it lacked. */
     private List<ConfigValue<?>> order;
     private Path file;
+    /** The file's time when it was last read or written here: another one means it changed since. */
     private long loadedModified = Long.MIN_VALUE;
     private long lastCheck;
+    private boolean writeFailed;
 
     private ConfigSpec(List<ConfigValue<?>> values, Map<String, List<String>> sectionComments) {
         this.values = List.copyOf(values);
@@ -72,7 +77,7 @@ public final class ConfigSpec {
                 ShadersCompanion.LOGGER.warn("Shaders Companion: copying {} to {} failed", defaults, file, e);
             }
         }
-        read(true);
+        read();
     }
 
     /** Reads the file again when it changed on disk since it was last read or written (at most once a second). */
@@ -82,15 +87,26 @@ public final class ConfigSpec {
             return;
         }
         lastCheck = now;
-        synchronized (this) {
-            try {
-                if (Files.isRegularFile(file) && Files.getLastModifiedTime(file).toMillis() != loadedModified) {
-                    ShadersCompanion.LOGGER.info("Shaders Companion: {} changed, reading it again", file.getFileName());
-                    read(true);
-                }
-            } catch (IOException e) {
-                // Read again at the next check
-            }
+        reloadIfChanged(now);
+    }
+
+    /** As {@link #reloadIfChanged()}, at once; whether it was read. A file written a moment ago waits, as an editor may still be writing it. */
+    synchronized boolean reloadIfChanged(long now) {
+        long modified = modified();
+        if (modified == Long.MIN_VALUE || modified == loadedModified || now >= modified && now - modified < SETTLED_MILLIS) {
+            return false;
+        }
+        ShadersCompanion.LOGGER.info("Shaders Companion: {} changed, reading it again", file.getFileName());
+        read();
+        return true;
+    }
+
+    /** The file's time on disk; Long.MIN_VALUE when there is none. */
+    private long modified() {
+        try {
+            return Files.isRegularFile(file) ? Files.getLastModifiedTime(file).toMillis() : Long.MIN_VALUE;
+        } catch (IOException e) {
+            return Long.MIN_VALUE;
         }
     }
 
@@ -100,17 +116,21 @@ public final class ConfigSpec {
             return;
         }
         try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temp, write(), StandardCharsets.UTF_8);
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            loadedModified = Files.getLastModifiedTime(file).toMillis();
+            FileSwap.replace(file, write().getBytes(StandardCharsets.UTF_8));
+            loadedModified = modified();
+            writeFailed = false;
         } catch (IOException e) {
-            ShadersCompanion.LOGGER.error("Shaders Companion: writing {} failed", file, e);
+            // A read-only file, most likely: the settings hold until the game stops, the file keeps what it had
+            if (!writeFailed) {
+                writeFailed = true;
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); changes made in the game last until it is closed", file, e.toString());
+            }
         }
     }
 
-    private void read(boolean correct) {
+    private void read() {
+        // Taken before the file is read, and kept if correcting it fails: it isn't read again until it changes
+        loadedModified = modified();
         Toml.Document parsed = Toml.Document.EMPTY;
         boolean exists = Files.isRegularFile(file);
         if (exists) {
@@ -162,14 +182,8 @@ public final class ConfigSpec {
             }
         }
         order = fileOrder(parsed);
-        if (corrected && correct) {
+        if (corrected) {
             save();
-        } else {
-            try {
-                loadedModified = Files.getLastModifiedTime(file).toMillis();
-            } catch (IOException e) {
-                loadedModified = Long.MIN_VALUE;
-            }
         }
     }
 
