@@ -1,0 +1,90 @@
+package com.rinkynooble.shaderscompanion.config;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** When a settings file is read again: when it changed, once, and never because it couldn't be written. */
+class ConfigReloadTest {
+    @TempDir
+    Path folder;
+    private Path file;
+    private ConfigSpec spec;
+    private ConfigSpec.IntValue size;
+    /** A minute on, so no time set here is the one the file got when the spec wrote it. */
+    private final long now = System.currentTimeMillis() + 60_000L;
+
+    @BeforeEach
+    void spec() {
+        ConfigSpec.Builder builder = new ConfigSpec.Builder();
+        size = builder.comment("How large").defineInRange("size", 5, 1, 10);
+        spec = builder.build();
+        file = folder.resolve("settings.toml");
+    }
+
+    @AfterEach
+    void writable() {
+        file.toFile().setWritable(true);
+    }
+
+    private void write(String text, long time) throws IOException {
+        Files.writeString(file, text);
+        Files.setLastModifiedTime(file, FileTime.fromMillis(time));
+    }
+
+    private List<String> files() throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.map(path -> path.getFileName().toString()).toList();
+        }
+    }
+
+    @Test
+    void aChangeIsReadOnce() throws IOException {
+        spec.load(file, null);
+        assertFalse(spec.reloadIfChanged(now));
+        write("size = 7\n", now - 5000);
+        assertTrue(spec.reloadIfChanged(now));
+        assertEquals(7, size.get());
+        // Written again with its comment: that is no change
+        assertFalse(spec.reloadIfChanged(now + 60_000));
+        assertTrue(Files.readString(file).contains("#How large"));
+    }
+
+    @Test
+    void aFileAnEditorIsStillWritingWaits() throws IOException {
+        spec.load(file, null);
+        write("", now - 100);
+        assertFalse(spec.reloadIfChanged(now));
+        write("size = 3\n", now);
+        assertFalse(spec.reloadIfChanged(now + 100));
+        assertTrue(spec.reloadIfChanged(now + 1100));
+        assertEquals(3, size.get());
+    }
+
+    @Test
+    void aFileThatCantBeWrittenIsReadOnce() throws IOException {
+        // Its comment is missing, so reading it wants to write it
+        write("size = 7\n", now - 5000);
+        assertTrue(file.toFile().setReadOnly());
+        spec.load(file, null);
+        assertEquals(7, size.get());
+        assertFalse(spec.reloadIfChanged(now));
+        // Set in the game: it holds, though it can't be saved
+        size.set(2);
+        spec.save();
+        assertFalse(spec.reloadIfChanged(now + 60_000));
+        assertEquals(2, size.get());
+        assertEquals(List.of("settings.toml"), files());
+    }
+}

@@ -176,7 +176,7 @@ public final class ItemMaterials {
      * The ingredient is read through its JSON form, never asked for its items: it keeps the first answer for good, and one
      * asked before the game has its tags would turn down its own repair material from then on.
      */
-    private static int ingredientClass(Supplier<Ingredient> repair, Reference2IntOpenHashMap<Item> tagged) {
+    static int ingredientClass(Supplier<Ingredient> repair, Reference2IntOpenHashMap<Item> tagged) {
         if (tagged.isEmpty()) {
             return 0;
         }
