@@ -101,7 +101,7 @@ public final class FarShare implements FarNet.ServerSide {
 
     /** Whether this server shares at all: a dedicated server, or an integrated one opened to LAN (with farShare.lan). */
     private static boolean sharing() {
-        return server != null && ShareConfig.SHARE.get() && (server.isDedicatedServer() || server.isPublished() && ShareConfig.LAN.get());
+        return server != null && ShareConfig.shares() && (server.isDedicatedServer() || server.isPublished() && ShareConfig.LAN.get());
     }
 
     /** What this server shares of a level now, by the settings. */
@@ -366,6 +366,9 @@ public final class FarShare implements FarNet.ServerSide {
                 sharing() ? "on" : "off" + (server.isDedicatedServer() ? "" : " (a singleplayer world shares only while open to LAN)"), ShareConfig.RADIUS.get(),
                 ShareConfig.KBPS_PER_PLAYER.get(), ShareConfig.KBPS_TOTAL.get() == 0 ? "no limit" : ShareConfig.KBPS_TOTAL.get() + " KB/s",
                 ShareConfig.UPDATES.get() ? "on" : "off", ShareConfig.HIDE_ENCLOSED.get() ? "hidden" : "sent"));
+        if (ShareConfig.SPEC.broken() != null) {
+            lines.add("Problem: " + ShareConfig.SPEC.broken());
+        }
         lines.add(String.format("Worker: %d columns packed (%.2f ms each), %d from its cache (%d MB), %d tasks waiting, %d reads in flight, %d failures",
                 worker.packed, worker.packed == 0 ? 0.0 : worker.packNanos / 1.0e6 / worker.packed, worker.cacheHits, worker.cacheBytes() >> 20, worker.queued(),
                 worker.reads.get(), worker.failures));

@@ -179,7 +179,7 @@ public final class Config {
         FAR_SERVER_KBPS = builder
                 .comment("Most KB a second a server may send you far terrain at (the server has its own limit too).")
                 .defineInRange("farServerKbps", 1024, 16, 1 << 20);
-        SPEC = builder.build();
+        SPEC = builder.build("The defaults are used");
     }
 
     private Config() {

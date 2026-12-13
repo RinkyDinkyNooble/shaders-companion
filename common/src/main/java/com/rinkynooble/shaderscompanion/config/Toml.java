@@ -10,14 +10,16 @@ import java.util.Map;
  * The part of TOML a settings file uses: {@code [section]} headers, {@code key = value} with booleans, numbers, strings
  * and arrays (on one line or several), and {@code #} comments. Keys come back dotted with their section
  * ({@code farShare.radius}), in the file's order; integers as Long, other numbers as Double. The comment lines before a
- * key or a section header (the text after each {@code #}) are kept as its comment. Anything else throws, and the caller
- * falls back to the defaults.
+ * key or a section header (the text after each {@code #}) are kept as its comment. Anything else throws an
+ * IllegalArgumentException that says where and what, in words for the player.
  */
 final class Toml {
     /** A file's values by dotted key (in the file's order), and the comment lines before each key and each section header ("[" + section). */
     record Document(Map<String, Object> values, Map<String, List<String>> comments) {
         static final Document EMPTY = new Document(Map.of(), Map.of());
     }
+
+    private static final String OPEN_QUOTES = "the quotes around this text aren't closed";
 
     private final String text;
     private int pos;
@@ -42,12 +44,11 @@ final class Toml {
             }
             char c = text.charAt(pos);
             if (c == '[') {
-                pos++;
-                int end = text.indexOf(']', pos);
+                int end = endOnLine(']');
                 if (end < 0) {
-                    throw error("unclosed section header");
+                    throw error("a ] is missing after this section's name");
                 }
-                section = text.substring(pos, end).trim();
+                section = text.substring(pos + 1, end).trim();
                 comments.put("[" + section, comment);
                 pos = end + 1;
                 endOfLine();
@@ -56,7 +57,7 @@ final class Toml {
             String key = key();
             skipSpaces();
             if (pos >= text.length() || text.charAt(pos) != '=') {
-                throw error("expected = after " + key);
+                throw error("a = is expected here, between " + key + " and its value");
             }
             pos++;
             skipSpaces();
@@ -82,35 +83,33 @@ final class Toml {
             }
         }
         if (start == pos) {
-            throw error("expected a key");
+            throw error("a setting's name is expected here");
         }
         return text.substring(start, pos);
     }
 
     private Object value() {
-        if (pos >= text.length()) {
-            throw error("expected a value");
-        }
-        char c = text.charAt(pos);
+        char c = pos < text.length() ? text.charAt(pos) : '\n';
         if (c == '"') {
             return string();
         }
         if (c == '\'') {
-            int end = text.indexOf('\'', pos + 1);
+            int end = endOnLine('\'');
             if (end < 0) {
-                throw error("unclosed string");
+                throw error(OPEN_QUOTES);
             }
             String s = text.substring(pos + 1, end);
             pos = end + 1;
             return s;
         }
         if (c == '[') {
-            pos++;
+            int start = pos++;
             List<Object> list = new ArrayList<>();
             while (true) {
                 skipBlank(null);
                 if (pos >= text.length()) {
-                    throw error("unclosed array");
+                    pos = start;
+                    throw error("a ] is missing at the end of this list");
                 }
                 if (text.charAt(pos) == ']') {
                     pos++;
@@ -140,15 +139,16 @@ final class Toml {
             try {
                 return Double.parseDouble(word.replace("_", ""));
             } catch (NumberFormatException e2) {
-                throw error("unknown value " + word);
+                pos = start;
+                throw error(word.isEmpty() ? "a value is expected here" : word + " isn't a value (a text needs quotes around it)");
             }
         }
     }
 
     private String string() {
-        pos++;
+        int start = pos++;
         StringBuilder out = new StringBuilder();
-        while (pos < text.length()) {
+        while (pos < text.length() && text.charAt(pos) != '\n') {
             char c = text.charAt(pos++);
             if (c == '"') {
                 return out.toString();
@@ -162,7 +162,11 @@ final class Toml {
                     case 'b' -> out.append('\b');
                     case 'f' -> out.append('\f');
                     case 'u' -> {
-                        out.append((char) Integer.parseInt(text.substring(pos, pos + 4), 16));
+                        try {
+                            out.append((char) Integer.parseInt(text.substring(pos, pos + 4), 16));
+                        } catch (NumberFormatException | StringIndexOutOfBoundsException wrong) {
+                            throw error("four digits (0 to 9, A to F) are expected here");
+                        }
                         pos += 4;
                     }
                     default -> out.append(e);
@@ -171,7 +175,15 @@ final class Toml {
                 out.append(c);
             }
         }
-        throw error("unclosed string");
+        pos = start;
+        throw error(OPEN_QUOTES);
+    }
+
+    /** Where the next of these characters is on this line, after the one here; -1 when there is none. */
+    private int endOnLine(char c) {
+        int end = text.indexOf(c, pos + 1);
+        int line = text.indexOf('\n', pos);
+        return line >= 0 && end > line ? -1 : end;
     }
 
     /** Spaces, tabs, line ends and comments; each comment's text into comments (if not null). */
@@ -209,18 +221,15 @@ final class Toml {
             }
         }
         if (pos < text.length() && text.charAt(pos) != '\n' && text.charAt(pos) != '\r') {
-            throw error("unexpected text after a value");
+            throw error("there is more on this line than a setting and its value");
         }
     }
 
     private IllegalArgumentException error(String what) {
-        int line = 1;
-        for (int i = 0; i < Math.min(pos, text.length()); i++) {
-            if (text.charAt(i) == '\n') {
-                line++;
-            }
-        }
-        return new IllegalArgumentException(what + " (line " + line + ")");
+        String before = text.substring(0, Math.min(pos, text.length()));
+        long line = 1 + before.chars().filter(c -> c == '\n').count();
+        int column = before.length() - before.lastIndexOf('\n');
+        return new IllegalArgumentException("line " + line + ", column " + column + ": " + what);
     }
 
     /** A value as TOML writes it. */

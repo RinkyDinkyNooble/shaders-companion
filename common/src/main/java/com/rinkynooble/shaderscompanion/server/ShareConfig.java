@@ -59,9 +59,14 @@ public final class ShareConfig {
                 .comment("Memory for columns already packed for sending, in MB (players near each other get the same columns).")
                 .defineInRange("cacheMb", 32, 0, 1024);
         builder.pop();
-        SPEC = builder.build();
+        SPEC = builder.build("No far terrain is shared");
     }
 
     private ShareConfig() {
+    }
+
+    /** Whether far terrain is shared, as far as the file says: not while it could never be read, for it may say no. */
+    static boolean shares() {
+        return SPEC.known() && SHARE.get();
     }
 }

@@ -5,6 +5,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.Level;
 
@@ -31,7 +32,7 @@ final class LiveSettings<T> {
     void tick() {
         this.file.reloadIfChanged();
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.player.tickCount < JOINED) {
+        if (!joined(mc)) {
             return;
         }
         if (this.comparedWith.get() != mc.level || this.comparedVersion != this.file.version()) {
@@ -39,7 +40,16 @@ final class LiveSettings<T> {
             this.comparedVersion = this.file.version();
             this.file.notHere(this.notHere.apply(this.file.get(), mc.level));
         }
-        String news = this.file.news();
+        tell(this.file::news);
+    }
+
+    private static boolean joined(Minecraft mc) {
+        return mc.level != null && mc.player != null && mc.player.tickCount >= JOINED;
+    }
+
+    /** Tells what there is to say about a settings file in the chat, as soon as the player sees it. */
+    static void tell(Supplier<String> file) {
+        String news = joined(Minecraft.getInstance()) ? file.get() : null;
         if (news != null) {
             Feature.chat.accept("Shaders Companion: " + news);
         }
