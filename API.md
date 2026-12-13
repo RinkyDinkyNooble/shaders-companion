@@ -234,7 +234,7 @@ Each block's shape as it is drawn, at full resolution, for contact shading finer
 - bits 0-14 the average colour of its top face, bits 15-29 that of its other faces: red, green and blue, 5 bits each, red lowest, encoded as the textures are (power 2.2)
 - bits 30-31 how much of a face it covers, in thirds (full blocks 3, leaves 2, clear glass 0 or 1)
 
-The averages are the far terrain's: the textures' pixels of the block's model weighted by alpha and area in linear light, the particle texture for blocks without a model (chests, liquids). Grass, leaves and water carry the biome's colour at the middle of their 16-block section. `g` is 0 for air and for a block whose colour isn't worked out yet (the section is uploaded again once it is), so fall back to a colour of your own there.
+The averages are the far terrain's: the textures' pixels of the block's model weighted by alpha and area in linear light, the particle texture for blocks without a model (chests, liquids). Grass, leaves and water carry the biome's colour at the middle of their 16-block section. `g` is 0 for air and barriers and for a block whose colour isn't worked out yet (the section is uploaded again once it is), so fall back to a colour of your own there.
 
 `lattice_info` texel 5: `(4245, protocol 1, 0, 0)`; magic 0 while the lattice isn't kept, and from versions before 4.1.0.
 

@@ -22,6 +22,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -1016,6 +1017,12 @@ public final class Lattice {
     }
 
     private static void workOutColour(int id, BlockState state) {
+        if (state.is(Blocks.BARRIER)) {
+            // Nobody sees it, and its particle sprite is the item's red sign
+            stateColour[id] = 0;
+            stateColourKind[id] = COLOUR_KNOWN;
+            return;
+        }
         long start = System.nanoTime();
         int kinds = 0;
         try {
