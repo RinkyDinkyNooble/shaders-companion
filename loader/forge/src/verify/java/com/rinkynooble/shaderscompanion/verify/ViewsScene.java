@@ -1,5 +1,7 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fog;
@@ -10,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 
 /**
  * -PdevScene=views -PdevWorld=&lt;a folder in run/saves&gt; -PdevViews=&lt;file&gt;: shots of places in a copy of a real world. A
@@ -56,10 +57,6 @@ final class ViewsScene {
     private ViewsScene() {
     }
 
-    private static void command(Minecraft mc, String text, Object... values) {
-        mc.player.connection.sendCommand(String.format(Locale.ROOT, text, values));
-    }
-
     /** A command from the file: the server's, or one of the mod's own. */
     private static void run(Minecraft mc, String text) {
         if (!text.startsWith("shaderscompanion ") || !net.minecraftforge.client.ClientCommandHandler.runCommand(text)) {
@@ -84,7 +81,7 @@ final class ViewsScene {
             ShadersCompanion.LOGGER.error("Shaders Companion dev run: no views file {}", file.toAbsolutePath(), e);
         }
         for (String text : new String[]{"gamemode creative", "gamerule doDaylightCycle false", "gamerule doWeatherCycle false", "gamerule doMobSpawning false"}) {
-            command(mc, text);
+            command(text);
         }
         ShadersCompanion.LOGGER.info("Shaders Companion dev run: {} views from {}", views.size(), file.toAbsolutePath());
     }
@@ -124,11 +121,6 @@ final class ViewsScene {
         return v;
     }
 
-    private static void shot(Minecraft mc, View v, String label) {
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-views-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + v.name + label + ".png",
-                mc.getMainRenderTarget(), message -> { });
-    }
-
     /** A tick of the scene; true when the last view is done. */
     static boolean tick(Minecraft mc, int rounds) {
         if (mc.player == null) {
@@ -154,12 +146,12 @@ final class ViewsScene {
                 net.minecraft.client.server.IntegratedServer server = mc.getSingleplayerServer();
                 server.execute(() -> server.getWorldData().overworldData().setGameTime(v.clock));
             }
-            command(mc, "time set %d", v.time);
-            command(mc, "weather %s", v.weather);
+            command("time set %d", v.time);
+            command("weather %s", v.weather);
             if (v.command != null) {
                 run(mc, v.command);
             }
-            command(mc, "tp @s %.2f %.2f %.2f %.1f %.1f", v.x, v.y, v.z, v.yaw, v.pitch);
+            command("tp @s %.2f %.2f %.2f %.1f %.1f", v.x, v.y, v.z, v.yaw, v.pitch);
             return false;
         }
         mc.player.setYRot(v.yaw);
@@ -168,7 +160,7 @@ final class ViewsScene {
         mc.player.xRotO = v.pitch;
         String label = rounds > 1 ? "-" + DevRun.roundLabel(round) : "";
         if (t == v.settle) {
-            shot(mc, v, label);
+            SceneSteps.shot("views", v.name + label);
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{}: {} | {} | timing {}", v.name, label, Fog.here(), String.join(" | ", DebugOverlay.statusLines()), DevRun.frameTiming());
         }
         int after = t - v.settle;
@@ -180,7 +172,7 @@ final class ViewsScene {
             end = Math.max(end, later.tick);
         }
         if (after > 0 && after <= v.burst * v.every && after % v.every == 0) {
-            shot(mc, v, String.format(Locale.ROOT, "%s-b%03d", label, after));
+            SceneSteps.shot("views", v.name + String.format(Locale.ROOT, "%s-b%03d", label, after));
             if (v.probe != null) {
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{} after {}: there {}", v.name, label, after,
                         Fog.at(new net.minecraft.world.phys.Vec3(v.probe[0], v.probe[1], v.probe[2])));
@@ -195,7 +187,7 @@ final class ViewsScene {
                 double share = moved / (double) ticks;
                 mc.player.setPos(v.x + (v.to[0] - v.x) * share, v.y + (v.to[1] - v.y) * share, v.z + (v.to[2] - v.z) * share);
                 if (moved % 5 == 0) {
-                    shot(mc, v, String.format(Locale.ROOT, "%s-m%03d", label, moved));
+                    SceneSteps.shot("views", v.name + String.format(Locale.ROOT, "%s-m%03d", label, moved));
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}{} moved {}: {}", v.name, label, moved, Fog.here());
                 }
             }

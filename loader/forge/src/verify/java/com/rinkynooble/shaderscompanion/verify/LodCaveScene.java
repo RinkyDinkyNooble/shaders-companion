@@ -1,13 +1,12 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.then;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 
 /**
  * -PdevScene=lodcave (the dev client's render distance set to 5, the far store on for the run): a cave 30 blocks under the
@@ -18,22 +17,12 @@ import net.minecraft.client.Screenshot;
  * floor of a ravine. Last the land from above ("land-").
  */
 final class LodCaveScene {
-    private record Step(int ticks, Runnable action) {
-    }
-
-    private static final List<Step> steps = new ArrayList<>();
-    private static int next;
-    private static int waited;
     private static int ox;
     private static int oz;
     private static final int FLOOR = 20;
     private static final int TUNNEL = 170;
 
     private LodCaveScene() {
-    }
-
-    private static void command(String text, Object... values) {
-        Minecraft.getInstance().player.connection.sendCommand(String.format(Locale.ROOT, text, values));
     }
 
     private static void dig(int x0, int y0, int z0, int x1, int y1, int z1, String what) {
@@ -45,14 +34,8 @@ final class LodCaveScene {
     }
 
     private static void shot(String name) {
-        Minecraft mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-lodcave-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+        SceneSteps.shot("lodcave", name);
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, lodcave {}: {}", name, String.join(" | ", DebugOverlay.statusLines()));
-    }
-
-    /** After this many ticks since the step before. */
-    private static void then(int wait, Runnable action) {
-        steps.add(new Step(wait, action));
     }
 
     private static void view(String name, double x, double y, double z, float yaw, float pitch, int settle) {
@@ -149,11 +132,6 @@ final class LodCaveScene {
             return false;
         }
         mc.player.setDeltaMovement(0.0, 0.0, 0.0);
-        waited++;
-        while (next < steps.size() && waited >= steps.get(next).ticks) {
-            steps.get(next++).action.run();
-            waited = 0;
-        }
-        return next >= steps.size() && waited >= 20;
+        return SceneSteps.run();
     }
 }

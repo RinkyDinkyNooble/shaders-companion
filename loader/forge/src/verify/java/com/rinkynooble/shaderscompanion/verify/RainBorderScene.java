@@ -1,14 +1,13 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.then;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fog;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Biome;
@@ -27,13 +26,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * what the fog's textures hold there. With -PdevToggle all of it in rounds. -PdevRender is the render distance (8).
  */
 final class RainBorderScene {
-    private record Step(int ticks, Runnable action) {
-    }
-
     private static final int CROSS = 40;
-    private static final List<Step> steps = new ArrayList<>();
-    private static int next;
-    private static int waited;
     /** The border and the way across it, dry to wet (+1 or -1 along one axis); set on the server's thread, then read. */
     private static volatile int[] border;
     private static boolean planned;
@@ -45,14 +38,6 @@ final class RainBorderScene {
     private static int renderBefore;
 
     private RainBorderScene() {
-    }
-
-    private static void command(String text, Object... values) {
-        Minecraft.getInstance().player.connection.sendCommand(String.format(Locale.ROOT, text, values));
-    }
-
-    private static void then(int wait, Runnable action) {
-        steps.add(new Step(wait, action));
     }
 
     static void start(Minecraft mc) {
@@ -147,9 +132,7 @@ final class RainBorderScene {
     }
 
     private static void shot(String name, String label) {
-        Minecraft mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-rainborder-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + name + label + ".png",
-                mc.getMainRenderTarget(), message -> { });
+        SceneSteps.shot("rainborder", name + label);
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, rainborder {}{}: {} | timing {}", name, label, Fog.here(), DevRun.frameTiming());
     }
 
@@ -226,12 +209,7 @@ final class RainBorderScene {
         mc.player.yRotO = yaw;
         mc.player.setXRot(pitch);
         mc.player.xRotO = pitch;
-        waited++;
-        while (next < steps.size() && waited >= steps.get(next).ticks) {
-            steps.get(next++).action.run();
-            waited = 0;
-        }
-        boolean done = next >= steps.size() && waited >= 20;
+        boolean done = SceneSteps.run();
         if (done) {
             mc.options.renderDistance().set(renderBefore);
         }

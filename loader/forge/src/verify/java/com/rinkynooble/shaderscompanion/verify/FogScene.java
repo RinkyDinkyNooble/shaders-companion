@@ -1,13 +1,13 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Fog;
 import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -60,10 +60,6 @@ final class FogScene {
     private FogScene() {
     }
 
-    private static void command(Minecraft mc, String text, Object... values) {
-        mc.player.connection.sendCommand(String.format(Locale.ROOT, text, values));
-    }
-
     static void start(Minecraft mc) {
         String wanted = System.getProperty("shaderscompanion.devFogViews", "");
         views = wanted.isEmpty() ? VIEWS.stream().filter(v -> !v.name.startsWith("cabin-")).toList() : VIEWS.stream().filter(v -> List.of(wanted.split(",")).contains(v.name)).toList();
@@ -73,51 +69,51 @@ final class FogScene {
         IntegratedServer server = mc.getSingleplayerServer();
         ground = Math.max(64, server.overworld().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(originX), (int) Math.floor(originZ)));
         for (String text : new String[]{"gamerule doDaylightCycle false", "gamerule doWeatherCycle false", "gamerule doMobSpawning false", "weather clear"}) {
-            command(mc, text);
+            command(text);
         }
         // The lawn, its air cleared in layers (a fill takes 32768 blocks at most)
-        fill(mc, -45, -4, -40, 45, -2, 70, "dirt");
-        fill(mc, -45, -1, -40, 45, -1, 70, "grass_block");
+        fill(-45, -4, -40, 45, -2, 70, "dirt");
+        fill(-45, -1, -40, 45, -1, 70, "grass_block");
         for (int y = 0; y < 27; y += 3) {
-            fill(mc, -45, y, -40, 45, y + 2, 70, "air");
+            fill(-45, y, -40, 45, y + 2, 70, "air");
         }
         // The hill, its tunnel (3 wide, 3 high, 40 long), the room
-        fill(mc, -15, 0, 27, 15, 18, 69, "stone");
-        fill(mc, -1, 0, 27, 1, 2, 66, "air");
-        fill(mc, -35, 0, 3, -25, 5, 13, "spruce_planks");
-        fill(mc, -34, 0, 4, -26, 4, 12, "air");
-        fill(mc, -34, 5, 4, -26, 5, 12, "glass");
+        fill(-15, 0, 27, 15, 18, 69, "stone");
+        fill(-1, 0, 27, 1, 2, 66, "air");
+        fill(-35, 0, 3, -25, 5, 13, "spruce_planks");
+        fill(-34, 0, 4, -26, 4, 12, "air");
+        fill(-34, 5, 4, -26, 5, 12, "glass");
         for (int z : new int[]{3, 20}) {
-            fill(mc, 25, 0, z, 35, 5, z + 10, "spruce_planks");
-            fill(mc, 26, 0, z + 1, 34, 4, z + 9, "air");
-            fill(mc, 26, 5, z + 1, 34, 5, z + 9, "glass");
+            fill(25, 0, z, 35, 5, z + 10, "spruce_planks");
+            fill(26, 0, z + 1, 34, 4, z + 9, "air");
+            fill(26, 5, z + 1, 34, 5, z + 9, "glass");
         }
-        block(mc, 30, 1, 3, "air");
-        fill(mc, 28, 1, 20, 32, 3, 20, "oak_fence[east=true,west=true]");
-        door(mc, false);
-        block(mc, -27, 0, -8, "oak_fence");
-        block(mc, -27, 1, -8, "oak_fence");
-        block(mc, -27, 2, -8, "lantern");
+        block(30, 1, 3, "air");
+        fill(28, 1, 20, 32, 3, 20, "oak_fence[east=true,west=true]");
+        door(false);
+        block(-27, 0, -8, "oak_fence");
+        block(-27, 1, -8, "oak_fence");
+        block(-27, 2, -8, "lantern");
         ShadersCompanion.LOGGER.info("Shaders Companion dev run: built the fog scene at {}, {}, {} ({} views)", originX, ground, originZ, views.size());
     }
 
-    private static void fill(Minecraft mc, int x0, int y0, int z0, int x1, int y1, int z1, String what) {
-        command(mc, "fill %d %d %d %d %d %d minecraft:%s", at(originX, x0), ground + y0, at(originZ, z0), at(originX, x1), ground + y1, at(originZ, z1), what);
+    private static void fill(int x0, int y0, int z0, int x1, int y1, int z1, String what) {
+        command("fill %d %d %d %d %d %d minecraft:%s", at(originX, x0), ground + y0, at(originZ, z0), at(originX, x1), ground + y1, at(originZ, z1), what);
     }
 
-    private static void block(Minecraft mc, int x, int y, int z, String what) {
-        command(mc, "setblock %d %d %d minecraft:%s", at(originX, x), ground + y, at(originZ, z), what);
+    private static void block(int x, int y, int z, String what) {
+        command("setblock %d %d %d minecraft:%s", at(originX, x), ground + y, at(originZ, z), what);
     }
 
     private static int at(double origin, int offset) {
         return (int) Math.floor(origin) + offset;
     }
 
-    private static void door(Minecraft mc, boolean open) {
-        block(mc, -30, 0, 3, "air");
-        block(mc, -30, 1, 3, "air");
-        block(mc, -30, 0, 3, "oak_door[facing=south,half=lower,open=" + open + "]");
-        block(mc, -30, 1, 3, "oak_door[facing=south,half=upper,open=" + open + "]");
+    private static void door(boolean open) {
+        block(-30, 0, 3, "air");
+        block(-30, 1, 3, "air");
+        block(-30, 0, 3, "oak_door[facing=south,half=lower,open=" + open + "]");
+        block(-30, 1, 3, "oak_door[facing=south,half=upper,open=" + open + "]");
     }
 
     /** A tick of the scene; true when the last view is done. */
@@ -142,14 +138,14 @@ final class FogScene {
             }
             mc.player.getAbilities().flying = true;
             mc.player.onUpdateAbilities();
-            command(mc, "time set %d", v.time);
-            door(mc, v.door);
-            command(mc, "tp @s %.2f %.2f %.2f %.1f %.1f", v.world ? v.x : originX + v.x, v.world ? v.y : ground - 1 + v.y, v.world ? v.z : originZ + v.z, v.yaw, v.pitch);
+            command("time set %d", v.time);
+            door(v.door);
+            command("tp @s %.2f %.2f %.2f %.1f %.1f", v.world ? v.x : originX + v.x, v.world ? v.y : ground - 1 + v.y, v.world ? v.z : originZ + v.z, v.yaw, v.pitch);
             return false;
         }
         if (v.name.startsWith("cabin-") && t == 20) {
-            command(mc, "execute at @s run summon minecraft:%s ~ ~ ~ {Tags:[\"cabin\"],Rotation:[45f,0f]}", v.name.substring(v.name.lastIndexOf('-') + 1));
-            command(mc, "ride @s mount @e[tag=cabin,limit=1]");
+            command("execute at @s run summon minecraft:%s ~ ~ ~ {Tags:[\"cabin\"],Rotation:[45f,0f]}", v.name.substring(v.name.lastIndexOf('-') + 1));
+            command("ride @s mount @e[tag=cabin,limit=1]");
             mc.options.setCameraType(v.name.startsWith("cabin-out") ? CameraType.THIRD_PERSON_BACK : CameraType.FIRST_PERSON);
         }
         mc.player.setYRot(v.yaw);
@@ -159,12 +155,11 @@ final class FogScene {
         mc.player.setDeltaMovement(0.0, 0.0, 0.0);
         if (t == (v.world ? 3 * SETTLE : SETTLE)) {
             String label = rounds > 1 ? "-" + DevRun.roundLabel(round) : "";
-            Screenshot.grab(mc.gameDirectory, "shaderscompanion-fog-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + v.name + label + ".png",
-                    mc.getMainRenderTarget(), message -> { });
+            SceneSteps.shot("fog", v.name + label);
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, fog {}{}: {} | {} | timing {}", v.name, label, Fog.here(), Fog.status(), DevRun.frameTiming());
             if (v.name.startsWith("cabin-")) {
-                command(mc, "ride @s dismount");
-                command(mc, "kill @e[tag=cabin]");
+                command("ride @s dismount");
+                command("kill @e[tag=cabin]");
                 mc.options.setCameraType(CameraType.FIRST_PERSON);
             }
             tick = 0;

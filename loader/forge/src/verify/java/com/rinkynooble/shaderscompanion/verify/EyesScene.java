@@ -1,12 +1,11 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.then;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 
 /**
  * -PdevScene=eyes (with -PdevEyes: Flerovium and Entity Texture Features; a resource pack with
@@ -16,12 +15,6 @@ import net.minecraft.client.Screenshot;
  * shader pack and without, and the frame's time for each.
  */
 final class EyesScene {
-    private record Step(int ticks, Runnable action) {
-    }
-
-    private static final List<Step> steps = new ArrayList<>();
-    private static int next;
-    private static int waited;
     private static final int FLOOR = 150;
     /** Zombies: rows of 12, {@code -PdevEyesRows} (6). */
     private static final int ROWS = Integer.getInteger("shaderscompanion.devEyesRows", 6);
@@ -32,17 +25,8 @@ final class EyesScene {
     private EyesScene() {
     }
 
-    private static void command(String text, Object... values) {
-        Minecraft.getInstance().player.connection.sendCommand(String.format(Locale.ROOT, text, values));
-    }
-
-    private static void then(int wait, Runnable action) {
-        steps.add(new Step(wait, action));
-    }
-
     private static void shot(String name) {
-        Minecraft mc = Minecraft.getInstance();
-        Screenshot.grab(mc.gameDirectory, "shaderscompanion-eyes-" + System.getProperty("shaderscompanion.devTag", "run") + "-" + name + ".png", mc.getMainRenderTarget(), message -> { });
+        SceneSteps.shot("eyes", name);
         ShadersCompanion.LOGGER.info("Shaders Companion dev run, eyes {}: {}", name, DevRun.frameTiming());
     }
 
@@ -86,11 +70,6 @@ final class EyesScene {
             return false;
         }
         mc.player.setDeltaMovement(0.0, 0.0, 0.0);
-        waited++;
-        while (next < steps.size() && waited >= steps.get(next).ticks) {
-            steps.get(next++).action.run();
-            waited = 0;
-        }
-        return next >= steps.size() && waited >= 20;
+        return SceneSteps.run();
     }
 }

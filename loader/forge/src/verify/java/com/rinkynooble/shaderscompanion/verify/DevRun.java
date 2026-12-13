@@ -367,6 +367,11 @@ public final class DevRun {
         }
         worldRequested = true;
         Minecraft mc = Minecraft.getInstance();
+        if (!FAR && System.getProperty("shaderscompanion.devWorld") != null && !mc.getLevelSource().levelExists(WORLD)) {
+            ShadersCompanion.LOGGER.error("Shaders Companion dev run: no world {} in saves (-PdevWorld), nothing done", WORLD);
+            mc.tell(mc::stop);
+            return;
+        }
         if (FAR_STORE) {
             // On for this run only, before the world loads so the whole join is captured
             FarChecks.force(true, FAR_STORE_CACHE);

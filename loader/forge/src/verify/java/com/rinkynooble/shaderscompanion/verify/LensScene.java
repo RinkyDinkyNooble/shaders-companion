@@ -1,12 +1,11 @@
 package com.rinkynooble.shaderscompanion.verify;
 
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.command;
+import static com.rinkynooble.shaderscompanion.verify.SceneSteps.then;
+
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.LensProbe;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
 
 /**
  * -PdevScene=lensride: drops on the screen while riding (the user: in a speed boat they don't fly outward from the middle).
@@ -17,27 +16,13 @@ import net.minecraft.client.Screenshot;
  * at 100 blocks a second from one tick to the next, the camera once a tick.
  */
 final class LensScene {
-    private record Step(int ticks, Runnable action) {
-    }
-
     private static final int Y = 150;
     private static final int LENGTH = 400;
-    private static final List<Step> steps = new ArrayList<>();
-    private static int next;
-    private static int waited;
     private static int ox;
     private static int oz;
     private static boolean drive;
 
     private LensScene() {
-    }
-
-    private static void command(String text, Object... values) {
-        Minecraft.getInstance().player.connection.sendCommand(String.format(Locale.ROOT, text, values));
-    }
-
-    private static void then(int wait, Runnable action) {
-        steps.add(new Step(wait, action));
     }
 
     /** Fresh drops, then for some half seconds a shot each and a log line each second. */
@@ -49,9 +34,7 @@ final class LensScene {
         for (int i = 0; i < halves; i++) {
             int number = i;
             then(10, () -> {
-                Minecraft mc = Minecraft.getInstance();
-                Screenshot.grab(mc.gameDirectory, String.format("shaderscompanion-lens-%s-%s-%02d.png", System.getProperty("shaderscompanion.devTag", "run"), name, number),
-                        mc.getMainRenderTarget(), message -> { });
+                SceneSteps.shot("lens", String.format("%s-%02d", name, number));
                 if (number % 2 == 1) {
                     ShadersCompanion.LOGGER.info("Shaders Companion dev run, lens {}: {}", name, LensProbe.since());
                 }
@@ -139,11 +122,6 @@ final class LensScene {
         mc.player.yRotO = 0.0F;
         mc.player.setXRot(0.0F);
         mc.player.xRotO = 0.0F;
-        waited++;
-        while (next < steps.size() && waited >= steps.get(next).ticks) {
-            steps.get(next++).action.run();
-            waited = 0;
-        }
-        return next >= steps.size() && waited >= 20;
+        return SceneSteps.run();
     }
 }
