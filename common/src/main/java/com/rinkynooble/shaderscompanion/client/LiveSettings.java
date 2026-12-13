@@ -49,7 +49,7 @@ final class LiveSettings<T> {
     List<String> status(DimensionSettings<?> dimensions) {
         List<String> lines = new ArrayList<>();
         lines.add("Config: " + this.file.fileName() + ", dimensions: " + (dimensions.byDimension().isEmpty() ? "none" : String.join(", ", dimensions.byDimension().keySet())));
-        this.file.problems().forEach(problem -> lines.add("Wrong in it: " + problem));
+        this.file.problems().forEach(problem -> lines.add("Problem: " + problem));
         return lines;
     }
 }

@@ -126,7 +126,7 @@ public final class Fog {
         level = world;
         profile = p;
         if (p == null) {
-            FogGround.stop();
+            release();
         } else {
             places = new FogPlaces(p.styles(), null);
             FogGround.start(p, places, world);
@@ -161,6 +161,11 @@ public final class Fog {
     private static void unlink() {
         level = null;
         FogInfo.writeNone();
+        release();
+    }
+
+    /** Neither the land nor the video memory of the maps is kept. */
+    private static void release() {
         FogGround.stop();
         FogGround.release();
         FogNear.release();

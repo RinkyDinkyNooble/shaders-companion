@@ -181,7 +181,7 @@ public final class JsonSettings<T> {
         String upgraded = null;
         try {
             if (this.readAt == NO_FILE) {
-                this.write(this.resource("-new"));
+                this.writeNew();
             }
             JsonObject read = this.readAt == NO_FILE ? new JsonObject() : parse(Files.readString(this.file, StandardCharsets.UTF_8));
             int had = this.formatOf(read);
@@ -301,6 +301,14 @@ public final class JsonSettings<T> {
         ShadersCompanion.LOGGER.info("Shaders Companion: {} was of format {}, with every setting in it: it is written again with only those that differ from the built-in ones. The old file is {}",
                 this.fileName, had, kept);
         return this.fileName + " now holds only the settings you changed; all others follow the mod. The old file is " + kept.getFileName();
+    }
+
+    private void writeNew() {
+        try {
+            this.write(this.resource("-new"));
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); the built-in settings are used", this.file, e.toString());
+        }
     }
 
     private void write(String text) throws IOException {
