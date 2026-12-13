@@ -46,7 +46,7 @@ class CrashedStoreTest {
     }
 
     /** Every coarser level holds exactly what its children would make of it again. */
-    private static void assertLevelsAgree(TestStore store) {
+    static void assertLevelsAgree(TestStore store) {
         for (int level = 1; level < Node.LEVELS; level++) {
             int size = Node.SIZE << level;
             for (int x = Math.floorDiv(-200, size); x <= Math.floorDiv(200, size); x++) {
@@ -90,6 +90,10 @@ class CrashedStoreTest {
             // Killed at any time: between a change, its writing and the rebuilds of the levels above it
             store.pass(1 + random.nextInt(13));
             killed.add(snapshot(store, "killed" + round));
+            // The same as a version without the journal leaves it
+            Path older = snapshot(store, "older" + round);
+            Files.deleteIfExists(older.resolve(StoreJournal.FILE));
+            killed.add(older);
         }
         for (Path copy : killed) {
             if (!Files.exists(copy.resolve("L0"))) {
@@ -233,10 +237,9 @@ class CrashedStoreTest {
         byte[] bytes = Files.readAllBytes(file);
         for (int length : new int[]{0, 3, 15, 16, bytes.length - 9}) {
             Files.write(file, java.util.Arrays.copyOf(bytes, length));
-            assertTrue(StoreJournal.read(folder).unfinished().isEmpty());
-            assertEquals(StoreJournal.NO_TIME, StoreJournal.read(folder).worldTime());
+            assertNull(StoreJournal.read(folder));
         }
         Files.delete(file);
-        assertTrue(StoreJournal.read(folder).unfinished().isEmpty());
+        assertNull(StoreJournal.read(folder));
     }
 }

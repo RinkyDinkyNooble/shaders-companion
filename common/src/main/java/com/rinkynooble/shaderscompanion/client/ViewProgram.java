@@ -21,9 +21,13 @@ final class ViewProgram {
     private final int clipPlane;
     private final int camera;
 
-    /** Compiles and links the program, with its vertex attributes at the given locations. */
     ViewProgram(String name, String[] attributes, int[] locations) {
-        int vertex = Shaders.compile(GL20C.GL_VERTEX_SHADER, name + ".vsh");
+        this(name, "", attributes, locations);
+    }
+
+    /** Compiles and links the program, with its vertex attributes at the given locations and the vertex shader's defines. */
+    ViewProgram(String name, String defines, String[] attributes, int[] locations) {
+        int vertex = Shaders.compile(GL20C.GL_VERTEX_SHADER, name + ".vsh", defines);
         int fragment = Shaders.compile(GL20C.GL_FRAGMENT_SHADER, name + ".fsh");
         this.id = Shaders.link(name, program -> {
             for (int i = 0; i < attributes.length; i++) {

@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class PipelineIds {
     /** Ticks in a world after which the ids are made without tags (a server sends them while the player joins). */
-    private static final int TAGS_WAIT = 100;
+    static final int TAGS_WAIT = 100;
     private static final String WAITS = "waits for a world and its tags";
     private static final String NOT_READ = "the shader pack doesn't read it";
 
@@ -32,10 +32,13 @@ public final class PipelineIds {
     private static Object2IntMap<BlockState> packIds;
     private static boolean readsMaterials;
     private static boolean readsFluids;
-    private static boolean made;
-    /** Whether the mod was on, and which tags the game had, when the ids were made. */
-    private static boolean madeOn;
-    private static int madeWithTags;
+    /** How the ids were made: whether the mod was on, and which tags the game had. */
+    record Made(boolean on, int tags) {
+    }
+
+    /** Null until they are made. */
+    private static Made made;
+    /** Ticks in a world without tags. */
     private static int waited;
     /** Counts the times the game's tags were replaced. */
     private static final AtomicInteger tags = new AtomicInteger();
@@ -49,7 +52,7 @@ public final class PipelineIds {
         readsMaterials = reads(pack, Materials.TABLE);
         readsFluids = reads(pack, Fluids.TABLE);
         packIds = readsMaterials || readsFluids ? new Object2IntOpenHashMap<>(ids) : null;
-        made = false;
+        made = null;
         waited = 0;
         boolean ready = Minecraft.getInstance().level != null && tagsThere();
         if (!readsMaterials || !ready) {
@@ -76,7 +79,11 @@ public final class PipelineIds {
         if (packIds == null || mc.level == null || !Iris.isPackInUseQuick()) {
             return;
         }
-        if (made ? madeWithTags == tags.get() && (madeOn || !Config.ENABLED.get()) && !(readsFluids && Fluids.due()) : !tagsThere() && ++waited < TAGS_WAIT) {
+        boolean tagsThere = tagsThere();
+        if (!tagsThere) {
+            waited++;
+        }
+        if (!due(made, Config.ENABLED.get(), tags.get(), tagsThere, waited, readsFluids && Fluids.due())) {
             return;
         }
         Object2IntMap<BlockState> ids = new Object2IntOpenHashMap<>(packIds);
@@ -90,10 +97,26 @@ public final class PipelineIds {
         }
     }
 
+    /**
+     * Whether the ids are to be made now.
+     *
+     * @param made      how they were made, or null if they aren't yet
+     * @param on        whether the mod is on
+     * @param tags      which tags the game has
+     * @param tagsThere whether it has any
+     * @param waited    ticks it was in a world without
+     * @param again     the fluid table failed, and may be tried again
+     */
+    static boolean due(Made made, boolean on, int tags, boolean tagsThere, int waited, boolean again) {
+        if (made == null) {
+            return tagsThere || waited >= TAGS_WAIT;
+        }
+        // Turned off, the ids stay as they are: the pack needn't have the terrain rebuilt for it
+        return made.tags != tags || on && !made.on || again;
+    }
+
     private static void make(Object2IntMap<BlockState> ids) {
-        made = true;
-        madeOn = Config.ENABLED.get();
-        madeWithTags = tags.get();
+        made = new Made(Config.ENABLED.get(), tags.get());
         if (readsMaterials) {
             Materials.mergeInto(ids, tagsThere());
         }

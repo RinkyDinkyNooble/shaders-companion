@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
+import com.rinkynooble.shaderscompanion.server.ShareConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -24,6 +25,8 @@ public final class ClientInit {
     public static void init() {
         Feature.chat = line -> ClientCalls.chat(Component.literal(line));
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
+        FogConfig.FILE.load();
+        CloudConfig.FILE.load();
         com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
     }
 
@@ -67,12 +70,16 @@ public final class ClientInit {
         com.rinkynooble.shaderscompanion.MixinReport.flush();
         Minecraft mc = Minecraft.getInstance();
         Config.SPEC.reloadIfChanged();
+        LiveSettings.tell(Config.SPEC::news);
+        LiveSettings.tell(ShareConfig.SPEC::news);
         LightLeaks.tick(mc);
         DoorLight.tick(mc);
         com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
         PipelineIds.clientTick();
-        Clouds.clientTick();
-        Fog.clientTick();
+        if (Backend.openGl()) {
+            Clouds.clientTick();
+            Fog.clientTick();
+        }
     }
 
     /** The game's tags were replaced: by the server's, or in singleplayer by a reload (any thread). */
@@ -83,7 +90,9 @@ public final class ClientInit {
     /** A level is unloaded (either side; only the client's counts). */
     public static void levelUnloaded(LevelAccessor level) {
         if (level.isClientSide()) {
-            Feature.worldUnloaded();
+            if (Backend.openGl()) {
+                Feature.worldUnloaded();
+            }
             WorldClock.forgetWorld();
             FarStore.forgetWorld();
         }

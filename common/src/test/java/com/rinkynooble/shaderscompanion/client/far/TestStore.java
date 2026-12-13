@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Random;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderOwner;
+import net.minecraft.core.IdMapper;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
@@ -23,8 +24,15 @@ final class TestStore {
     static final long SECOND = 1_000_000_000L;
     static final int MIN_Y = -64;
     static final int MAX_Y = 320;
+    static final int SECTIONS = (MAX_Y - MIN_Y) / 16;
     private static final Holder<Biome> PLAINS = Holder.Reference.createStandAlone(new HolderOwner<>() {
     }, Biomes.PLAINS);
+    /** The biomes of its sections, as a level has them. */
+    static final IdMapper<Holder<Biome>> BIOMES = new IdMapper<>();
+
+    static {
+        BIOMES.add(PLAINS);
+    }
 
     final Path folder;
     /** What the store would say in the chat. */

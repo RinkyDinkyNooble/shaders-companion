@@ -46,6 +46,13 @@ final class FogLand {
 
     /** What a map is made with besides the land: the settings, and what each {@link #biome} is with them; {@code unknown}: the first. */
     record Look(float height, int places, List<Climate> climates, Climate unknown) {
+        /**
+         * What a biome is. One met after other settings took the place of these isn't among them: it counts as unknown in
+         * the map still made with these, and the next map has it.
+         */
+        Climate of(int biome) {
+            return biome < this.climates.size() ? this.climates.get(biome) : this.unknown;
+        }
     }
 
     /** Per cell the chunk it holds ({@link #key}), {@link #NONE} for none. */

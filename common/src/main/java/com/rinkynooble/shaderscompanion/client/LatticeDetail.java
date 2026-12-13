@@ -22,10 +22,10 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * The lattice's detail (API.md, "Lattice", detail): each block's drawn shape at full resolution, for contact shading
- * finer than the quarter-block shapes. Per block state, the distance from points in the block to the nearest surface
+ * finer than the quarter-block shapes. Per look of a block ({@link BlockLooks}), the distance from points in the block to the nearest surface
  * Minecraft draws for it (its model's quads, or its outline boxes for blocks drawn otherwise), sampled at 16 x 16 x 16
  * points and kept in a slot of an atlas; blocks with the same shape share a slot. Full cubes and blocks that shade
- * nothing (air, plants and other blocks without collision, translucent blocks) take no slot. Worked out once per state;
+ * nothing (air, plants and other blocks without collision, translucent blocks) take no slot. Worked out once per look;
  * the distances are baked a little each frame, and a slot reads as far from everything until it is baked.
  */
 final class LatticeDetail {
@@ -78,6 +78,11 @@ final class LatticeDetail {
         return nextSlot - FIRST_SLOT;
     }
 
+    /** Whether the atlas has no slot left: shapes it doesn't have shade nothing. */
+    static boolean full() {
+        return slotCount() >= MAX_LAYERS * LAYER_SLOTS;
+    }
+
     /** Forgets every shape (models were reloaded, or a new start). */
     static void reset() {
         slots.clear();
@@ -124,7 +129,7 @@ final class LatticeDetail {
         ShapeKey key = new ShapeKey(quads);
         Integer slot = slots.get(key);
         if (slot == null) {
-            if (nextSlot - FIRST_SLOT >= MAX_LAYERS * LAYER_SLOTS) {
+            if (full()) {
                 return NONE;
             }
             slot = nextSlot++;

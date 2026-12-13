@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -29,7 +30,7 @@ class ConfigReloadTest {
     void spec() {
         ConfigSpec.Builder builder = new ConfigSpec.Builder();
         size = builder.comment("How large").defineInRange("size", 5, 1, 10);
-        spec = builder.build();
+        spec = builder.build("The defaults are used");
         file = folder.resolve("settings.toml");
     }
 
@@ -70,6 +71,64 @@ class ConfigReloadTest {
         assertFalse(spec.reloadIfChanged(now + 100));
         assertTrue(spec.reloadIfChanged(now + 1100));
         assertEquals(3, size.get());
+    }
+
+    @Test
+    void aTypoKeepsWhatWasReadAndTheFile() throws IOException {
+        write("size = 7\n", now - 9000);
+        spec.load(file, null);
+        assertEquals(7, size.get());
+        long time = now - 8000;
+        for (String typo : List.of("size = = 3\n", "size 3\n", "size = \"3\n", "size = [3\n")) {
+            write(typo, time++);
+            assertFalse(spec.reloadIfChanged(now), typo);
+            assertEquals(7, size.get());
+            assertEquals(typo, Files.readString(file));
+            String news = spec.news();
+            assertTrue(news.matches("settings\\.toml can't be read: line 1, column \\d+: .*The settings read before stay until it can\\."), news);
+            assertFalse(spec.reloadIfChanged(now + 60_000), "read once");
+            assertNull(spec.news());
+        }
+        write("size = 3\n", now - 5000);
+        assertTrue(spec.reloadIfChanged(now));
+        assertEquals(3, size.get());
+        assertNull(spec.broken());
+        assertEquals(List.of("settings.toml"), files());
+    }
+
+    @Test
+    void aSettingWithoutAValidValueStaysAsItWas() throws IOException {
+        write("size = 7\n", now - 9000);
+        spec.load(file, null);
+        long time = now - 8000;
+        for (String wrong : List.of("size = \"many\"\n", "sise = 3\n", "")) {
+            write(wrong, time++);
+            assertTrue(spec.reloadIfChanged(now), wrong);
+            assertEquals(7, size.get(), wrong);
+            assertTrue(Files.readString(file).contains("size = 7"), "and the file says so again");
+        }
+        // A new start knows nothing but the file
+        write("sise = 3\n", time);
+        spec.load(file, null);
+        assertEquals(5, size.get());
+    }
+
+    /** A folder in its place can't be read, as a file another program has open. */
+    @Test
+    void aFileTheDiskDidntGiveIsTriedAgain() throws IOException {
+        Files.createDirectory(file);
+        Files.setLastModifiedTime(file, FileTime.fromMillis(now - 9000));
+        spec.load(file, null);
+        assertFalse(spec.known());
+        assertTrue(spec.news().contains("can't be read"));
+        assertFalse(spec.reloadIfChanged(now));
+        assertNull(spec.news(), "said once");
+        Files.delete(file);
+        // With the very time it had then
+        write("size = 7\n", now - 9000);
+        assertTrue(spec.reloadIfChanged(now));
+        assertTrue(spec.known());
+        assertEquals(7, size.get());
     }
 
     @Test

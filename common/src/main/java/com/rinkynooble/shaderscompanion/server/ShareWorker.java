@@ -3,7 +3,7 @@ package com.rinkynooble.shaderscompanion.server;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
-import com.rinkynooble.shaderscompanion.far.ColumnWire;
+import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -30,8 +30,8 @@ import net.minecraft.world.level.Level;
 final class ShareWorker {
     /** Reads of all players in flight, at most. */
     static final int MAX_READS = 32;
-    /** A read not answered for this long is given up: a level closed while the server runs never answers (seconds). */
-    private static final int READ_TIMEOUT = 60;
+    /** A read not answered for this long is given up: a level closed while the server runs never answers (milliseconds). */
+    private static final long READ_TIMEOUT = 60_000L;
     /** The data of a column whose read was given up (this array itself; another empty one says the chunk isn't complete). */
     static final byte[] NOT_READ = new byte[0];
     /** Failures the log has in full, the first ones; the status command counts them all. */
@@ -42,6 +42,7 @@ final class ShareWorker {
 
     private final LinkedBlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
     private final Thread thread;
+    private final long readTimeout;
     private volatile boolean stopped;
     final AtomicInteger reads = new AtomicInteger();
     /** Packed columns, least recently used first (worker thread only). */
@@ -55,6 +56,11 @@ final class ShareWorker {
     volatile long failures;
 
     ShareWorker() {
+        this(READ_TIMEOUT);
+    }
+
+    ShareWorker(long readTimeoutMillis) {
+        readTimeout = readTimeoutMillis;
         thread = new Thread(this::run, "Shaders Companion far share");
         thread.setDaemon(true);
         thread.setPriority(Thread.MIN_PRIORITY);
@@ -97,7 +103,7 @@ final class ShareWorker {
      * Plans a player's offers (the session's epoch at the time): every saved column within the radius (a circle), nearest
      * first, as the region files' tables give them, with their save times.
      */
-    void plan(ShareSession session, int epoch, SavedChunks saved, int centerX, int centerZ, int radius) {
+    void plan(ShareSession session, int epoch, ChunkSource saved, int centerX, int centerZ, int radius) {
         tasks.add(() -> {
             if (session.epoch != epoch) {
                 return;
@@ -120,7 +126,7 @@ final class ShareWorker {
                     }
                 });
             } catch (java.io.IOException e) {
-                failed("reading the region files of " + LevelCalls.dimension(saved.level), e);
+                failed("reading the region files of " + LevelCalls.id(saved.dimension()), e);
             }
             long[] order = SavedChunks.nearestFirst(chunks[0], n[0], centerX, centerZ, radius);
             int[] orderStamps = new int[order.length];
@@ -128,7 +134,7 @@ final class ShareWorker {
                 orderStamps[i] = times.get(order[i]);
             }
             ShadersCompanion.LOGGER.debug("Shaders Companion far share: planned {} saved columns of {} within {} chunks of {}, {}", order.length,
-                    LevelCalls.dimension(saved.level), radius, centerX, centerZ);
+                    LevelCalls.id(saved.dimension()), radius, centerX, centerZ);
             session.plans.add(new ShareSession.Plan(epoch, centerX, centerZ, order, orderStamps));
         });
     }
@@ -139,10 +145,10 @@ final class ShareWorker {
      * records the time and asks again only once it is saved again). A read without an answer is given up after a minute
      * ({@link #NOT_READ}): the column is offered again.
      */
-    void pack(ShareSession session, int epoch, SavedChunks saved, long pos, int stamp, boolean hide) {
+    void pack(ShareSession session, int epoch, ChunkSource saved, long pos, int stamp, boolean hide) {
         reads.incrementAndGet();
         session.reads.incrementAndGet();
-        Key key = new Key(saved.level.dimension(), pos, stamp, hide);
+        Key key = new Key(saved.dimension(), pos, stamp, hide);
         tasks.add(() -> {
             if (session.epoch != epoch) {
                 done(session, null);
@@ -156,7 +162,7 @@ final class ShareWorker {
             }
             CompletableFuture<Optional<CompoundTag>> read;
             try {
-                read = saved.read(pos).copy().orTimeout(READ_TIMEOUT, TimeUnit.SECONDS);
+                read = saved.read(pos).copy().orTimeout(readTimeout, TimeUnit.MILLISECONDS);
             } catch (RuntimeException e) {
                 read = CompletableFuture.failedFuture(e);
             }
@@ -176,27 +182,27 @@ final class ShareWorker {
     }
 
     /** A column's bytes; none when its chunk isn't saved, isn't complete or can't be read or packed (it is offered again once saved again). */
-    private byte[] packOrNone(SavedChunks saved, Optional<CompoundTag> tag, Throwable error, long pos, boolean hide) {
+    private byte[] packOrNone(ChunkSource saved, Optional<CompoundTag> tag, Throwable error, long pos, boolean hide) {
         try {
             if (error != null) {
                 throw error;
             }
             return tag.isPresent() ? packColumn(saved, tag.get(), pos, hide) : new byte[0];
         } catch (Throwable t) {
-            failed("packing chunk " + ChunkPos.getX(pos) + ", " + ChunkPos.getZ(pos) + " of " + LevelCalls.dimension(saved.level), t);
+            failed("packing chunk " + ChunkPos.getX(pos) + ", " + ChunkPos.getZ(pos) + " of " + LevelCalls.id(saved.dimension()), t);
             return new byte[0];
         }
     }
 
-    private byte[] packColumn(SavedChunks saved, CompoundTag tag, long pos, boolean hide) {
+    private byte[] packColumn(ChunkSource saved, CompoundTag tag, long pos, boolean hide) {
         long start = System.nanoTime();
         CompoundTag current = saved.upgraded(tag);
-        if (saved.check(current) != SavedChunks.Status.COMPLETE) {
+        if (saved.check(current) != ChunkSource.Status.COMPLETE) {
             return new byte[0];
         }
         int[] errors = new int[1];
         List<CapturedSection> sections = saved.decode(current, ChunkPos.getX(pos), ChunkPos.getZ(pos), 0, errors);
-        byte[] data = ColumnWire.encode(sections, saved.minSection, saved.sectionCount, saved.biomeIds, hide);
+        byte[] data = saved.pack(sections, hide);
         if (data.length > com.rinkynooble.shaderscompanion.far.net.FarNet.MAX_COLUMN_BYTES) {
             // Never happens with real chunks (a column packs to a few KB): left out rather than sent
             return new byte[0];

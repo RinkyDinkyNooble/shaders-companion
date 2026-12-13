@@ -195,6 +195,28 @@ class JsonSettingsTest {
         assertTrue(Files.isRegularFile(this.file));
     }
 
+    /** A folder in its place can't be read, as a file another program has open. */
+    @Test
+    void aFileTheDiskDidntGiveIsTriedAgain() throws IOException {
+        Files.createDirectory(this.file);
+        this.now += 10_000L;
+        Files.setLastModifiedTime(this.file, FileTime.fromMillis(this.now));
+        this.settings.load(this.folder);
+        assertEquals(BUILT_IN, this.settings.get());
+        assertTrue(this.settings.news().contains("The built-in settings are used until it can"));
+        this.settings.reloadIfChanged(this.now + 5_000L);
+        assertNull(this.settings.news(), "told once");
+        assertTrue(this.settings.reload().contains("can't be read"), "but whoever asks is told");
+        Files.delete(this.file);
+        // With the very time it had then
+        Files.writeString(this.file, "{ \"density\": 2 }");
+        Files.setLastModifiedTime(this.file, FileTime.fromMillis(this.now));
+        assertTrue(this.settings.reloadIfChanged(this.now + 5_000L));
+        assertEquals(2.0F, this.settings.get().density);
+        assertEquals(List.of(), this.settings.problems());
+        assertFalse(this.settings.reloadIfChanged(this.now + 6_000L));
+    }
+
     @Test
     void aFileOfANewerVersionIsReadAsFarAsItGoes() throws IOException {
         this.save("{ \"format\": 9, \"density\": 2, \"shape\": 1 }");

@@ -41,8 +41,8 @@ final class RenderTypeTextures {
 
     /**
      * What the views keep of one of Minecraft's render types; null for one they can't use: drawn with another vertex layout
-     * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, or
-     * the enchantment glint drawn again over a model.
+     * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, the
+     * enchantment glint drawn again over a model, or a beam's shell.
      */
     static @Nullable DrawnType describe(Object renderType) {
         if (PROBLEM != null || !(renderType instanceof CompositeTypeAccessor composite)) {
@@ -57,10 +57,19 @@ final class RenderTypeTextures {
             String name = ((RenderStateShardAccessor) type).shaderscompanion$name();
             Object state = composite.shaderscompanion$state();
             ResourceLocation texture = ((TextureShardInvoker) ((CompositeStateAccessor) state).shaderscompanion$textureState()).shaderscompanion$texture().orElse(null);
-            return texture == null || name.contains("glint") ? null : new DrawnType(name, new GameTexture(texture), triangles);
+            return texture == null || name.contains("glint") || isBeamShell(name, type, texture) ? null : new DrawnType(name, new GameTexture(texture),
+                    triangles, type.format() != DefaultVertexFormat.BLOCK);
         } catch (RuntimeException e) {
             // A mod's own render type or shard that can't answer
             return null;
         }
+    }
+
+    /**
+     * The faint shell around a beacon's beam, whose type has the beam's name: the views keep one surface a texel, so the
+     * shell would hide the beam in it.
+     */
+    static boolean isBeamShell(String name, RenderType type, ResourceLocation texture) {
+        return name.equals(DrawnType.BEAM) && type == RenderType.beaconBeam(texture, true);
     }
 }

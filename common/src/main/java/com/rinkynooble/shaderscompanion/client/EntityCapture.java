@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -28,7 +29,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntFunction;
  * Minecraft's own renderers ({@link EntityDraw}) into this capture, which keeps each render type's texture and stores the
  * vertices in the cube's entity layout instead of drawing them: the types entities are drawn with, and the blocks' (falling
  * blocks, what a piston moves, parts of modded machines). Render types without a texture or with another vertex layout (name
- * tags, leads, enchantment glint, shadows) are dropped. Iris only wraps its own buffer sources and Sodium falls back to the
+ * tags, leads, enchantment glint, shadows) are dropped, and so is the shell around a beacon's beam. Iris only wraps its own buffer sources and Sodium falls back to the
  * plain vertex calls for consumers it doesn't know, so neither changes this.
  * <p>
  * Entity LOD (config entityLod): each mob's and block entity's vertices are kept ({@link KeptVertices}), and far ones are
@@ -42,11 +43,11 @@ final class EntityCapture {
     static final int KIND_EMISSIVE = 2;
     /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
     static final int ENTITY_ID_BIT = 0x8000;
-    private static final Layer SKIP = new Layer(null, -1, false);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
     /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
     private static final int MAX_FAILURES = 3;
+    /** Render types left out by a word of their name, unless the name says it is without ("entity_no_outline": a banner's patterns). */
     private static final String[] SKIPPED_NAMES = {"shadow", "crumbling", "outline", "lightning", "energy_swirl", "leash", "water_mask"};
     /** Entity LOD: one more collection between redraws for every this many blocks away, up to MAX_REFRESH_INTERVAL. */
     private static final double REFRESH_STEP_BLOCKS = 16.0;
@@ -54,30 +55,28 @@ final class EntityCapture {
     /** Kept vertices not used for this many collections are dropped. */
     private static final int KEEP_COLLECTIONS = 40;
     /**
-     * Render types with vertex memory of their own (and render types looked at) at most: past this, a collection frees
-     * them all and starts over, so a mod that makes new render types as it draws doesn't grow the memory without end.
+     * Render types with vertex memory of their own, and render types in all, at most: past this, a collection frees them all
+     * and starts over, so a mod that makes new render types as it draws doesn't grow the memory without end.
      */
-    private static final int MAX_SINKS = 1024;
+    private static final int MAX_LAYERS = 1024;
     private static final int MAX_TYPES = 4096;
-
-    /** What is kept of a render type: the texture and kind it is drawn with, and whether its vertices come as triangles. */
-    private record Layer(GameTexture texture, int kind, boolean triangles) {
-    }
 
     /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
     record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount) {
     }
 
-    /** What is kept of each render type asked for (by Minecraft's RenderType, which the shared code only compares). */
-    private final Map<Object, Layer> types = new IdentityHashMap<>();
+    /**
+     * The sink of each render type asked for (by Minecraft's RenderType, which the shared code only compares); those left
+     * out have one of their own too, that takes nothing: the game refuses to draw an enchanted item and its glint into the
+     * same one.
+     */
     private final Map<Object, EntitySink> sinks = new IdentityHashMap<>();
-    /** The sinks, and the layer each one's vertices belong to. */
+    /** The sinks of the types the views draw. */
     private final List<EntitySink> sinkList = new ArrayList<>();
-    private final List<Layer> layers = new ArrayList<>();
+    private final LayerOrder order = new LayerOrder();
     private final Map<Object, Integer> failures = new HashMap<>();
     private final List<Entity> candidates = new ArrayList<>();
     private final List<BlockEntity> blockCandidates = new ArrayList<>();
-    private final EntitySink discard = new EntitySink(EntityVertices.nowhere(), this);
     private int currentId;
     private int currentLight;
     /** Entity LOD: each mob's and block entity's last drawn vertices, and the collections counted so far. */
@@ -231,11 +230,11 @@ final class EntityCapture {
      */
     void begin(Object level, boolean lod) {
         this.lod = lod;
-        if (this.sinkList.size() > MAX_SINKS || this.types.size() > MAX_TYPES) {
+        if (this.sinkList.size() > MAX_LAYERS || this.sinks.size() > MAX_TYPES) {
             if (!this.overflowLogged) {
                 this.overflowLogged = true;
                 ShadersCompanion.LOGGER.warn("Shaders Companion: entities used {} render types ({} with vertices); their memory is freed and starts over"
-                        + " (logged once)", this.types.size(), this.sinkList.size());
+                        + " (logged once)", this.sinks.size(), this.sinkList.size());
             }
             this.releaseSinks();
         }
@@ -264,9 +263,7 @@ final class EntityCapture {
             sink.out.free();
         }
         this.sinkList.clear();
-        this.layers.clear();
         this.sinks.clear();
-        this.types.clear();
         this.kept.clear();
     }
 
@@ -434,9 +431,10 @@ final class EntityCapture {
         }
     }
 
-    /** Vertex counts of every sink, so a failed entity's partial geometry can be dropped. */
+    /** Another entity comes: the vertex counts of every sink, so its geometry can be told apart, and dropped if it fails. */
     private int[] markSinks() {
         this.finishVertices();
+        this.order.nextEntity();
         int[] marks = new int[this.sinkList.size()];
         for (int i = 0; i < marks.length; i++) {
             marks[i] = this.sinkList.get(i).out.count();
@@ -472,47 +470,44 @@ final class EntityCapture {
 
     /**
      * Copies the collected vertices to {@code target} (at least {@link #vertexCount()} * STRIDE bytes) and returns the
-     * batches, opaque ones first.
+     * batches, opaque ones first, those of a kind in their {@link LayerOrder}.
      */
     List<Batch> write(ByteBuffer target) {
+        this.sinkList.sort(Comparator.comparingLong(sink -> sink.out.place));
         List<Batch> batches = new ArrayList<>();
         int vertex = 0;
         for (int kind = 0; kind <= KIND_EMISSIVE; kind++) {
-            for (int i = 0; i < this.sinkList.size(); i++) {
-                EntityVertices out = this.sinkList.get(i).out;
-                Layer layer = this.layers.get(i);
-                if (out.count() == 0 || layer.kind != kind) {
+            for (EntitySink sink : this.sinkList) {
+                EntityVertices out = sink.out;
+                if (out.count() == 0 || out.kind != kind) {
                     continue;
                 }
                 out.writeTo(target, vertex);
-                batches.add(new Batch(layer.texture, kind, vertex, out.count()));
+                batches.add(new Batch(out.type.texture(), kind, vertex, out.count()));
                 vertex += out.count();
             }
         }
         return batches;
     }
 
-    /** Where a renderer's vertices for a render type (Minecraft's RenderType) go: the type's own sink, or nowhere. */
+    /** Where a renderer's vertices for a render type (Minecraft's RenderType) go. */
     EntitySink sink(Object type) {
         EntitySink sink = this.sinks.get(type);
-        if (sink != null) {
-            return sink;
-        }
-        Layer layer = this.types.get(type);
-        if (layer == null) {
-            layer = resolve(type);
-            this.types.put(type, layer);
+        if (sink == null) {
+            DrawnType drawn = RenderTypeTextures.describe(type);
+            boolean kept = drawn != null && !leftOut(drawn.name());
             if (LOG_TYPES) {
-                ShadersCompanion.LOGGER.info("Shaders Companion: render type {} {}", type, layer == SKIP ? "left out" : "kept");
+                ShadersCompanion.LOGGER.info("Shaders Companion: render type {} {}", type, kept ? "kept" : "left out");
+            }
+            sink = new EntitySink(kept ? new EntityVertices(drawn, kind(drawn.name())) : EntityVertices.nowhere(), this);
+            this.sinks.put(type, sink);
+            if (kept) {
+                this.sinkList.add(sink);
             }
         }
-        if (layer == SKIP) {
-            return this.discard;
+        if (!sink.out.takesNothing()) {
+            this.order.use(sink.out);
         }
-        sink = new EntitySink(new EntityVertices(layer.triangles, layer.kind == KIND_EMISSIVE), this);
-        this.sinks.put(type, sink);
-        this.sinkList.add(sink);
-        this.layers.add(layer);
         return sink;
     }
 
@@ -533,20 +528,20 @@ final class EntityCapture {
         return id < 0 ? 0 : Math.min(id + 1, 0x3FFF);
     }
 
-    /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
-    private static Layer resolve(Object type) {
-        DrawnType drawn = RenderTypeTextures.describe(type);
-        if (drawn == null) {
-            return SKIP;
-        }
-        String name = drawn.name();
+    /** Whether the views leave render types of this name out. */
+    static boolean leftOut(String name) {
         for (String skipped : SKIPPED_NAMES) {
-            if (name.contains(skipped)) {
-                return SKIP;
+            int at = name.indexOf(skipped);
+            if (at >= 0 && !name.startsWith("no_", at - 3)) {
+                return true;
             }
         }
-        int kind = name.contains("eyes") || name.contains("emissive") ? KIND_EMISSIVE
+        return false;
+    }
+
+    /** Whether a render type of this name glows (spider eyes, a beacon's beam), shows what is behind it, or neither. */
+    static int kind(String name) {
+        return name.contains("eyes") || name.contains("emissive") || name.equals(DrawnType.BEAM) ? KIND_EMISSIVE
                 : name.contains("translucent") ? KIND_TRANSLUCENT : KIND_OPAQUE;
-        return new Layer(drawn.texture(), kind, drawn.triangles());
     }
 }

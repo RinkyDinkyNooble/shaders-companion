@@ -108,25 +108,39 @@ configure(loaderProjects) {
     }
 
     // The bundled shader pack (see gradle.properties): ABZA Shader's companion zip (its reflection options on in every
-    // preset), stored without spaces in its name
+    // preset), stored without spaces in its name. Compiling and testing go on without it; a jar must have it (checkPack).
+    var bundledPack = rootProject.file("${bundled_pack_dir}/ABZA Shader v${bundled_pack_version}-companion.zip")
+    var bundledPackHelp = "Build it in the ABZA Shader repo (python tools/build.py ${bundled_pack_version}), or take it out of a released jar of this mod: " +
+            "save the jar's bundled/abza-shader.zip under that name, and set bundled_pack_version to the version in its bundled/pack.properties."
     tasks.named('processResources', ProcessResources).configure {
-        var bundledPack = rootProject.file("${bundled_pack_dir}/ABZA Shader v${bundled_pack_version}-companion.zip")
-        var releasedPacks = rootProject.file('common/src/main/resources/bundled/released-packs.txt')
         inputs.property 'bundled_pack_version', bundled_pack_version
         doFirst {
             if (!bundledPack.isFile()) {
-                throw new GradleException("The bundled shader pack is missing: ${bundledPack}. Build it in the ABZA Shader repo (python tools/build.py ${bundled_pack_version}) or set bundled_pack_version.")
-            }
-            // Later versions know a released pack by its hash (BundledPack): dev packs needn't be listed
-            var hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(bundledPack.bytes))
-            if (!bundled_pack_version.contains('dev') && !releasedPacks.text.contains(hash)) {
-                throw new GradleException("The bundled shader pack isn't in ${releasedPacks}. Add this line to it:\n${hash} ABZA Shader ${bundled_pack_version}")
+                logger.warn("The bundled shader pack is missing: ${bundledPack}. Compiling and testing work without it, a jar doesn't. ${bundledPackHelp}")
             }
         }
         from(bundledPack) {
             into 'bundled'
             rename { 'abza-shader.zip' }
         }
+    }
+
+    // Before any jar: the pack is there, and a released one is in the list by which later versions know it (BundledPack;
+    // dev packs needn't be)
+    tasks.register('checkPack') {
+        var releasedPacks = rootProject.file('common/src/main/resources/bundled/released-packs.txt')
+        doLast {
+            if (!bundledPack.isFile()) {
+                throw new GradleException("The bundled shader pack is missing: ${bundledPack}. ${bundledPackHelp}")
+            }
+            var hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance('SHA-256').digest(bundledPack.bytes))
+            if (!bundled_pack_version.contains('dev') && !releasedPacks.text.contains(hash)) {
+                throw new GradleException("The bundled shader pack isn't in ${releasedPacks}. Add this line to it:\n${hash} ABZA Shader ${bundled_pack_version}")
+            }
+        }
+    }
+    tasks.matching { it.name in ['checkJar', 'releaseJar'] }.configureEach {
+        dependsOn 'checkPack'
     }
 
     tasks.named('jar', Jar).configure {
@@ -159,15 +173,14 @@ configure(loaderProjects) {
             .collectEntries { k, v -> [(k): v.isEmpty() ? 'true' : v] }
 }
 
-// A line whose JDK isn't there stops the build before anything is compiled, with the way to name it
-gradle.taskGraph.whenReady { graph ->
-    loaderProjects.findAll { project -> graph.allTasks.any { it instanceof JavaCompile && it.project == project } }.each { project ->
-        int version = gradle.mcLines[project.mc_line.toString()].java
+// A JDK that isn't there: Gradle's own error, which follows when something needs it, doesn't say how to name one
+gradle.projectsEvaluated {
+    loaderProjects.groupBy { gradle.mcLines[it.mc_line.toString()].java }.each { version, projects ->
         try {
-            project.javaToolchains.compilerFor(project.java.toolchain).get()
+            projects[0].javaToolchains.launcherFor(projects[0].java.toolchain).get()
         } catch (Exception e) {
-            throw new GradleException("Minecraft ${project.mc_line} is compiled with JDK ${version}, which wasn't found. Set the environment variable JDK${version} "
-                    + "to its folder, or name it in ~/.gradle/gradle.properties (see gradle.properties).", e)
+            logger.warn("There is no JDK ${version}, which Minecraft ${projects*.mc_line.unique().join(', ')} is compiled with. Set the environment variable JDK${version} "
+                    + "to its folder, or name it in ~/.gradle/gradle.properties (see gradle.properties).")
         }
     }
 }

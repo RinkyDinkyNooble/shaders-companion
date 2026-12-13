@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.rinkynooble.shaderscompanion.VanillaBiomes;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
@@ -68,6 +70,22 @@ class CloudConfigTest {
             assertEquals(SettingsText.of(builtIn.dimensions().of(dimension)), SettingsText.of(read.dimensions().of(dimension)), dimension);
         }
         assertTrue(Files.readString(this.folder.resolve("shaderscompanion-clouds.json")).endsWith("{\n  \"format\": 2,\n  \"dimensions\": { }\n}\n"));
+    }
+
+    @Test
+    void aTestBuildsFileKeepsWhatThePlayerChangedInIt() throws IOException {
+        List<CloudConfig> read = SettingsText.readOld(this.settings, this.folder, "clouds", 2, file -> {
+            JsonObject dimensions = file.getAsJsonObject("dimensions");
+            JsonObject overworld = dimensions.getAsJsonObject(OVERWORLD);
+            overworld.getAsJsonArray("biomes").add(JsonParser.parseString("{ \"match\": \"a:b\", \"storm\": 1 }"));
+            overworld.getAsJsonObject("phase").addProperty("back", -0.5);
+            dimensions.getAsJsonObject("abza:eden").addProperty("top", 700);
+            dimensions.add("a:own", overworld.deepCopy());
+        });
+        assertEquals(4, read.get(0).dimensions().of(OVERWORLD).rules.size());
+        for (String dimension : List.of(OVERWORLD, "abza:eden", "a:own")) {
+            assertEquals(SettingsText.of(read.get(1).dimensions().of(dimension)), SettingsText.of(read.get(0).dimensions().of(dimension)), dimension);
+        }
     }
 
     @Test

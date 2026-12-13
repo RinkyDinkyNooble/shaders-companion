@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.client.Config;
@@ -81,7 +82,7 @@ class ConfigSpecTest {
         ConfigSpec.BooleanValue text = builder.define("text", false);
         ConfigSpec.ConfigValue<String> choice = builder.defineInList("choice", "auto", List.of("auto", "off"));
         ConfigSpec.ConfigValue<List<? extends String>> list = builder.defineListAllowEmpty(List.of("list"), () -> List.of("x"), entry -> entry instanceof String);
-        ConfigSpec spec = builder.build();
+        ConfigSpec spec = builder.build("The defaults are used");
         Files.writeString(file, "low = -3\nhigh = 99\nword = \"many\"\ntext = \"TRUE\"\nchoice = \"always\"\nlist = [1, \"a\", true]\n");
         spec.load(file, null);
         assertEquals(1, low.get());
@@ -94,12 +95,23 @@ class ConfigSpecTest {
     }
 
     @Test
-    void aFileThatCantBeReadIsKeptAside() throws IOException {
-        Files.writeString(file, "faceSize = = 3");
+    void aTypoAtTheStartLeavesTheDefaultsAndTheFile() throws IOException {
+        String typo = "faceSize = 256\nentities = = true\n";
+        Files.writeString(file, typo);
         Config.SPEC.load(file, null);
         assertEquals(Config.FACE_SIZE.getDefault(), Config.FACE_SIZE.get());
-        assertEquals("faceSize = = 3", Files.readString(folder.resolve("settings.toml.bak")));
-        assertTrue(values().containsKey("faceSize"));
+        assertFalse(Config.SPEC.known());
+        // Changed in the game: it holds, and the file stays the player's
+        Config.FACE_SIZE.set(128);
+        assertTrue(Config.SPEC.news().contains("settings.toml can't be read: line 2, column 12: "));
+        Config.FACE_SIZE.save();
+        assertTrue(Config.SPEC.news().contains("isn't saved"));
+        assertNull(Config.SPEC.news());
+        assertEquals(128, Config.FACE_SIZE.get());
+        assertEquals(typo, Files.readString(file));
+        try (var files = Files.list(folder)) {
+            assertEquals(1, files.count());
+        }
     }
 
     @Test

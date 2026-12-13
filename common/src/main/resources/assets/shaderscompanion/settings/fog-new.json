@@ -10,7 +10,7 @@
 // keep the shader pack's own fog. A dimension set to false keeps the pack's own fog too.
 //
 // A style here takes the place of the built-in one of the same name. Lists (biomes, layers, vehicles) take the place of the
-// built-in list. To keep the built-in biome rules, put "built-in" where they should go.
+// built-in list. To keep the built-in entries of one, put "built-in" where they should go.
 //
 // An example: thicker fog that stays until noon, and dust over a mod's wasteland.
 //   "minecraft:overworld": {

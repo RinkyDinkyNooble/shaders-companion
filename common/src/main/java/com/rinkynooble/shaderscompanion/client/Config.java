@@ -162,7 +162,7 @@ public final class Config {
                 .comment("Draw the far terrain into the mod's own views (the cube and the mirror view, which the shader pack's reflections read) while farStore is on and farTerrain isn't off. The views draw it also while a Voxy mod draws the far terrain on screen: nothing else draws far terrain into them.")
                 .define("farTerrainInViews", true);
         FAR_AUTO_IMPORT = builder
-                .comment("In singleplayer, add generated chunks to the far terrain without /shaderscompanion lod import: every chunk the world saves complete (a pre-generator's such as Chunky's, or anything generated away from you) as it is saved, and on joining, the world's saved chunks within farRange that are new or changed since the far store last read them. Runs in the background while little else waits. In multiplayer only what the server sends you is stored.")
+                .comment("In singleplayer, add generated chunks to the far terrain without /shaderscompanion lod import: the world's saved chunks within farRange of you that are new or changed since the far store last read them, and those the world saves there while you play (a pre-generator's such as Chunky's, or anything generated away from you). Runs in the background while little else waits. In multiplayer only what the server sends you is stored.")
                 .define("farAutoImport", true);
         FAR_HIDDEN_BLOCKS = builder
                 .comment("Blocks the far terrain leaves out, drawn as the air around them: block ids (minecraft:command_block), every block of a mod (modid:*) or block tags (#minecraft:...). The default leaves out command blocks (Lost Cities buildings can hold command blocks that turn into other blocks once you come near), structure blocks and jigsaw blocks; barriers, light blocks and structure voids are left out anyway. A change applies from the next world join to what is stored from then on: places stored before keep what they had until you visit them again or run /shaderscompanion lod import.")
@@ -179,7 +179,7 @@ public final class Config {
         FAR_SERVER_KBPS = builder
                 .comment("Most KB a second a server may send you far terrain at (the server has its own limit too).")
                 .defineInRange("farServerKbps", 1024, 16, 1 << 20);
-        SPEC = builder.build();
+        SPEC = builder.build("The defaults are used");
     }
 
     private Config() {

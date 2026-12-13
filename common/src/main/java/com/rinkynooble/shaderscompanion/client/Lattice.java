@@ -77,7 +77,7 @@ public final class Lattice {
 
     /** What the lattice knows of the section in one of the window's slots. */
     private static final class Slot {
-        /** Its blocks or light changed since it was read. */
+        /** Its blocks or light changed since it was read, or it isn't read to the end. */
         boolean dirty;
         long hash;
         /** A hash of the shapes and the flags that matter to the openness field. */
@@ -96,7 +96,8 @@ public final class Lattice {
     private static Slot[] slots;
     /** The level the window is in; null while there is no lattice. */
     private static ClientLevel level;
-    private static final BlockLooks looks = new BlockLooks();
+    private static final BlockDescriber describer = new BlockDescriber();
+    private static final BlockLooks looks = new BlockLooks(describer);
     private static final BlockColours colours = new BlockColours();
     private static final OpenSky openSky = new OpenSky(looks);
     private static final LatticeReader reader = new LatticeReader(looks, colours, openSky);
@@ -333,7 +334,7 @@ public final class Lattice {
             int minX = (cameraX - size / 32) * 16;
             int minY = (cameraY - SECTIONS_Y / 2) * 16;
             int minZ = (cameraZ - size / 32) * 16;
-            boolean field = fieldDemand.update() && LatticeField.available();
+            boolean field = LatticeField.ready(fieldDemand.update());
             int centreX = LatticeField.centre(blockX);
             int centreY = LatticeField.centre(blockY);
             int centreZ = LatticeField.centre(blockZ);
@@ -346,8 +347,10 @@ public final class Lattice {
                 writeInfo(MAGIC, minX, minY, minZ);
                 feature.link();
             }
-            if (field) {
-                LatticeField.update(centreX, centreY, centreZ, cameraX, cameraY, cameraZ);
+            if (field && !LatticeField.update(centreX, centreY, centreZ, cameraX, cameraY, cameraZ)) {
+                // Its textures went with the error
+                infoField = false;
+                writeInfo(MAGIC, minX, minY, minZ);
             }
         }
         nanosLastFrame = System.nanoTime() - start;
@@ -365,6 +368,7 @@ public final class Lattice {
     /** Reads the sections that came into the window or changed, nearest the camera first, as far as the frame's time goes. */
     private static void readSections(long start, int cameraX, int cameraY, int cameraZ) {
         long budget = Config.LATTICE_BUDGET.get() * 1000L;
+        looks.beginFrame(start + budget);
         if (colours.beginFrame(start + budget / 2, start + budget)) {
             for (Slot slot : slots) {
                 slot.dirty |= slot.colourless;
@@ -378,14 +382,14 @@ public final class Lattice {
             int x = cameraX + window.x(i);
             int y = cameraY + window.y(i);
             int z = cameraZ + window.z(i);
-            if (upToDate(x, y, z) == null) {
-                if (System.nanoTime() - start > budget) {
-                    waiting++;
-                    continue;
-                }
+            if (upToDate(x, y, z) == null && System.nanoTime() - start <= budget) {
                 read(x, y, z);
             }
-            filled++;
+            if (upToDate(x, y, z) == null) {
+                waiting++;
+            } else {
+                filled++;
+            }
         }
         // One section read again in turn, uploaded only if it changed
         if (System.nanoTime() - start <= budget) {
@@ -405,7 +409,7 @@ public final class Lattice {
         return String.format("%d x %d x %d blocks, %d of %d sections%s; read %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block looks; %d MB",
                 size, HEIGHT, size, filled, window.cells(), waiting > 0 ? " (" + waiting + " waiting)" : "", readLastFrame, nanosLastFrame / 1.0e6,
                 nanosPerSection / 1.0e3, uploadedLastFrame, looks.count(), bytes / (1024 * 1024))
-                + "; " + LatticeDetail.status() + (infoField ? "; " + LatticeField.status() : "");
+                + "; " + LatticeDetail.status() + "; " + LatticeField.status();
     }
 
     /** A new world or window size: textures allocated and cleared (every texel unknown), every slot empty. */
@@ -429,7 +433,11 @@ public final class Lattice {
         LatticeDetail.ensureLayers(1);
         LatticeField.reset();
         FogNear.reset();
-        looks.start(world);
+        describer.start(world);
+        if (LatticeDetail.full()) {
+            // With the shapes of worlds before this one
+            looks.reset();
+        }
         openSky.clear();
         colours.count();
         level = world;
@@ -473,7 +481,7 @@ public final class Lattice {
      */
     private static void unlink() {
         level = null;
-        looks.start(null);
+        describer.start(null);
         colours.forgetLevel();
         writeInfo(0, 0, 0, 0);
         for (Layer layer : LAYERS) {
@@ -510,16 +518,30 @@ public final class Lattice {
         }
     }
 
-    /** Reads a section into its slot, and uploads it if it is new there or its contents changed. */
+    /**
+     * Reads a section into its slot, and uploads it if it is new there or its contents changed. One with more new shapes than
+     * the frame has time for ({@link BlockLooks#unfinished}) is read again next frame; until it is done, the textures keep
+     * what they hold of it, or have those blocks as their state looks elsewhere.
+     */
     private static void read(int x, int y, int z) {
         long start = System.nanoTime();
         boolean here = window.find(x, y, z) >= 0;
         Slot slot = slots[window.take(x, y, z)];
-        boolean wasFine = here && slot.fine;
-        slot.dirty = false;
         int width = size / 16;
         int parity = (Math.floorDiv(x, width) & 1) | (Math.floorDiv(y, SECTIONS_Y) & 1) << 1 | (Math.floorDiv(z, width) & 1) << 2;
         reader.read(level, x, y, z, VALID | parity << 28);
+        slot.dirty = reader.unfinished();
+        if (!slot.dirty || !here) {
+            keep(x, y, z, slot, here);
+        }
+        readLastFrame++;
+        long nanos = System.nanoTime() - start;
+        nanosPerSection = nanosPerSection == 0 ? nanos : nanosPerSection * 0.95 + nanos * 0.05;
+    }
+
+    /** Takes over what was read of a section, {@code here} if its slot held it before. */
+    private static void keep(int x, int y, int z, Slot slot, boolean here) {
+        boolean wasFine = here && slot.fine;
         slot.colourless = reader.colourless();
         slot.fine = reader.fine();
         if (slot.fine != wasFine) {
@@ -550,9 +572,6 @@ public final class Lattice {
             }
             uploadedLastFrame++;
         }
-        readLastFrame++;
-        long nanos = System.nanoTime() - start;
-        nanosPerSection = nanosPerSection == 0 ? nanos : nanosPerSection * 0.95 + nanos * 0.05;
     }
 
     private static void upload(Layer layer, int x, int y, int z, long texels) {

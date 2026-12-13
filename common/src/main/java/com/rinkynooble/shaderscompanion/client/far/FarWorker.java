@@ -3,6 +3,8 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -62,6 +64,8 @@ final class FarWorker {
     volatile java.util.Queue<Long> recaptures;
     /** Lines for the chat (an import's start and end), taken by the main thread. */
     final LinkedBlockingQueue<String> messages = new LinkedBlockingQueue<>();
+    /** What an import found wrong, with its store: told once while the game runs, not on every join. */
+    private final Set<String> told = new HashSet<>();
 
     /** The far terrain a server sends into the current store ({@link FarLink}), or null (worker thread). */
     FarFeed feed;
@@ -140,8 +144,9 @@ final class FarWorker {
         if (old != null) {
             try {
                 old.close();
-            } catch (RuntimeException e) {
-                ShadersCompanion.LOGGER.error("Shaders Companion far store: closing {} {} failed", old.world, old.dimension, e);
+            } catch (Throwable t) {
+                // The next store has nothing to do with it
+                ShadersCompanion.LOGGER.error("Shaders Companion far store: closing {} {} failed", old.world, old.dimension, t);
             }
         }
         store = next.get();
@@ -185,21 +190,40 @@ final class FarWorker {
         if (store == null || store.generation != next.generation) {
             return;
         }
-        try {
-            next.planSaved(store);
-        } catch (java.io.IOException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion far store auto import not started: {}", e.toString());
-            return;
-        }
         autoImporter = next;
+        next.started(store);
+        planAutoImport(next.centerX, next.centerZ, next.radius);
         ShadersCompanion.LOGGER.info("Shaders Companion far store auto import: {} saved chunks new or changed since last read within {} chunks of {}, {}", next.total(),
                 next.radius, next.centerX, next.centerZ);
+    }
+
+    private void planAutoImport(int centerX, int centerZ, int radius) {
+        try {
+            autoImporter.planSaved(store, centerX, centerZ, radius);
+        } catch (java.io.IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion far store: which chunks the world has saved can't be read now: {}", e.toString());
+        }
+    }
+
+    /** The player moved on, or the far range changed: the auto import looks around them again (worker thread). */
+    void moveAutoImport(int centerX, int centerZ, int radius, int generation) {
+        if (autoImporter != null && autoImporter.generation == generation) {
+            planAutoImport(centerX, centerZ, radius);
+        }
     }
 
     /** The integrated server saved a complete chunk of the store's dimension at this time, in seconds since 1970 (worker thread). */
     void autoSaved(long pos, int savedAt, int generation) {
         if (autoImporter != null && autoImporter.generation == generation) {
-            autoImporter.add(pos, savedAt);
+            autoImporter.saved(pos, savedAt);
+        }
+    }
+
+    /** Tells in the chat what an import found wrong, if it did. */
+    private void tell(FarImport from) {
+        String notice = from.notice();
+        if (notice != null && told.add(store.world + " " + store.dimension + " " + notice)) {
+            messages.add(notice);
         }
     }
 
@@ -286,10 +310,7 @@ final class FarWorker {
             FarImport owner = loaded.owner();
             if (store != null && (owner == importer || owner == autoImporter)) {
                 owner.accept(loaded, store, now);
-                String notice = owner.notice();
-                if (notice != null) {
-                    messages.add(notice);
-                }
+                tell(owner);
             }
         } else if (task != null) {
             ((Consumer<FarWorker>) task).accept(this);
@@ -314,9 +335,15 @@ final class FarWorker {
             } else if (now - lastPublish >= 50_000_000L) {
                 importProgress = importer.progress(null);
             }
-        } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && Config.FAR_AUTO_IMPORT.get() && autoImporter.hasRoom(store, now)) {
+        } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && Config.FAR_AUTO_IMPORT.get()) {
             // The auto import only while the command's import doesn't run and little else waits
-            autoImporter.pump(this::post);
+            if (autoImporter.hasRoom(store, now)) {
+                if (autoImporter.planDue()) {
+                    planAutoImport(autoImporter.centerX, autoImporter.centerZ, autoImporter.radius);
+                }
+                autoImporter.pump(this::post);
+            }
+            tell(autoImporter);
         }
     }
 
