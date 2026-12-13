@@ -68,7 +68,7 @@ When `copies.py check` says two copies are equal, move the file to the folder th
 2. `versions/<version>/gradle.properties`, copied from the newest line's: versions of Minecraft, NeoForge, Fabric API, Iris and Sodium, and the ranges the jar accepts. `versions/<version>/<loader>/build.gradle` likewise.
 3. A JDK for it, if it needs a newer one: `JDK<version>` in the environment, and its name in `gradle.properties`.
 4. `gradlew :mc<version>:neoforge:compileJava`. Each error is a call that changed. If a seam has that call, give the seam a variant for the new line: move its newest file from the `...up` folder into one that ends at the line before (`mc26_1up` becomes `mc26_1_to_26_3`), and put the new variant into `mc<new>up`. If no seam has it, see "Where code goes".
-5. `compileVerifyJava` and `test`, then the Fabric project.
+5. `compileVerifyJava`, then the same for the Fabric project, and its `test`. The tests show what no compiler does: what a call answers now (26.1 tints water another way), and which of the tests' own data has another form (26.3 saves block states anew).
 6. Mixins name Minecraft's methods in texts that no compiler checks. Look up every target in `shaderscompanion.mixins.json` and the loader's own mixin file. In the game, `/shaderscompanion status` ends with a "Patches:" line that names the ones that found nothing.
 7. The dev check (README, "Dev check") films a world on the new line. Check at least: the cube and a mirror, far terrain after joining and after a dimension change, `/shaderscompanion status`, and a server with one client.
 8. `README.md`: the table under "Versions".
@@ -77,7 +77,7 @@ A line that is dropped goes the other way: its entry, its `versions/` folder, it
 
 ## What the lines lack
 
-The far terrain, its store, its sharing between server and players, the views, the lattice, the fog, the clouds, the liquids and the materials are shared code; `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that another line has nothing for. What is left to bring over:
+The far terrain, its store, its sharing between server and players, the views, the lattice, the fog, the clouds, the liquids and the materials are shared code; `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that another line has nothing for; the accessor mixins among them are ways to reach what newer lines reach otherwise. What is left to bring over:
 
 | What | Where it is on 1.20.1 | What it takes |
 |---|---|---|
