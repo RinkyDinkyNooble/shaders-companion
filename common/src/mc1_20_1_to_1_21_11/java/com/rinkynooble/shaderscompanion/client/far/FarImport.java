@@ -40,6 +40,8 @@ final class FarImport {
     static final int IN_FLIGHT = 16;
     /** Chunks the auto import reads ahead (it runs only while the worker has little else to do). */
     static final int AUTO_IN_FLIGHT = 4;
+    /** Chunks the auto import lets wait: those past it are left for the next join, which finds them by their region files' times. */
+    private static final int MAX_WAITING = 1 << 18;
     private static final int NOT_QUEUED = Integer.MIN_VALUE;
     /** The largest radius, in chunks (32,768 blocks). */
     static final int MAX_RADIUS = 2048;
@@ -64,6 +66,9 @@ final class FarImport {
     private int total;
     private int inFlight;
     boolean stopped;
+    /** The room left for the store on the disk (null: no limit), and why there is none, or null. */
+    private final DiskRoom room;
+    private String full;
     long startNanos;
 
     // Counts
@@ -91,9 +96,10 @@ final class FarImport {
     private long missesAtStart;
     private long loadsAtStart;
 
-    FarImport(ChunkSource saved, int centerX, int centerZ, int radius, int generation, boolean auto) {
+    FarImport(ChunkSource saved, DiskRoom room, int centerX, int centerZ, int radius, int generation, boolean auto) {
         this.auto = auto;
         this.saved = saved;
+        this.room = room;
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = Math.max(0, Math.min(MAX_RADIUS, radius));
@@ -143,6 +149,9 @@ final class FarImport {
 
     /** A chunk to read, saved at this time (seconds since 1970; 0: not known). */
     void add(long pos, int savedAt) {
+        if (auto && queue.size() >= MAX_WAITING) {
+            return;
+        }
         if (queue.put(pos, savedAt) == NOT_QUEUED) {
             total++;
         }
@@ -162,6 +171,29 @@ final class FarImport {
     /** Chunks waiting to be read or on their way. */
     int waiting() {
         return queue.size() + inFlight;
+    }
+
+    /**
+     * Whether the store has room for more ({@link DiskRoom}); without it the command's import stops, and the auto import
+     * lets go of what waits: none of it was stamped, so a join that finds room reads it.
+     */
+    boolean hasRoom(FarNodes store, long now) {
+        String reason = room == null || store.stored.disk == null ? null : room.full(store.stored.disk.fileBytes, now);
+        if (reason != null) {
+            if (full == null) {
+                ShadersCompanion.LOGGER.info("Shaders Companion far store: the {} stops reading saved chunks: {}", auto ? "auto import" : "import", reason);
+            }
+            total -= queue.size();
+            queue.clear();
+            stopped |= !auto;
+        }
+        full = reason;
+        return reason == null;
+    }
+
+    /** Why nothing is read at the moment, or null. */
+    String full() {
+        return full;
     }
 
     /** Asks the server's IO worker for chunks until {@link #IN_FLIGHT} ({@link #AUTO_IN_FLIGHT}) are on their way (worker thread); {@code sink} takes them as they come, on whichever thread that is. */
@@ -275,11 +307,11 @@ final class FarImport {
     String summary(FarNodes store) {
         double seconds = (System.nanoTime() - startNanos) / 1.0e9;
         long lookups = store.hits - hitsAtStart + store.misses - missesAtStart;
-        return String.format("Far store %s %s: %d of %d chunks in %.1f s (%.0f a second): %d complete, %d sections (%d new, %d changed, %d unchanged, %d of them "
+        return String.format("Far store %s %s%s: %d of %d chunks in %.1f s (%.0f a second): %d complete, %d sections (%d new, %d changed, %d unchanged, %d of them "
                         + "by their stored hash alone); %d not saved, %d shown live this session, %d not complete, %d not lit, %d failed, %d upgraded, "
                         + "%d section decode errors; "
                         + "worker %.2f ms a chunk decoding, %.2f storing; cache hit rate %.1f%% (%d lookups, %d read from disk)",
-                auto ? "auto import" : "import", stopped ? "stopped" : "done", done, total, seconds, done / Math.max(1.0e-9, seconds), complete, sections, sectionsNew,
+                auto ? "auto import" : "import", stopped ? "stopped" : "done", full == null ? "" : " (" + full + ")", done, total, seconds, done / Math.max(1.0e-9, seconds), complete, sections, sectionsNew,
                 sectionsChanged, sectionsUnchanged, sectionsOnDisk, missing, live, notFull, notLit,
                 failed, upgraded, decodeErrors[0], complete == 0 ? 0.0 : decodeNanos / 1.0e6 / complete, complete == 0 ? 0.0 : storeNanos / 1.0e6 / complete,
                 lookups == 0 ? 0.0 : 100.0 * (store.hits - hitsAtStart) / lookups, lookups, store.loads - loadsAtStart);

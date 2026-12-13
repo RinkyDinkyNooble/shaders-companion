@@ -256,10 +256,17 @@ public final class FarStore {
         if (serverLevel == null) {
             return;
         }
-        FarImport auto = new FarImport(new SavedChunks(serverLevel), cx, cz, FarTerrain.farRange() / 16 + 1, gen, true);
+        SavedChunks saved = new SavedChunks(serverLevel);
+        int radius = FarTerrain.farRange() / 16 + 1;
+        Path folder = startedFolder;
         autoGeneration = gen;
         autoDimension = level.dimension();
-        worker.post(w -> w.startAutoImport(auto));
+        worker.post(w -> w.startAutoImport(new FarImport(saved, importRoom(folder), cx, cz, radius, gen, true)));
+    }
+
+    /** The room the world's saved chunks may take in its store: farStoreDiskMb with the world's other dimensions (worker thread). */
+    private static DiskRoom importRoom(Path folder) {
+        return new DiskRoom(folder, Config.FAR_STORE_DISK_MB.get() * 1048576L, FarFolders.worldBytesElsewhere(folder), "this world's far terrain has reached farStoreDiskMb");
     }
 
     /**
@@ -323,7 +330,8 @@ public final class FarStore {
             if (x.store() == null || x.store().generation != gen) {
                 return;
             }
-            x.feed = new FarFeed(epoch, expect, cap, FarFolders.serverBytesElsewhere(lodRoot, server, folder), folder);
+            x.feed = new FarFeed(epoch, expect, new DiskRoom(folder, cap, FarFolders.serverBytesElsewhere(lodRoot, server, folder),
+                    "this server's far terrain has reached farServerDiskMb"));
         });
     }
 
@@ -451,7 +459,9 @@ public final class FarStore {
         if (progress != null && progress.end() == null) {
             line.append(String.format(", importing: %d of %d chunks, %.0f a second", progress.done(), progress.total(), progress.perSecond()));
         }
-        if (w.autoWaiting > 0) {
+        if (w.autoFull != null) {
+            line.append(", auto import stopped: ").append(w.autoFull);
+        } else if (w.autoWaiting > 0) {
             line.append(String.format(", auto import: %d saved chunks to read (%d read)", w.autoWaiting, w.autoComplete));
         } else if (w.autoWaiting == 0) {
             line.append(String.format(", auto import: up to date (%d read)", w.autoComplete));
@@ -524,10 +534,14 @@ public final class FarStore {
         if (level == null) {
             return "The far store's import found no saved dimension " + capture.level().dimension().location();
         }
-        FarImport next = new FarImport(new SavedChunks(level), mc.player.chunkPosition().x, mc.player.chunkPosition().z, radius, generation, false);
+        SavedChunks saved = new SavedChunks(level);
+        int x = mc.player.chunkPosition().x;
+        int z = mc.player.chunkPosition().z;
+        int gen = generation;
+        Path folder = startedFolder;
         lastImportChat = System.nanoTime();
-        worker.post(w -> w.startImport(next));
-        return "Far store import of the saved chunks within " + next.radius + " chunks of you: starting";
+        worker.post(w -> w.startImport(new FarImport(saved, importRoom(folder), x, z, radius, gen, false)));
+        return "Far store import of the saved chunks within " + Math.min(radius, FarImport.MAX_RADIUS) + " chunks of you: starting";
     }
 
     /** Stops the import (the {@code lod import stop} command). */

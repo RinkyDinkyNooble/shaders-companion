@@ -215,6 +215,11 @@ final class FarFolders {
         return bytes;
     }
 
+    /** The bytes of a world's other dimensions beside the store at {@code dimension}. */
+    static long worldBytesElsewhere(Path dimension) {
+        return size(dimension.getParent()) - size(dimension);
+    }
+
     /** The bytes of the regular files under a folder (links not followed); 0 when it doesn't exist. */
     static long size(Path folder) {
         if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {

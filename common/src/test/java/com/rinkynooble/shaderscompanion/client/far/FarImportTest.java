@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -101,7 +102,7 @@ class FarImportTest {
     /** Runs an import until nothing is left of it, and returns it. */
     private FarImport run(FarImport auto) {
         Queue<FarImport.Loaded> arrived = new ArrayDeque<>();
-        while (auto.waiting() > 0) {
+        while (auto.hasRoom(store.nodes, store.now) && auto.waiting() > 0) {
             auto.pump(arrived::add);
             while (!arrived.isEmpty()) {
                 auto.accept(arrived.remove(), store.nodes, store.now);
@@ -111,7 +112,11 @@ class FarImportTest {
     }
 
     private FarImport join() throws IOException {
-        FarImport auto = new FarImport(world, 0, 0, 64, 1, true);
+        return join(null);
+    }
+
+    private FarImport join(DiskRoom room) throws IOException {
+        FarImport auto = new FarImport(world, room, 0, 0, 64, 1, true);
         auto.planSaved(store.nodes);
         return run(auto);
     }
@@ -188,6 +193,24 @@ class FarImportTest {
         assertEquals(0, store.nodes.importedAt.get(Node.columnKey(4, 4)));
         saved(auto, 4, 4, Blocks.STONE, now);
         assertEquals(Blocks.STONE.defaultBlockState(), at(4, 4));
+    }
+
+    @Test
+    void readingStopsAtTheCapAndGoesOnWhenThereIsRoom() throws IOException {
+        for (int x = 0; x < 40; x++) {
+            world.save(x, 0, Blocks.STONE, 100);
+        }
+        long cap = store.nodes.stored.disk.fileBytes + 1;
+        FarImport auto = join(new DiskRoom(folder, cap, 0, "the test's cap"));
+        assertEquals(40, auto.complete, "nothing is written yet");
+        store.pass(20);
+        world.save(50, 0, Blocks.STONE, 100);
+        auto.add(Node.columnKey(50, 0), 100);
+        assertFalse(auto.hasRoom(store.nodes, store.now));
+        assertEquals("the test's cap (0 MB)", auto.full());
+        assertEquals(0, auto.waiting());
+        assertNull(at(50, 0));
+        assertEquals(1, join().complete, "found again by the next join");
     }
 
     @Test

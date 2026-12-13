@@ -53,6 +53,19 @@ class FarCleanupTest {
     }
 
     @Test
+    void aStorePastTheCapByItselfDoesntCostTheOthersTheirs() throws IOException {
+        for (String world : new String[]{"Old", "Running"}) {
+            save(world);
+            TestFolders.store(lod, "sp-" + world, DIMENSION, 5000);
+        }
+        FarCleanup.run(lod, "sp-Running", saves, 4000);
+        assertEquals(new TreeSet<>(Set.of("sp-Old", "sp-Running")), worlds());
+        // A store of another world past the cap still goes
+        FarCleanup.run(lod, "mp-host", saves, 6000);
+        assertEquals(1, worlds().size());
+    }
+
+    @Test
     void theRunningWorldsStoreStaysWhateverTheSavesFolderSays() throws IOException {
         TestFolders.store(lod, "sp-Running", DIMENSION, 100);
         FarCleanup.run(lod, "sp-Running", saves, 1);

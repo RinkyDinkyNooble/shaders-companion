@@ -28,7 +28,7 @@ import java.util.stream.Stream;
  * could open one, and {@link FarWorldId} would delete it then. Skipped when the saves folder can't be listed.</li>
  * <li>{@code mp-lan}, the store LAN games without a world id once shared: such games keep theirs in memory now.</li>
  * <li>Past the cap: whole stores (a world key's folder, every dimension in it), the one used longest ago first, never the
- * running world's. The running world's store alone past the cap is left as it is.</li>
+ * running world's. When that one takes the whole cap by itself nothing is deleted: it wouldn't help.</li>
  * </ol>
  * A store's last use is the newest time among its files and folders; the running world's folder is touched first, so a
  * world joined but not changed still counts as used now.
@@ -56,14 +56,15 @@ final class FarCleanup {
                 return;
             }
             if (runningKey != null) {
-                Path running = FarFolders.child(lodRoot, runningKey);
-                if (Files.isDirectory(running, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.setLastModifiedTime(running, FileTime.fromMillis(System.currentTimeMillis()));
+                Path folder = FarFolders.child(lodRoot, runningKey);
+                if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.setLastModifiedTime(folder, FileTime.fromMillis(System.currentTimeMillis()));
                 }
             }
             Set<String> saves = savesDir == null ? null : singleplayerKeys(savesDir);
             List<Store> kept = new ArrayList<>();
             long total = 0;
+            long running = 0;
             int deleted = 0;
             long deletedBytes = 0;
             // Listed first: a delete renames its folder aside in this same folder
@@ -108,14 +109,16 @@ final class FarCleanup {
                 }
                 Store store = measure(world, name);
                 total += store.bytes();
-                if (!name.equals(runningKey)) {
+                if (name.equals(runningKey)) {
+                    running = store.bytes();
+                } else {
                     kept.add(store);
                 }
             }
             long totalBefore = total;
             kept.sort(Comparator.comparingLong(Store::lastUsedMillis));
             for (Store store : kept) {
-                if (total <= capBytes) {
+                if (total <= capBytes || running >= capBytes) {
                     break;
                 }
                 long bytes = discard(lodRoot, store.folder(), String.format(
@@ -128,7 +131,7 @@ final class FarCleanup {
             }
             if (deleted > 0 || total > capBytes) {
                 ShadersCompanion.LOGGER.info("Shaders Companion far store: the far stores take {} MB of farStoreDiskMb's {} MB ({} deleted, {} MB){}", total >> 20,
-                        capBytes >> 20, deleted, deletedBytes >> 20, total > capBytes ? "; the store of the world you are in is kept although it alone is past it" : "");
+                        capBytes >> 20, deleted, deletedBytes >> 20, total > capBytes ? "; the store of the world you are in takes all of that alone, so the others are kept" : "");
             } else {
                 ShadersCompanion.LOGGER.debug("Shaders Companion far store: the far stores take {} MB of farStoreDiskMb's {} MB", totalBefore >> 20, capBytes >> 20);
             }

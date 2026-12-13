@@ -135,7 +135,7 @@ public final class Config {
                 .comment("Memory for the far terrain kept ready near you, in MB.")
                 .defineInRange("farStoreCacheMb", 64, 16, 8192);
         FAR_STORE_DISK_MB = builder
-                .comment("Most disk space for far terrain, in MB, every world and server together. Past it, joining a world deletes the far stores of the worlds and servers used longest ago (they fill again when you go back: a singleplayer world's from its saved chunks); the world you are in keeps its own. The far stores of deleted singleplayer worlds are deleted too.")
+                .comment("Most disk space for far terrain, in MB, every world and server together. Past it, joining a world deletes the far stores of the worlds and servers used longest ago (they fill again when you go back: a singleplayer world's from its saved chunks); the world you are in keeps its own, and stops adding saved chunks to it at this size. The far stores of deleted singleplayer worlds are deleted too.")
                 .defineInRange("farStoreDiskMb", 4096, 256, 1048576);
         FAR_RANGE = builder
                 .comment("How far the far terrain reaches, in blocks.")

@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.Config;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -56,6 +57,8 @@ final class FarWorker {
     /** The auto import: chunks waiting, and chunks read complete this session (-1: none runs). */
     volatile int autoWaiting = -1;
     volatile int autoComplete;
+    /** Why the auto import reads nothing at the moment, or null. */
+    volatile String autoFull;
     /** The store's sections to copy again (FarNodes.recaptures), for the main thread; null without a store. */
     volatile java.util.Queue<Long> recaptures;
     /** Lines for the chat (an import's start and end), taken by the main thread. */
@@ -282,13 +285,15 @@ final class FarWorker {
                     store.trim(now);
                     store.writeWhenDue(now);
                     if (importer != null) {
-                        importer.pump(this::post);
+                        if (importer.hasRoom(store, now)) {
+                            importer.pump(this::post);
+                        }
                         if (importer.finished()) {
                             endImport();
                         } else if (now - lastPublish >= 50_000_000L) {
                             importProgress = importer.progress(null);
                         }
-                    } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && com.rinkynooble.shaderscompanion.client.Config.FAR_AUTO_IMPORT.get()) {
+                    } else if (autoImporter != null && tasks.size() < AUTO_QUEUE && Config.FAR_AUTO_IMPORT.get() && autoImporter.hasRoom(store, now)) {
                         // The auto import only while the command's import doesn't run and little else waits
                         autoImporter.pump(this::post);
                     }
@@ -374,6 +379,7 @@ final class FarWorker {
         FarImport auto = autoImporter;
         autoWaiting = auto == null ? -1 : auto.waiting();
         autoComplete = auto == null ? 0 : auto.complete;
+        autoFull = auto == null ? null : auto.full();
         FarNodes s = store;
         FarFeed f = feed;
         feedStatus = f == null || s == null ? null : f.status(s);
