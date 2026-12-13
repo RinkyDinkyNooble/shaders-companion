@@ -464,7 +464,7 @@ public final class Fog {
     /** What the fog's textures hold where the camera is, for the status command and the dev checks. */
     public static String here() {
         return at(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())
-                + (FogGround.filled() ? String.format(Locale.ROOT, "; the rain at the camera %.3f", rainHere) : "");
+                + (Float.isNaN(rainHere) ? "; the rain at the camera not known yet" : String.format(Locale.ROOT, "; the rain at the camera %.3f", rainHere));
     }
 
     /** The same at any place. */
