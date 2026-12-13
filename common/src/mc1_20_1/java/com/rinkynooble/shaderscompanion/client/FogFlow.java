@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Locale;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -120,28 +119,7 @@ final class FogFlow {
 
     /** At startup (render thread): one texel at rest. */
     static void register() {
-        flow = placeholder();
-    }
-
-    private static int placeholder() {
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            int id = GL11C.glGenTextures();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, id);
-            ByteBuffer rest = MemoryUtil.memCalloc(16);
-            GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, GL30C.GL_RGBA16F, 1, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_FLOAT, rest);
-            MemoryUtil.memFree(rest);
-            parameters(GL11C.GL_LINEAR);
-            return id;
-        }
-    }
-
-    private static void parameters(int filter) {
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, filter);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, filter);
-        for (int name : new int[]{GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_TEXTURE_WRAP_R}) {
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL12C.GL_CLAMP_TO_EDGE);
-        }
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+        flow = Texture3D.placeholder(GL30C.GL_RGBA16F, GL12C.GL_CLAMP_TO_EDGE, 0, 0, 0, 0);
     }
 
     static int texture() {
@@ -203,26 +181,20 @@ final class FogFlow {
     }
 
     private static int storage(int format, int filter) {
-        int id = GL11C.glGenTextures();
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, id);
-        GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, format, width, HEIGHT, width);
-        parameters(filter);
-        return id;
+        return Texture3D.storage(format, width, HEIGHT, width, filter, GL12C.GL_CLAMP_TO_EDGE);
     }
 
     private static void allocate(int newWidth) {
         free();
         width = newWidth;
         first = true;
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            flow = storage(GL30C.GL_RGBA16F, GL11C.GL_LINEAR);
-            velocity = storage(GL30C.GL_RGBA16F, GL11C.GL_LINEAR);
-            moved = storage(GL30C.GL_RGBA16F, GL11C.GL_NEAREST);
-            mask = storage(GL30C.GL_RG8UI, GL11C.GL_NEAREST);
-            divergence = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
-            pressures[0] = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
-            pressures[1] = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
-        }
+        flow = storage(GL30C.GL_RGBA16F, GL11C.GL_LINEAR);
+        velocity = storage(GL30C.GL_RGBA16F, GL11C.GL_LINEAR);
+        moved = storage(GL30C.GL_RGBA16F, GL11C.GL_NEAREST);
+        mask = storage(GL30C.GL_RG8UI, GL11C.GL_NEAREST);
+        divergence = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
+        pressures[0] = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
+        pressures[1] = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
     }
 
     private static void free() {

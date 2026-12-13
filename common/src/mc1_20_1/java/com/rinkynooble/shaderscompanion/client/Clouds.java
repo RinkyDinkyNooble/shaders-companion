@@ -130,36 +130,14 @@ public final class Clouds {
         INFO.allocate(INFO_WIDTH, 1);
         MAP.allocate(1, 1);
         NOISE.allocate(1, 1);
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            shapeTexture = create3D(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
-            detailTexture = create3D(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
-            disturbTexture = create3D(GL30C.GL_RG16F, GL30C.GL_RG, GL30C.GL_HALF_FLOAT);
-        }
+        shapeTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
+        detailTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
+        disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
         CloudConfig.load();
     }
 
     private static ResourceLocation id(String path) {
         return new ResourceLocation(ShadersCompanion.MOD_ID, path);
-    }
-
-    /** A 3D texture of one zeroed texel, linear and repeating (the caller restores the 3D binding). */
-    private static int create3D(int internalFormat, int format, int type) {
-        int texture = GL11C.glGenTextures();
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-        ByteBuffer zero = MemoryUtil.memCalloc(16);
-        try {
-            GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, internalFormat, 1, 1, 1, 0, format, type, zero);
-        } finally {
-            MemoryUtil.memFree(zero);
-        }
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_LINEAR);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_LINEAR);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_REPEAT);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_WRAP_T, GL11C.GL_REPEAT);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_WRAP_R, GL11C.GL_REPEAT);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_BASE_LEVEL, 0);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
-        return texture;
     }
 
     /**

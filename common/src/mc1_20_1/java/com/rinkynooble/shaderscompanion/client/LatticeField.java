@@ -5,7 +5,6 @@ import java.nio.IntBuffer;
 import java.util.Arrays;
 import net.minecraft.core.SectionPos;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL42C;
@@ -86,12 +85,7 @@ final class LatticeField {
     }
 
     private static int allocate() {
-        int texture = GL11C.glGenTextures();
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-        GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, GL11C.GL_RGBA8, PROBES, PROBES, PROBES);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        return texture;
+        return Texture3D.storage(GL11C.GL_RGBA8, PROBES, PROBES, PROBES, GL11C.GL_NEAREST, GL11C.GL_REPEAT);
     }
 
     /** A new world or lattice: every probe unknown (the textures created first when there are none). */
@@ -100,10 +94,8 @@ final class LatticeField {
             return;
         }
         if (openA == 0) {
-            int previous = GL11C.glGetInteger(GL12C.GL_TEXTURE_BINDING_3D);
             openA = allocate();
             openB = allocate();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, previous);
         }
         GL44C.glClearTexImage(openA, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
         GL44C.glClearTexImage(openB, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);

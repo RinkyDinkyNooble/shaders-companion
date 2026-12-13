@@ -70,28 +70,7 @@ final class FogNear {
 
     /** At startup (render thread): one texel of open air, so a pack that binds it early reads something sane. */
     static void register() {
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            texture = GL11C.glGenTextures();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-            ByteBuffer open = MemoryUtil.memAlloc(4);
-            try {
-                open.put((byte) -1).put((byte) 0).put((byte) -1).put((byte) -1).flip();
-                GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, GL11C.GL_RGBA8, 1, 1, 1, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, open);
-            } finally {
-                MemoryUtil.memFree(open);
-            }
-            parameters();
-        }
-    }
-
-    private static void parameters() {
-        for (int name : new int[]{GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_TEXTURE_MAG_FILTER}) {
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_LINEAR);
-        }
-        for (int name : new int[]{GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_TEXTURE_WRAP_T, GL12C.GL_TEXTURE_WRAP_R}) {
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_REPEAT);
-        }
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+        texture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 255, 0, 255, 255);
     }
 
     static int texture() {
@@ -184,20 +163,10 @@ final class FogNear {
         offsets = LatticeField.nearestFirst(sections / 2, SECTIONS_Y / 2, sections / 2);
         cursor = 0;
         reset();
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            // (Storage of its own: an image binding needs the texture complete)
-            GL11C.glDeleteTextures(texture);
-            texture = GL11C.glGenTextures();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-            GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, GL11C.GL_RGBA8, width, HEIGHT, width);
-            parameters();
-            Gl.deleteTexture(passage);
-            passage = GL11C.glGenTextures();
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, passage);
-            GL42C.glTexStorage3D(GL12C.GL_TEXTURE_3D, 1, GL30C.GL_R32UI, width, HEIGHT, width);
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        }
+        Gl.deleteTexture(texture);
+        Gl.deleteTexture(passage);
+        texture = Texture3D.storage(GL11C.GL_RGBA8, width, HEIGHT, width, GL11C.GL_LINEAR, GL11C.GL_REPEAT);
+        passage = Texture3D.storage(GL30C.GL_R32UI, width, HEIGHT, width, GL11C.GL_NEAREST, GL11C.GL_REPEAT);
         ByteBuffer open = MemoryUtil.memAlloc(4);
         try {
             open.put((byte) -1).put((byte) 0).put((byte) -1).put((byte) -1).flip();

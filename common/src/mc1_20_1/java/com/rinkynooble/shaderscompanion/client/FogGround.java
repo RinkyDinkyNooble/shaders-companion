@@ -156,7 +156,7 @@ final class FogGround {
     private static volatile Work work;
 
     private static int texture;
-    private static int textureSize;
+    private static boolean allocated;
 
     /** {@code arrived}: the arrival whose land this map holds, -1 for none; {@code changed}: per piece of rows, a bit per slice. */
     private record Result(int generation, int centreX, int centreZ, long arrived, short[] texels, int[] changed, boolean settled) {
@@ -167,39 +167,31 @@ final class FogGround {
 
     /** At startup (render thread): one empty texel. */
     static void register() {
-        allocate(1, 1);
+        texture = Texture3D.placeholder(GL30C.GL_RGBA16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
     }
 
     /** No longer read: the video memory goes. */
     static void release() {
-        allocate(1, 1);
+        if (allocated) {
+            allocated = false;
+            Gl.deleteTexture(texture);
+            register();
+        }
     }
 
     static int texture() {
         return texture;
     }
 
-    private static void allocate(int size, int slices) {
-        if (textureSize == size) {
-            return;
-        }
-        textureSize = size;
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            if (texture == 0) {
-                texture = GL11C.glGenTextures();
+    /** The placeholder grows to the whole map. */
+    private static void allocate() {
+        if (!allocated) {
+            allocated = true;
+            try (PixelTransfer transfer = PixelTransfer.save3D()) {
+                GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+                GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, GL30C.GL_RGBA16F, SIZE, SIZE, SLICES, 0, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, (ShortBuffer) null);
+                GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_WRAP_R, GL12C.GL_CLAMP_TO_EDGE);
             }
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-            ShortBuffer zeros = size == 1 ? MemoryUtil.memCallocShort(4) : null;
-            GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, 0, GL30C.GL_RGBA16F, size, size, slices, 0, GL11C.GL_RGBA, GL30C.GL_HALF_FLOAT, zeros);
-            MemoryUtil.memFree(zeros);
-            for (int name : new int[]{GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_TEXTURE_MAG_FILTER}) {
-                GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_LINEAR);
-            }
-            for (int name : new int[]{GL11C.GL_TEXTURE_WRAP_S, GL11C.GL_TEXTURE_WRAP_T}) {
-                GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, name, GL11C.GL_REPEAT);
-            }
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_WRAP_R, GL12C.GL_CLAMP_TO_EDGE);
-            GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
         }
     }
 
@@ -235,7 +227,7 @@ final class FogGround {
         maps = 0;
         piecesSent = 0;
         climateByName.clear();
-        allocate(SIZE, SLICES);
+        allocate();
     }
 
     static void stop() {
