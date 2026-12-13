@@ -15,7 +15,7 @@
     "ExplosionParticleMixin",
     "FleroviumEntityMixin",
     "GameRendererMixin",
-    "LatticeTextureMixin",
+    "CustomTextureMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
     "MaterialIdsMixin",

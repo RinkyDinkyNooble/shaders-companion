@@ -37,9 +37,12 @@ final class CloudNoiseTextures {
     private CloudNoiseTextures() {
     }
 
-    /** At startup: a texel each. */
-    static void register() {
+    static void publish() {
         NOISE.publish("clouds_noise");
+    }
+
+    /** At startup: a texel each. */
+    static void allocate() {
         NOISE.allocate(1, 1);
         shape = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
         detail = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);

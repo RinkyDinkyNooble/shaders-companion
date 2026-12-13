@@ -63,8 +63,8 @@ public final class RainCover {
             if (level != mc.level) {
                 start(mc.level);
             }
-            int cameraChunkX = Mth.floor(camera.getPosition().x) >> 4;
-            int cameraChunkZ = Mth.floor(camera.getPosition().z) >> 4;
+            int cameraChunkX = Mth.floor(ClientCalls.position(camera).x) >> 4;
+            int cameraChunkZ = Mth.floor(ClientCalls.position(camera).z) >> 4;
             // Nearest the camera first
             int entering = 0;
             for (int i = 0; i < window.cells() && entering < ENTERING_PER_FRAME; i++) {

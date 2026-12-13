@@ -1,11 +1,13 @@
 package com.rinkynooble.shaderscompanion.forge;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.Feature;
 import com.rinkynooble.shaderscompanion.client.Fog;
+import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import com.rinkynooble.shaderscompanion.client.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import net.minecraft.client.Minecraft;
@@ -50,7 +52,7 @@ final class ForgeClient {
     }
 
     private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
-        event.registerAboveAll("cube_debug", DebugOverlay::render);
+        event.registerAboveAll("cube_debug", (gui, graphics, partialTick, width, height) -> DebugOverlay.render(new HudCanvas(graphics)));
     }
 
     /**
@@ -69,7 +71,7 @@ final class ForgeClient {
     }
 
     private static void onRegisterCommands(RegisterClientCommandsEvent event) {
-        DebugOverlay.registerCommands(event.getDispatcher());
+        ClientCommands.register(event.getDispatcher(), (source, line) -> source.sendSuccess(() -> line, false));
     }
 
     private static void onLevelUnload(LevelEvent.Unload event) {

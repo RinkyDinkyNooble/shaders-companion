@@ -1,8 +1,10 @@
 package com.rinkynooble.shaderscompanion.neoforge;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
@@ -22,8 +24,8 @@ final class NeoForgeClient {
     static void init(IEventBus modBus) {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(ClientInit::clientSetup));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"),
-                DebugOverlay::render));
-        NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> DebugOverlay.registerCommands(event.getDispatcher(),
+                (graphics, deltaTracker) -> DebugOverlay.render(new HudCanvas(graphics))));
+        NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> ClientCommands.register(event.getDispatcher(),
                 (source, message) -> source.sendSuccess(() -> message, false)));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> ClientInit.clientTick());
         NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> ClientInit.levelUnloaded(event.getLevel()));

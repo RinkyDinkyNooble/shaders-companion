@@ -2,24 +2,20 @@ package com.rinkynooble.shaderscompanion.client;
 
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.server.packs.resources.ResourceManager;
+import java.util.function.IntSupplier;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL14C;
-import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * A GL texture owned by this mod, which shader packs bind by name ({@code shaderscompanion:<name>}, {@link #publish}).
- * Iris builds a pack's custom textures once per pipeline (LatticeTextureMixin hands it each of the mod's names as a
- * texture whose GL name it asks for on every bind) and reads {@link #getId()} each time; a tracked texture counts
- * those requests, so the mod can tell whether the active pack reads the cube or the mirror view. The mod's own code
- * uses {@link #glId()}, which isn't counted. (The 1.20.1 build registered them in Minecraft's texture manager, which
- * Oculus asked on every bind; 1.21.5 and later have no place there for a texture of this kind.)
+ * A GL texture of the mod's own that shader packs bind by name ({@link PackTextures}). Iris asks for a pack's custom
+ * textures on every bind ({@link #getAsInt()}); those requests are counted per group, so the mod can tell what the active
+ * pack reads ({@link TextureDemand}). The mod's own code uses {@link #glId()}, which isn't counted. It isn't one of
+ * Minecraft's textures: since 1.21.5 those hold a GPU texture of a few formats only, without a GL name to hand out.
  */
-final class CompanionTexture extends AbstractTexture {
+final class CompanionTexture implements IntSupplier {
     static final int UNTRACKED = 0;
     static final int CUBE = 1;
     static final int MIRROR = 2;
@@ -41,8 +37,10 @@ final class CompanionTexture extends AbstractTexture {
     static final int FAR_INFO_STILL = FAR + 2;
     /** The far terrain's shadow map ({@code far_shadow}). */
     static final int FAR_SHADOW = FAR + 3;
+    /** The liquids' table ({@link Fluids}). */
+    static final int FLUIDS = FAR_SHADOW + 1;
     /** The clouds' textures ({@link Clouds}). */
-    static final int CLOUDS = FAR_SHADOW + 1;
+    static final int CLOUDS = FLUIDS + 1;
     /** The fog's textures ({@link Fog}). */
     static final int FOG = CLOUDS + 1;
     /** The fog's flow ({@link FogFlow}), simulated only for a pack that reads it. */
@@ -50,23 +48,6 @@ final class CompanionTexture extends AbstractTexture {
 
     /** Per group: how often a texture's id was asked for from outside the mod (render thread only). */
     private static final long[] requests = new long[FOG_FLOW + 1];
-    /** The textures packs bind, by their path in the mod's namespace (render thread only). */
-    private static final java.util.Map<String, AbstractTexture> published = new java.util.HashMap<>();
-
-    /** Makes a texture (or an {@link Alias}) bindable by packs under the mod's resource location. */
-    static void publish(net.minecraft.resources.ResourceLocation id, AbstractTexture texture) {
-        published.put(id.getPath(), texture);
-    }
-
-    /**
-     * The GL name of the published texture with this path in the mod's namespace, asked for on each bind and counted
-     * as a request; null for a name the mod doesn't have (Iris then binds Minecraft's missing texture, as without the mod).
-     */
-    public static java.util.function.IntSupplier forPack(String path) {
-        CubeTextures.publish();
-        AbstractTexture texture = published.get(path);
-        return texture == null ? null : texture::getId;
-    }
 
     private final int group;
     private final int internalFormat;
@@ -77,10 +58,10 @@ final class CompanionTexture extends AbstractTexture {
     private final boolean compare;
     /** Wraps around (GL_REPEAT) instead of clamping to its edges. */
     private boolean repeat;
+    /** The GL name, -1 before it is first needed. */
+    private int id = -1;
     private int width;
     private int height;
-    /** Whether the GL name has been bound once (made a texture object). */
-    private boolean created;
 
     CompanionTexture(int group, int internalFormat, int format, int type, int filter) {
         this(group, internalFormat, format, type, filter, false);
@@ -103,15 +84,12 @@ final class CompanionTexture extends AbstractTexture {
 
     /** Makes the texture bindable by packs under this name in the mod's namespace. */
     void publish(String name) {
-        publish(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.rinkynooble.shaderscompanion.ShadersCompanion.MOD_ID, name), this);
+        PackTextures.publish(name, this);
     }
 
+    /** The GL name for a pack (Iris asks on every bind), counted as a request of this texture's group. */
     @Override
-    public void load(ResourceManager resourceManager) {
-    }
-
-    @Override
-    public int getId() {
+    public int getAsInt() {
         requests[this.group]++;
         return this.glId();
     }
@@ -133,23 +111,23 @@ final class CompanionTexture extends AbstractTexture {
 
     /** The GL texture name, for the mod's own use (not counted as a request). */
     int glId() {
-        int id = super.getId();
-        if (!this.created) {
-            // A name from glGenTextures is a texture only once it has been bound: Iris 1.8 binds with direct state
-            // access (glBindTextureUnit), which refuses a name never bound and leaves the unit's old texture there, so
-            // a texture the pack reads before the mod first draws into it is made a texture at once (bound and put back)
-            this.created = true;
+        if (this.id == -1) {
+            this.id = Gl.genTexture();
+            // A new name is a texture only once it has been bound: Iris binds with direct state access where it can, which
+            // refuses a name never bound and leaves the unit's old texture in place
             int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, id);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, this.id);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
         }
-        return id;
+        return this.id;
     }
 
-    @Override
-    public void releaseId() {
-        super.releaseId();
-        this.created = false;
+    /** Deletes the GL texture; the next use makes a new one. */
+    void releaseId() {
+        if (this.id != -1) {
+            Gl.deleteTexture(this.id);
+            this.id = -1;
+        }
         this.width = 0;
         this.height = 0;
     }
@@ -160,40 +138,6 @@ final class CompanionTexture extends AbstractTexture {
 
     int height() {
         return this.height;
-    }
-
-    /**
-     * Sets the pixel transfer state for tightly packed client memory. Minecraft leaves row length and skip values
-     * from its own texture uploads (font glyphs, for one), and a transfer made with them reads or writes past the
-     * buffer. Returns the bound pixel unpack buffer, which is unbound here and must be put back with
-     * {@link #restorePixelBuffers}.
-     */
-    static int[] preparePixelTransfer() {
-        Gl.pixelStore(GL11C.GL_UNPACK_ROW_LENGTH, 0);
-        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
-        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_ROWS, 0);
-        Gl.pixelStore(GL11C.GL_UNPACK_ALIGNMENT, 4);
-        Gl.pixelStore(GL11C.GL_PACK_ROW_LENGTH, 0);
-        Gl.pixelStore(GL11C.GL_PACK_SKIP_PIXELS, 0);
-        Gl.pixelStore(GL11C.GL_PACK_SKIP_ROWS, 0);
-        Gl.pixelStore(GL11C.GL_PACK_ALIGNMENT, 4);
-        int[] buffers = {GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING), GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING)};
-        if (buffers[0] != 0) {
-            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
-        }
-        if (buffers[1] != 0) {
-            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
-        }
-        return buffers;
-    }
-
-    static void restorePixelBuffers(int[] buffers) {
-        if (buffers[0] != 0) {
-            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, buffers[0]);
-        }
-        if (buffers[1] != 0) {
-            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, buffers[1]);
-        }
     }
 
     /**
@@ -242,30 +186,13 @@ final class CompanionTexture extends AbstractTexture {
     }
 
     /**
-     * Another name for one of the mod's textures: binds the same GL texture and counts its own group's requests, so the
-     * mod can tell which name a pack binds. Never owns the texture.
+     * The same texture under another name a pack may bind it by, which counts requests for a group of its own: the mod can
+     * then tell which name the pack uses.
      */
-    static final class Alias extends AbstractTexture {
-        private final CompanionTexture target;
-        private final int group;
-
-        Alias(CompanionTexture target, int group) {
-            this.target = target;
-            this.group = group;
-        }
-
-        @Override
-        public void load(ResourceManager resourceManager) {
-        }
-
-        @Override
-        public int getId() {
-            requests[this.group]++;
-            return this.target.glId();
-        }
-
-        @Override
-        public void releaseId() {
-        }
+    IntSupplier alias(int group) {
+        return () -> {
+            requests[group]++;
+            return this.glId();
+        };
     }
 }

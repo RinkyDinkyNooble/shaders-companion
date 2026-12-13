@@ -2,16 +2,17 @@ package com.rinkynooble.shaderscompanion.client;
 
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
+import org.lwjgl.opengl.GL21C;
 
 /**
- * An upload or a read back made with {@link CompanionTexture#preparePixelTransfer}'s state, for try-with-resources.
+ * An upload or a read back with tightly packed client memory, for try-with-resources.
  * Opening it reads the texture binding it puts back (and binds a texture, for {@link #bind2D}), then prepares the
  * transfer; closing it puts back the unpack alignment if {@link #unpackAlignment} changed it, then the pixel buffers,
  * then the texture binding: a 2D one through {@link Gl#bindTextureIfAlive}, a 3D one (not in Minecraft's record) with
  * glBindTexture.
  */
 final class PixelTransfer implements AutoCloseable {
-    /** The unpack alignment preparePixelTransfer sets, which {@link #close} puts back. */
+    /** The alignment every transfer starts with, which {@link #close} puts back. */
     private static final int ALIGNMENT = 4;
 
     /** GL_TEXTURE_2D or GL_TEXTURE_3D, the binding put back on close; 0 for none. */
@@ -23,7 +24,7 @@ final class PixelTransfer implements AutoCloseable {
     private PixelTransfer(int target, int previous) {
         this.target = target;
         this.previous = previous;
-        this.buffers = CompanionTexture.preparePixelTransfer();
+        this.buffers = prepare();
     }
 
     /** Binds a 2D texture for the transfer; the 2D texture bound before it is bound again on close. */
@@ -51,7 +52,7 @@ final class PixelTransfer implements AutoCloseable {
         return new PixelTransfer(0, 0);
     }
 
-    /** Sets the unpack alignment for the rest of the transfer; closing puts back preparePixelTransfer's 4. */
+    /** Sets the unpack alignment for the rest of the transfer; closing puts back {@link #ALIGNMENT}. */
     void unpackAlignment(int alignment) {
         GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, alignment);
         this.alignmentChanged = true;
@@ -62,11 +63,44 @@ final class PixelTransfer implements AutoCloseable {
         if (this.alignmentChanged) {
             GL11C.glPixelStorei(GL11C.GL_UNPACK_ALIGNMENT, ALIGNMENT);
         }
-        CompanionTexture.restorePixelBuffers(this.buffers);
+        this.restoreBuffers();
         if (this.target == GL11C.GL_TEXTURE_2D) {
             Gl.bindTextureIfAlive(this.previous);
         } else if (this.target == GL12C.GL_TEXTURE_3D) {
             GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, this.previous);
+        }
+    }
+
+    /**
+     * Sets the pixel transfer state for tightly packed client memory. Minecraft leaves row length and skip values from its
+     * own texture uploads (font glyphs, for one), and a transfer made with them reads or writes past the buffer. Returns the
+     * pixel unpack and pack buffers that were bound; neither is from here until {@link #close}.
+     */
+    private static int[] prepare() {
+        Gl.pixelStore(GL11C.GL_UNPACK_ROW_LENGTH, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_PIXELS, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_SKIP_ROWS, 0);
+        Gl.pixelStore(GL11C.GL_UNPACK_ALIGNMENT, ALIGNMENT);
+        Gl.pixelStore(GL11C.GL_PACK_ROW_LENGTH, 0);
+        Gl.pixelStore(GL11C.GL_PACK_SKIP_PIXELS, 0);
+        Gl.pixelStore(GL11C.GL_PACK_SKIP_ROWS, 0);
+        Gl.pixelStore(GL11C.GL_PACK_ALIGNMENT, ALIGNMENT);
+        int[] buffers = {GL11C.glGetInteger(GL21C.GL_PIXEL_UNPACK_BUFFER_BINDING), GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING)};
+        if (buffers[0] != 0) {
+            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, 0);
+        }
+        if (buffers[1] != 0) {
+            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
+        }
+        return buffers;
+    }
+
+    private void restoreBuffers() {
+        if (this.buffers[0] != 0) {
+            Gl.bindBuffer(GL21C.GL_PIXEL_UNPACK_BUFFER, this.buffers[0]);
+        }
+        if (this.buffers[1] != 0) {
+            Gl.bindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, this.buffers[1]);
         }
     }
 }

@@ -78,7 +78,7 @@ final class FogGround {
     }
 
     /** At startup (render thread): one empty texel. */
-    static void register() {
+    static void placeholder() {
         texture = Texture3D.placeholder(GL30C.GL_RGBA16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
     }
 
@@ -87,7 +87,7 @@ final class FogGround {
         if (allocated) {
             allocated = false;
             Gl.deleteTexture(texture);
-            register();
+            placeholder();
         }
     }
 

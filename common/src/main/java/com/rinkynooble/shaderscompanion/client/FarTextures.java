@@ -1,9 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
@@ -31,15 +29,6 @@ public final class FarTextures {
     public static final int NOT_BOUND = 0;
     public static final int BOUND_JITTERED = 1;
     public static final int BOUND_STILL = 2;
-
-    public static final ResourceLocation ALBEDO_ID = id("far_albedo");
-    public static final ResourceLocation DATA_ID = id("far_data");
-    public static final ResourceLocation DEPTH_ID = id("far_depth");
-    public static final ResourceLocation TRANSLUCENT_ALBEDO_ID = id("far_translucent_albedo");
-    public static final ResourceLocation TRANSLUCENT_DATA_ID = id("far_translucent_data");
-    public static final ResourceLocation INFO_ID = id("far_info");
-    public static final ResourceLocation INFO_STILL_ID = id("far_info_still");
-    public static final ResourceLocation SHADOW_ID = id("far_shadow");
 
     static final CompanionTexture ALBEDO = layer(GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
     static final CompanionTexture DATA = layer(GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT);
@@ -74,22 +63,21 @@ public final class FarTextures {
         return new CompanionTexture(CompanionTexture.FAR, internalFormat, format, type, GL11C.GL_NEAREST);
     }
 
-    private static ResourceLocation id(String path) {
-        return new ResourceLocation(ShadersCompanion.MOD_ID, path);
+    /** Names the textures for shader packs (no GL work). */
+    static void publish() {
+        ALBEDO.publish("far_albedo");
+        DATA.publish("far_data");
+        DEPTH.publish("far_depth");
+        TRANSLUCENT_ALBEDO.publish("far_translucent_albedo");
+        TRANSLUCENT_DATA.publish("far_translucent_data");
+        INFO.publish("far_info");
+        // far_info_still: the same texture; a pack that binds it asks for layers without the TAA jitter
+        PackTextures.publish("far_info_still", INFO.alias(CompanionTexture.FAR_INFO_STILL));
+        SHADOW.publish("far_shadow");
     }
 
-    /** Registers the textures (from {@link CubeTextures#register}, render thread). */
-    static void register() {
-        var manager = Minecraft.getInstance().getTextureManager();
-        manager.register(ALBEDO_ID, ALBEDO);
-        manager.register(DATA_ID, DATA);
-        manager.register(DEPTH_ID, DEPTH);
-        manager.register(TRANSLUCENT_ALBEDO_ID, TRANSLUCENT_ALBEDO);
-        manager.register(TRANSLUCENT_DATA_ID, TRANSLUCENT_DATA);
-        manager.register(INFO_ID, INFO);
-        // far_info_still: the same texture; a pack that binds it asks for layers without the TAA jitter
-        manager.register(INFO_STILL_ID, new CompanionTexture.Alias(INFO, CompanionTexture.FAR_INFO_STILL));
-        manager.register(SHADOW_ID, SHADOW);
+    /** At startup (render thread): the info texture, the layers and the shadow map 1 x 1. */
+    static void allocate() {
         INFO.allocate(INFO_WIDTH, 1);
         for (CompanionTexture texture : LAYERS) {
             texture.allocate(1, 1);
@@ -235,14 +223,5 @@ public final class FarTextures {
     /** Video memory of the layers, in bytes (32 a pixel). */
     public static long layerBytes() {
         return (long) layerWidth * layerHeight * (4 + 8 + 8 + 4 + 8);
-    }
-
-    /** Dev checks: the info texture's 48 floats ({@link #INFO_WIDTH} texels) as GL holds them (a read back: a stall, for a check only). */
-    public static float[] infoForChecks() {
-        float[] out = new float[INFO_WIDTH * 4];
-        try (PixelTransfer transfer = PixelTransfer.bind2D(INFO.glId())) {
-            GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA, GL11C.GL_FLOAT, out);
-        }
-        return out;
     }
 }

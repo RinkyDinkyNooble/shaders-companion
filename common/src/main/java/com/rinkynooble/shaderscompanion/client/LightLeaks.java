@@ -10,7 +10,7 @@ import net.minecraft.client.Minecraft;
  * baked into the chunk meshes.
  */
 public final class LightLeaks {
-    /** Read on Embeddium's chunk build threads. */
+    /** Read on the chunk build threads. */
     public static volatile boolean active;
 
     /** Light samples left out since the game started, counted on the chunk build threads. */
@@ -28,7 +28,7 @@ public final class LightLeaks {
         if (wanted != active) {
             active = wanted;
             if (mc.level != null) {
-                mc.levelRenderer.allChanged();
+                ClientCalls.rebuildTerrain();
             }
         }
     }

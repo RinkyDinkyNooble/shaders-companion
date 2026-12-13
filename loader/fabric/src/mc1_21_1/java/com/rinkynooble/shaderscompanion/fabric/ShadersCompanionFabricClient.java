@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
+import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -28,8 +30,8 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
         requireOnClient("sodium", "Sodium", ">=0.8.13");
         ClientPlayNetworking.registerGlobalReceiver(FarNet.TYPE, (payload, context) -> FarNet.toClient(payload));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientInit.clientSetup());
-        HudRenderCallback.EVENT.register(DebugOverlay::render);
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> DebugOverlay.registerCommands(dispatcher,
+        HudRenderCallback.EVENT.register((graphics, deltaTracker) -> DebugOverlay.render(new HudCanvas(graphics)));
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ClientCommands.register(dispatcher,
                 FabricClientCommandSource::sendFeedback));
         ClientTickEvents.END_CLIENT_TICK.register(client -> ClientInit.clientTick());
         ClientChunkEvents.CHUNK_LOAD.register(ClientInit::chunkLoaded);

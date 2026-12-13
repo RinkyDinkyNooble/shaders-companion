@@ -105,7 +105,7 @@ final class FogFlow {
     }
 
     /** At startup (render thread): one texel at rest. */
-    static void register() {
+    static void placeholder() {
         flow = Texture3D.placeholder(GL30C.GL_RGBA16F, GL12C.GL_CLAMP_TO_EDGE, 0, 0, 0, 0);
     }
 
@@ -198,7 +198,7 @@ final class FogFlow {
     static void release() {
         if (width != 0) {
             free();
-            register();
+            placeholder();
             first = true;
         }
     }

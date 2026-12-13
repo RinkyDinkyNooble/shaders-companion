@@ -17,7 +17,7 @@
     "FogRendererMixin",
     "GameRendererMixin",
     "IrisVertexFormatMixin",
-    "LatticeTextureMixin",
+    "CustomTextureMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
     "MaterialIdsMixin",

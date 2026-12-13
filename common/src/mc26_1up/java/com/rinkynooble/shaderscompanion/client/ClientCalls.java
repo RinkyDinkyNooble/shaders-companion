@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.io.File;
@@ -79,5 +80,22 @@ public final class ClientCalls {
             }
             image.writeToFile(file);
         }
+    }
+
+    // What is drawn
+
+    /** The render target the world is drawn into. */
+    public static RenderTarget screen() {
+        return Mc.mainRenderTarget();
+    }
+
+    /** Has the chunk renderer build a section (a chunk cube's coordinates) again. */
+    public static void rebuildSection(int x, int y, int z) {
+        Mc.setSectionDirty(x, y, z);
+    }
+
+    /** Has the chunk renderer build the whole terrain again. */
+    public static void rebuildTerrain() {
+        Mc.allChanged();
     }
 }

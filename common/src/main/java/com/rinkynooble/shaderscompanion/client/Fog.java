@@ -29,9 +29,6 @@ import net.minecraft.world.phys.Vec3;
  * eddies.
  */
 public final class Fog {
-    /** The name {@link FogFlow#VIEW_TEXTURE} goes by, in the mod's namespace. */
-    static final String FLOW_VIEW = "fog_flow_view";
-
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Shaders Companion fog");
         thread.setDaemon(true);
@@ -50,13 +47,17 @@ public final class Fog {
     private Fog() {
     }
 
+    /** Names the 2D texture for shader packs (no GL work); the 3D ones are {@link #textureForPack}'s. */
+    static void publish() {
+        FogInfo.publish();
+    }
+
     /** At startup with the other textures (render thread): each of them a texel or so, the settings read. */
-    static void register() {
-        FogInfo.register();
-        FogFlow.VIEW_TEXTURE.publish(FLOW_VIEW);
-        FogGround.register();
-        FogNear.register();
-        FogFlow.register();
+    static void allocate() {
+        FogInfo.allocate();
+        FogGround.placeholder();
+        FogNear.placeholder();
+        FogFlow.placeholder();
         FogConfig.FILE.load();
     }
 

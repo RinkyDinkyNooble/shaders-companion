@@ -93,20 +93,25 @@ public final class Clouds {
 
     // Registration and binding
 
-    /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1, the config read. */
-    static void register() {
+    /** Names the 2D textures for shader packs (no GL work); the 3D ones are {@link #textureForPack}'s. */
+    static void publish() {
         INFO.publish("clouds_info");
         MAP.publish("clouds_map");
+        CloudNoiseTextures.publish();
+    }
+
+    /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1, the config read. */
+    static void allocate() {
         INFO.allocate(INFO_WIDTH, 1);
         MAP.allocate(1, 1);
-        CloudNoiseTextures.register();
+        CloudNoiseTextures.allocate();
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
         CloudConfig.FILE.load();
     }
 
     /**
-     * The 3D texture a pack binds for {@code shaderscompanion:<location>} ({@code LatticeTextureMixin} hands it to
-     * Oculus as a 3D texture), or null for the mod's other names. Each bind counts as a request.
+     * The 3D texture a pack binds for {@code shaderscompanion:<location>}, or null for the mod's other names. Each bind
+     * counts as a request.
      */
     public static IntSupplier textureForPack(String location) {
         IntSupplier texture = switch (location) {

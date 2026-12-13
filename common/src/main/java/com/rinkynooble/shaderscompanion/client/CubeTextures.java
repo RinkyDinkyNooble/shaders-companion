@@ -1,14 +1,14 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import net.minecraft.resources.Identifier;
+import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 
 /**
- * The textures shader packs read, by resource location (see API.md): the cube around the camera, the mirror view and the rain cover (the far terrain's are
- * {@link FarTextures}'). A pack binds them with
- * {@code customTexture.<sampler> = shaderscompanion:<name>} in shaders.properties ({@link CompanionTexture#publish}).
+ * The textures of the cube around the camera and the mirror view, the rain cover, the lattice's info, the material table and
+ * the fluid table (see API.md), under the names of {@link #publish}. The far terrain's are {@link FarTextures}', the
+ * clouds' {@link Clouds}' and the fog's {@link Fog}'s.
  */
 public final class CubeTextures {
     /** Protocol version written to the info texture; packs check it before reading anything else. */
@@ -21,22 +21,6 @@ public final class CubeTextures {
     public static final int MIRROR_PROTOCOL = 3;
     /** Mirror info texture width: header, plane, view origin, four matrix columns, ranges, fade-in and tile; one row per plane. */
     public static final int MIRROR_INFO_WIDTH = 9;
-
-    public static final Identifier ALBEDO_ID = id("cube_albedo");
-    public static final Identifier DATA_ID = id("cube_data");
-    public static final Identifier DISTANCE_ID = id("cube_distance");
-    public static final Identifier PREVIEW_ID = id("cube_preview");
-    public static final Identifier INFO_ID = id("cube_info");
-    public static final Identifier MIRROR_ALBEDO_ID = id("mirror_albedo");
-    public static final Identifier MIRROR_DATA_ID = id("mirror_data");
-    public static final Identifier MIRROR_DISTANCE_ID = id("mirror_distance");
-    public static final Identifier MIRROR_INFO_ID = id("mirror_info");
-    public static final Identifier MIRROR_BEHIND_ALBEDO_ID = id("mirror_behind_albedo");
-    public static final Identifier MIRROR_BEHIND_DATA_ID = id("mirror_behind_data");
-    public static final Identifier MIRROR_BEHIND_DISTANCE_ID = id("mirror_behind_distance");
-    public static final Identifier RAIN_COVER_ID = id("rain_cover");
-    public static final Identifier MATERIAL_TABLE_ID = id(Materials.TABLE);
-    public static final Identifier LATTICE_INFO_ID = id("lattice_info");
 
     static final CompanionTexture ALBEDO = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR);
     static final CompanionTexture DATA = new CompanionTexture(CompanionTexture.CUBE, GL11C.GL_RGBA16, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_SHORT, GL11C.GL_NEAREST);
@@ -55,65 +39,57 @@ public final class CubeTextures {
     static final CompanionTexture RAIN_COVER = new CompanionTexture(CompanionTexture.RAIN, GL30C.GL_R32F, GL11C.GL_RED, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     /** Each material class's LabPBR values ({@link Materials}). */
     static final CompanionTexture MATERIAL_TABLE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
-    /** The lattice's and its openness field's magic, protocol, size and window corner (four texels; {@link Lattice}). */
+    /** Each liquid's look and the camera's liquid ({@link Fluids}). */
+    static final CompanionTexture FLUID_TABLE = new CompanionTexture(CompanionTexture.FLUIDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    /**
+     * The lattice's, its openness field's and its detail's magic, protocol, sizes and window corners (five texels;
+     * {@link Lattice}).
+     */
     static final CompanionTexture LATTICE_INFO = new CompanionTexture(CompanionTexture.LATTICE, GL30C.GL_RGBA32I, GL30C.GL_RGBA_INTEGER, GL11C.GL_INT, GL11C.GL_NEAREST);
 
     private CubeTextures() {
     }
 
-    private static Identifier id(String path) {
-        return Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
-    }
-
-    private static boolean published;
-
-    /**
-     * Makes every texture bindable by its name (no GL work, so it can run before the first pipeline is built: Iris looks
-     * the names up as it builds a pipeline; CompanionTexture#forPack calls this).
-     */
+    /** Names the textures for shader packs (no GL work). */
     static void publish() {
-        if (published) {
-            return;
-        }
-        published = true;
-        CompanionTexture.publish(ALBEDO_ID, ALBEDO);
-        CompanionTexture.publish(DATA_ID, DATA);
-        CompanionTexture.publish(DISTANCE_ID, DISTANCE);
-        CompanionTexture.publish(PREVIEW_ID, PREVIEW);
-        CompanionTexture.publish(INFO_ID, INFO);
-        CompanionTexture.publish(MIRROR_ALBEDO_ID, MIRROR_ALBEDO);
-        CompanionTexture.publish(MIRROR_DATA_ID, MIRROR_DATA);
-        CompanionTexture.publish(MIRROR_DISTANCE_ID, MIRROR_DISTANCE);
-        CompanionTexture.publish(MIRROR_INFO_ID, MIRROR_INFO);
+        ALBEDO.publish("cube_albedo");
+        DATA.publish("cube_data");
+        DISTANCE.publish("cube_distance");
+        PREVIEW.publish("cube_preview");
+        INFO.publish("cube_info");
+        MIRROR_ALBEDO.publish("mirror_albedo");
+        MIRROR_DATA.publish("mirror_data");
+        MIRROR_DISTANCE.publish("mirror_distance");
+        MIRROR_INFO.publish("mirror_info");
         // mirror_info_2 to _4: the same texture; a pack that binds one of them asks for up to that many mirrored planes
         for (int planes = 2; planes <= MirrorView.MAX_PLANES; planes++) {
-            CompanionTexture.publish(id("mirror_info_" + planes), new CompanionTexture.Alias(MIRROR_INFO, CompanionTexture.mirrorPlanesGroup(planes)));
+            PackTextures.publish("mirror_info_" + planes, MIRROR_INFO.alias(CompanionTexture.mirrorPlanesGroup(planes)));
         }
-        CompanionTexture.publish(MIRROR_BEHIND_ALBEDO_ID, MIRROR_BEHIND_ALBEDO);
-        CompanionTexture.publish(MIRROR_BEHIND_DATA_ID, MIRROR_BEHIND_DATA);
-        CompanionTexture.publish(MIRROR_BEHIND_DISTANCE_ID, MIRROR_BEHIND_DISTANCE);
-        CompanionTexture.publish(RAIN_COVER_ID, RAIN_COVER);
-        CompanionTexture.publish(MATERIAL_TABLE_ID, MATERIAL_TABLE);
-        CompanionTexture.publish(LATTICE_INFO_ID, LATTICE_INFO);
-        FarTextures.publish();
+        MIRROR_BEHIND_ALBEDO.publish("mirror_behind_albedo");
+        MIRROR_BEHIND_DATA.publish("mirror_behind_data");
+        MIRROR_BEHIND_DISTANCE.publish("mirror_behind_distance");
+        RAIN_COVER.publish("rain_cover");
+        MATERIAL_TABLE.publish(Materials.TABLE);
+        FLUID_TABLE.publish(Fluids.TABLE);
+        LATTICE_INFO.publish("lattice_info");
     }
 
-    /** The GL name supplier Iris binds for one of the mod's texture names (LatticeTextureMixin), null for a name it doesn't have. */
-    public static java.util.function.IntSupplier forPack(String path) {
-        return CompanionTexture.forPack(path);
-    }
-
-    /** Allocates the textures (render thread, once the game has started). */
-    static void register() {
-        publish();
+    /** Allocates every texture the mod keeps for shader packs (render thread, once the game has started). */
+    static void allocate() {
         MATERIAL_TABLE.allocate(Materials.TABLE_WIDTH, 1);
         try (PixelTransfer transfer = PixelTransfer.bind2D(MATERIAL_TABLE.glId())) {
             Materials.uploadTable();
         }
+        FLUID_TABLE.allocate(Fluids.SLOTS, Fluids.ROWS);
         LATTICE_INFO.allocate(8, 1);
         INFO.allocate(INFO_WIDTH, 1);
         MIRROR_INFO.allocate(MIRROR_INFO_WIDTH, MirrorView.MAX_PLANES);
-        // Until the mirror view is first drawn, its textures are 1 x 1, so a pack binding them never gets Minecraft's missing texture
+        // Until a view is first drawn, its textures are 1 x 1 (zeroed): a pack binding them gets neither Minecraft's missing
+        // texture nor a name without a texture (the views wait for the pack to read them before they first draw)
+        ALBEDO.allocate(1, 1);
+        DATA.allocate(1, 1);
+        DISTANCE.allocate(1, 1);
+        PREVIEW.allocate(1, 1);
         MIRROR_ALBEDO.allocate(1, 1);
         MIRROR_DATA.allocate(1, 1);
         MIRROR_DISTANCE.allocate(1, 1);
@@ -122,7 +98,10 @@ public final class CubeTextures {
         MIRROR_BEHIND_DISTANCE.allocate(1, 1);
         RAIN_COVER.allocate(1, 1);
         FarTextures.allocate();
-        ShadersCompanion.LOGGER.info("Shaders Companion: cube textures registered (protocol {}), mirror view textures (protocol {}), rain cover (protocol {}), "
-                + "far terrain (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL);
+        Clouds.allocate();
+        Fog.allocate();
+        ShadersCompanion.LOGGER.info("Shaders Companion: cube textures ready (protocol {}), mirror view textures (protocol {}), rain cover (protocol {}), "
+                + "far terrain (protocol {}), fluid table (protocol {}), clouds (protocol {}), fog (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL,
+                Fluids.PROTOCOL, Clouds.PROTOCOL, FogInfo.PROTOCOL);
     }
 }
