@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
+import com.rinkynooble.shaderscompanion.client.Frame;
 import com.rinkynooble.shaderscompanion.client.FrameHook;
 import com.rinkynooble.shaderscompanion.client.Mc;
 import net.minecraft.client.Camera;
@@ -40,10 +41,9 @@ public abstract class GameRendererMixin {
                                               @Local(ordinal = 0) Matrix4f projection) {
         Camera camera = Mc.camera();
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(true);
-        boolean drew = FrameHook.before(camera, partialTick, view, projection, fogColor);
+        Frame.set(projection, fogColor);
+        FrameHook.before(camera, partialTick, view);
         original.call(levelRenderer, allocator, deltaTracker, renderBlockOutline, cameraState, view, fog, fogColor, renderSky, sections);
-        if (drew) {
-            FrameHook.after(camera, partialTick);
-        }
+        FrameHook.after(camera, partialTick);
     }
 }

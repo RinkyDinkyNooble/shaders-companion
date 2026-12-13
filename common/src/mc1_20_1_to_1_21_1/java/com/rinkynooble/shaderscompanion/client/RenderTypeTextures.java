@@ -1,5 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -9,13 +11,14 @@ import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * A render type's name and texture, read from Minecraft's private render state by reflection (Forge's 1.20.1 build
- * found the fields by their SRG names). The fields are found by their shape, not their names, so the same code reads
- * them under Mojang's names (NeoForge) and Fabric's intermediary ones: the composite type's one field holding its state
- * (a class nested in RenderType), the state's one shard field whose class has a method taking nothing and returning an
- * Optional (the texture shard's cutout texture), and a shard's one String field (its name).
+ * What the views keep of a render type ({@link DrawnType}), read from Minecraft's private render state by reflection. The
+ * fields are found by their shape, not their names, so the same code reads them under Mojang's names, Forge's SRG and
+ * Fabric's intermediary ones: the composite type's one field holding its state (a class nested in RenderType), the state's
+ * one shard field whose class has a method taking nothing and returning an Optional (the texture shard's cutout texture),
+ * and a shard's one String field (its name).
  */
 final class RenderTypeTextures {
     private static final Class<?> COMPOSITE;
@@ -77,25 +80,28 @@ final class RenderTypeTextures {
     private RenderTypeTextures() {
     }
 
-    /** Whether render types can be read here. */
-    static boolean available() {
-        return COMPOSITE != null && STATE != null && TEXTURE_STATE != null && CUTOUT_TEXTURE != null && NAME != null;
-    }
-
-    /** Whether this is a render type made of render state shards (every one a mob or block entity draws with is). */
-    static boolean isComposite(RenderType type) {
-        return COMPOSITE != null && COMPOSITE.isInstance(type);
-    }
-
-    /** A render state shard's name ("entity_cutout_no_cull" ...). */
-    static String name(RenderStateShard shard) throws ReflectiveOperationException {
-        return String.valueOf(NAME.get(shard));
-    }
-
-    /** A composite render type's texture, or null when it has none. */
-    static ResourceLocation texture(RenderType type) throws ReflectiveOperationException {
-        Object textureState = TEXTURE_STATE.get(STATE.get(type));
-        Object texture = textureState == null ? null : CUTOUT_TEXTURE.invoke(textureState);
-        return texture instanceof Optional<?> optional && optional.isPresent() && optional.get() instanceof ResourceLocation location ? location : null;
+    /**
+     * What the views keep of one of Minecraft's render types; null for one they can't use: drawn with another vertex layout
+     * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, or
+     * the enchantment glint drawn again over a model.
+     */
+    static @Nullable DrawnType describe(Object renderType) {
+        if (TEXTURE_STATE == null || NAME == null || !COMPOSITE.isInstance(renderType)) {
+            return null;
+        }
+        RenderType type = (RenderType) renderType;
+        boolean triangles = type.mode() == VertexFormat.Mode.TRIANGLES;
+        if (type.format() != DefaultVertexFormat.NEW_ENTITY && type.format() != DefaultVertexFormat.BLOCK || !triangles && type.mode() != VertexFormat.Mode.QUADS) {
+            return null;
+        }
+        try {
+            String name = String.valueOf(NAME.get(type));
+            Object textureState = TEXTURE_STATE.get(STATE.get(type));
+            Object texture = textureState == null ? null : CUTOUT_TEXTURE.invoke(textureState);
+            return !name.contains("glint") && texture instanceof Optional<?> optional && optional.orElse(null) instanceof ResourceLocation location
+                    ? new DrawnType(name, new GameTexture(location), triangles) : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 }

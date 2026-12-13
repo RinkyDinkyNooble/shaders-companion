@@ -1,8 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import java.nio.FloatBuffer;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -93,7 +91,7 @@ final class MirrorPlaneView {
         this.drawMatrix.setPerspective(2.0F * (float) Math.atan(tanY), aspect, near, far).mul(view).mul(mirror);
         this.packMatrix.set(this.drawMatrix).translate(-this.origin.x, -this.origin.y, -this.origin.z);
         this.area.update(newPlane, MirrorPlaneSearch.lastStep());
-        // Culled to the drawn part, shadow casters too (Oculus's shadow pass runs after this, in the same frame)
+        // Culled to the drawn part, shadow casters too (Iris's shadow pass runs after this, in the same frame)
         this.croppedMatrix.set(this.area.crop()).mul(this.packMatrix);
         this.frustum.set(this.croppedMatrix);
         this.wholeFrustum.set(this.packMatrix);
@@ -138,18 +136,18 @@ final class MirrorPlaneView {
      * drawn"): the part of the view the plane covers, the rest left saying "not drawn". {@code behindTarget} (null for
      * none) gets the opaque surfaces copied before water and glass are drawn over them.
      */
-    void draw(ViewTarget target, ViewTarget behindTarget, int tileX, Vec3 camera, RenderRegionManager regions, boolean farViews) {
-        GlStateManager._viewport(tileX, 0, this.width, this.height);
+    void draw(ViewTarget target, ViewTarget behindTarget, int tileX, Vec3 camera, SodiumTerrain terrain, boolean farViews) {
+        Gl.viewport(tileX, 0, this.width, this.height);
         int[] drawn = this.area.pixels();
         int x = tileX + drawn[0];
-        GlStateManager._scissorBox(x, drawn[1], drawn[2], drawn[3]);
+        Gl.scissorBox(x, drawn[1], drawn[2], drawn[3]);
         // Inside the drawn part, 0 is open sky
         GL30C.glClearBufferfv(GL11C.GL_COLOR, ViewProgram.DISTANCE_OUTPUT, new float[]{0.0F, 0.0F, 0.0F, 0.0F});
 
         float[] cameraOffset = {(float) (camera.x - this.originWorld.x), (float) (camera.y - this.originWorld.y), (float) (camera.z - this.originWorld.z)};
         Runnable copyBehind = behindTarget == null ? null : () -> target.copyTo(behindTarget, x, drawn[1], drawn[2], drawn[3]);
         ViewRenderer.Far far = farViews ? new ViewRenderer.Far(this.croppedMatrix, this.cameraClipPlane(), this.axis == 1) : null;
-        ViewRenderer.drawView(this.drawMatrix, this.seen(), far, camera, this.originWorld, this.clipPlane(), cameraOffset, regions, true, copyBehind);
+        ViewRenderer.drawView(this.drawMatrix, this.seen(), far, camera, this.originWorld, this.clipPlane(), cameraOffset, terrain, true, copyBehind);
     }
 
     /**

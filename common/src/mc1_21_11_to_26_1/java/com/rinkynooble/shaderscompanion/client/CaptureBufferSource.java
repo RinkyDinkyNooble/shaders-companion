@@ -2,19 +2,20 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.LinkedHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
 /**
- * Minecraft 26.1: what Minecraft's main buffer source ({@code renderBuffers().bufferSource()}) hands out while the mod draws an entity
- * or block entity into its views: some renderers ignore the buffer source they are given and draw into the main one
- * (TaCZ's gun models do), which would put their geometry into the main view instead of the reflection. Every buffer
- * asked for comes from the capture, and flushing does nothing. Set by {@link #redirect} around each capture.
+ * What Minecraft's main buffer source ({@code renderBuffers().bufferSource()}) hands out while the mod draws an entity
+ * or block entity into its views, on Minecraft 1.21.11 to 26.1: some renderers ignore the buffer source they are given and draw into
+ * the main one (TaCZ's gun models do), which would put their geometry into the main view instead of the reflection. Every
+ * buffer asked for comes from the capture, and flushing does nothing. Set by {@link #redirect} around each capture.
  * <p>
- * There is one instance for the session: a ByteBufferBuilder's memory is native and Minecraft never frees it, so a new
- * instance per capture would leak. The buffer is never written to. A reference kept past the capture (a renderer that
- * cached the main buffer source) acts as the main buffer source again.
+ * There is one instance for the session: its buffer's memory is native and Minecraft never frees it, so a new instance per
+ * capture would leak. The buffer is never written to. A reference kept past the capture (a renderer that cached the main
+ * buffer source) acts as the main buffer source again.
  */
 public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     private static CaptureBufferSource instance;
@@ -23,10 +24,10 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     private EntityCapture target;
 
     private CaptureBufferSource() {
-        super(new ByteBufferBuilder(256), new java.util.LinkedHashMap<>());
+        super(new ByteBufferBuilder(256), new LinkedHashMap<>());
     }
 
-    /** The stand-in while a capture runs, else null (read by RenderBuffersMixin). */
+    /** The stand-in while a capture runs, else null (read by CaptureBuffersMixin). */
     public static MultiBufferSource.BufferSource current() {
         return current;
     }
@@ -63,7 +64,7 @@ public final class CaptureBufferSource extends MultiBufferSource.BufferSource {
     @Override
     public VertexConsumer getBuffer(RenderType type) {
         EntityCapture capture = this.target;
-        return capture != null ? capture.getBuffer(type) : mainBuffers().getBuffer(type);
+        return capture != null ? capture.sink(RenderTypeTextures.unwrap(type)) : mainBuffers().getBuffer(type);
     }
 
     @Override

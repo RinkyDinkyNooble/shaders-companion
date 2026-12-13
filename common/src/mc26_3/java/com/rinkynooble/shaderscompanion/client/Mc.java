@@ -50,13 +50,17 @@ public final class Mc {
     }
 
     /**
-     * Whether a render type draws entity-layout quads, the only geometry the views' entity capture keeps. Since 26.3
-     * enchanted items draw their model and glint in one render type, the "special" ones with the entity layout plus the
-     * glint's texture coordinate (which the capture ignores).
+     * Whether a render type draws triangles or quads with the entities' vertex layout or the blocks'. Since 26.3 enchanted
+     * items draw their model and glint in one render type, the "special" ones with the entity layout plus the glint's texture
+     * coordinate (which the capture ignores).
      */
-    static boolean entityQuads(RenderType type) {
-        return (type.format() == DefaultVertexFormat.ENTITY || type.format() == DefaultVertexFormat.ENTITY_GLINT_SPECIAL)
-                && type.primitiveTopology() == PrimitiveTopology.QUADS;
+    static boolean entityLayout(RenderType type) {
+        return (type.format() == DefaultVertexFormat.ENTITY || type.format() == DefaultVertexFormat.BLOCK || type.format() == DefaultVertexFormat.ENTITY_GLINT_SPECIAL)
+                && (type.primitiveTopology() == PrimitiveTopology.QUADS || triangles(type));
+    }
+
+    static boolean triangles(RenderType type) {
+        return type.primitiveTopology() == PrimitiveTopology.TRIANGLES;
     }
 
     /** The box an entity's renderer culls it by (since 26.3 at the frame's partial tick). */

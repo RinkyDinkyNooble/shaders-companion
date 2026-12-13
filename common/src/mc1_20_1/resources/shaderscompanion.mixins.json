@@ -20,7 +20,7 @@
     "LightEngineMixin",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
-    "RenderBuffersMixin",
+    "CaptureBuffersMixin",
     "ShadowCullingMixin",
     "SystemTimeUniformsMixin",
     "TaczArmMixin",

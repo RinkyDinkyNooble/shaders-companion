@@ -1,0 +1,159 @@
+package com.rinkynooble.shaderscompanion.client;
+
+import java.nio.ByteBuffer;
+import net.minecraft.util.Mth;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * The vertices of one layer of the collected entities, quad after quad in the layout of cube_entity.vsh, in native memory
+ * that grows with them. A layer without memory ({@link #nowhere}) drops what it is given.
+ */
+final class EntityVertices {
+    /**
+     * Bytes per vertex: position float3, colour ubyte4, texture float2, light ushort2, normal byte4, id ushort, then a
+     * ushort with 1 on a glowing layer and the overlay's code from bit 8 on (cube_entity.vsh).
+     */
+    static final int STRIDE = 36;
+    private static final int INTS_PER_VERTEX = STRIDE / 4;
+    /** The overlay's code for a hurt mob's red; 0 is none, 1 to 15 a whiter and whiter flash. */
+    private static final int RED_OVERLAY = 16;
+
+    private final boolean triangles;
+    private final boolean glowing;
+    private ByteBuffer data;
+    private int count;
+
+    /**
+     * @param triangles the vertices come as triangles: each is kept as a quad whose last corner is there twice
+     * @param glowing   the layer glows (a spider's eyes): fully lit, whatever light its vertices have
+     */
+    EntityVertices(boolean triangles, boolean glowing) {
+        this(triangles, glowing, MemoryUtil.memAlloc(STRIDE * 1024));
+    }
+
+    private EntityVertices(boolean triangles, boolean glowing, ByteBuffer data) {
+        this.triangles = triangles;
+        this.glowing = glowing;
+        this.data = data;
+    }
+
+    /** For render types the views leave out. */
+    static EntityVertices nowhere() {
+        return new EntityVertices(false, false, null);
+    }
+
+    /**
+     * The code of a place in Minecraft's overlay texture, which every entity vertex names: the upper rows are a hurt mob's
+     * red, the lower ones white, more of it from left to right (a creeper or TNT about to explode).
+     */
+    static int overlayCode(int u, int v) {
+        return v < 8 ? RED_OVERLAY : Mth.clamp(u, 0, 15);
+    }
+
+    int count() {
+        return this.count;
+    }
+
+    /** The memory held, in bytes. */
+    long bytes() {
+        return this.data == null ? 0L : this.data.capacity();
+    }
+
+    /** Drops the vertices from this one on. */
+    void cutTo(int vertices) {
+        this.count = vertices;
+    }
+
+    /** Drops a quad that was left unfinished: it would shift every quad after it. */
+    void cutToQuads() {
+        this.count -= this.count % 4;
+    }
+
+    void free() {
+        MemoryUtil.memFree(this.data);
+        this.data = null;
+        this.count = 0;
+    }
+
+    /** Adds a vertex: its colour as RGBA bytes (red lowest), block and sky light as two shorts (block lower). */
+    void add(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz, int id) {
+        if (this.data == null) {
+            return;
+        }
+        this.reserve(1);
+        long address = this.address(this.count);
+        MemoryUtil.memPutFloat(address, x);
+        MemoryUtil.memPutFloat(address + 4, y);
+        MemoryUtil.memPutFloat(address + 8, z);
+        MemoryUtil.memPutInt(address + 12, color);
+        MemoryUtil.memPutFloat(address + 16, u);
+        MemoryUtil.memPutFloat(address + 20, v);
+        int shown = this.glowing ? (240 | 240 << 16) : light;
+        MemoryUtil.memPutShort(address + 24, (short) (shown & 0xFFFF));
+        MemoryUtil.memPutShort(address + 26, (short) (shown >>> 16));
+        MemoryUtil.memPutByte(address + 28, normalByte(nx));
+        MemoryUtil.memPutByte(address + 29, normalByte(ny));
+        MemoryUtil.memPutByte(address + 30, normalByte(nz));
+        MemoryUtil.memPutByte(address + 31, (byte) 0);
+        MemoryUtil.memPutShort(address + 32, (short) id);
+        MemoryUtil.memPutShort(address + 34, (short) ((this.glowing ? 1 : 0) | overlay << 8));
+        this.count++;
+        if (this.triangles && this.count % 4 == 3) {
+            this.reserve(1);
+            MemoryUtil.memCopy(this.address(this.count - 1), this.address(this.count), STRIDE);
+            this.count++;
+        }
+    }
+
+    private static byte normalByte(float value) {
+        return (byte) Math.round(Mth.clamp(value, -1.0F, 1.0F) * 127.0F);
+    }
+
+    /** Copies every vertex to {@code target}, whose first vertex here is number {@code vertex}. */
+    void writeTo(ByteBuffer target, int vertex) {
+        MemoryUtil.memCopy(this.address(0), MemoryUtil.memAddress(target) + (long) vertex * STRIDE, (long) this.count * STRIDE);
+    }
+
+    /** Copies the vertices from {@code from} on into {@code out} from {@code at} on, as ints; returns where the next would go. */
+    int copyFrom(int from, int[] out, int at) {
+        int ints = (this.count - from) * INTS_PER_VERTEX;
+        MemoryUtil.memIntBuffer(this.address(from), ints).get(out, at, ints);
+        return at + ints;
+    }
+
+    /** The ints {@link #copyFrom} needs for this many vertices. */
+    static int ints(int vertices) {
+        return vertices * INTS_PER_VERTEX;
+    }
+
+    /** Appends vertices copied with {@link #copyFrom}, moved by dx, dy, dz; returns where the next ones start. */
+    int append(int[] copied, int at, int vertices, float dx, float dy, float dz) {
+        this.reserve(vertices);
+        long address = this.address(this.count);
+        MemoryUtil.memIntBuffer(address, ints(vertices)).put(copied, at, ints(vertices));
+        // Then each vertex's position moved
+        for (int v = 0; v < vertices; v++, address += STRIDE, at += INTS_PER_VERTEX) {
+            MemoryUtil.memPutFloat(address, Float.intBitsToFloat(copied[at]) + dx);
+            MemoryUtil.memPutFloat(address + 4, Float.intBitsToFloat(copied[at + 1]) + dy);
+            MemoryUtil.memPutFloat(address + 8, Float.intBitsToFloat(copied[at + 2]) + dz);
+        }
+        this.count += vertices;
+        return at;
+    }
+
+    private long address(int vertex) {
+        return MemoryUtil.memAddress(this.data) + (long) vertex * STRIDE;
+    }
+
+    /** Makes room for this many more vertices. */
+    private void reserve(int more) {
+        long needed = (long) (this.count + more) * STRIDE;
+        if (needed > this.data.capacity()) {
+            int capacity = this.data.capacity();
+            while (capacity < needed) {
+                capacity *= 2;
+            }
+            this.data = MemoryUtil.memRealloc(this.data, capacity);
+        }
+    }
+}

@@ -1,20 +1,8 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarViews;
-import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.nio.FloatBuffer;
-import java.util.ArrayDeque;
-import java.util.EnumMap;
-import java.util.Map;
-import me.jellysquid.mods.sodium.client.render.SodiumWorldRenderer;
-import me.jellysquid.mods.sodium.client.render.chunk.ChunkUpdateType;
-import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
-import me.jellysquid.mods.sodium.client.render.chunk.RenderSectionManager;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion;
-import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -24,7 +12,7 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * Runs the mod's views each frame: six cube faces around the camera, and the mirror view ({@link MirrorView}) when the
  * screen shows a reflecting surface, drawn by {@link ViewRenderer} as surface data (see API.md). Runs once per frame
- * before the world is rendered, outside Oculus's world pass, and restores every GL state it touches. Also collects the
+ * before the world is rendered, outside Iris's world pass, and restores every GL state it touches. Also collects the
  * entities the views draw and writes the cube's info texture.
  */
 public final class CubeView {
@@ -35,8 +23,6 @@ public final class CubeView {
     static final String[] FACE_NAMES = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
 
     static final float NEAR = 0.05F;
-    /** Sections a frame asks Embeddium to build at once, which the frame waits for. */
-    private static final int URGENT_BUILDS = 2;
 
     /** CPU time per frame for drawing entities and block entities into the cube, nearest first. */
     private static final long ENTITY_BUDGET_NANOS = 1_000_000L;
@@ -138,9 +124,8 @@ public final class CubeView {
     }
 
     private static void collectForNextFrame(Minecraft mc, Camera camera, float partialTick) throws IllegalAccessException {
-        SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-        RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
-        if (mc.level == null || sections == null) {
+        SodiumTerrain terrain = SodiumTerrain.current();
+        if (mc.level == null || terrain == null) {
             return;
         }
         // The faces the next frame draws, and this frame's whole mirror view (the next one's is close to it, and
@@ -153,11 +138,11 @@ public final class CubeView {
         }
         GlState saved = GlState.capture();
         try {
-            collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
+            collectEntities(mc, camera, partialTick, seen, terrain);
         } finally {
             saved.restore();
         }
-        entityCamera = camera.getPosition();
+        entityCamera = ClientCalls.position(camera);
         entityHookFrame = hookFrame;
         entityLevel = mc.level;
     }
@@ -165,9 +150,8 @@ public final class CubeView {
     /** Draws this frame's faces and mirror view, as far as the pack reads them, and writes their infos. */
     private static void drawViews(Minecraft mc, Camera camera, float partialTick, Matrix4f view, boolean cube, boolean mirrorWanted) throws IllegalAccessException {
         FarViews.viewsRead(true);
-        SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-        RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
-        String problem = sections == null ? "Embeddium has no world renderer yet" : ViewRenderer.checkVertexType(SodiumAccess.vertexType(sections));
+        SodiumTerrain terrain = SodiumTerrain.current();
+        String problem = terrain == null ? "the chunk renderer has no world yet" : terrain.problem();
         if (problem != null) {
             feature.stop(problem);
             return;
@@ -176,7 +160,7 @@ public final class CubeView {
         long start = System.nanoTime();
         GlState saved = GlState.capture();
         try {
-            Vec3 cameraPos = camera.getPosition();
+            Vec3 cameraPos = ClientCalls.position(camera);
             int size = Config.FACE_SIZE.get();
             ViewRenderer.ensureResources();
             if (cube) {
@@ -185,8 +169,7 @@ public final class CubeView {
             GpuTimer.begin();
 
             float maxDistance = Config.MAX_DISTANCE.get() > 0 ? Config.MAX_DISTANCE.get() : mc.options.getEffectiveRenderDistance() * 16.0F;
-            RenderRegionManager regions = SodiumAccess.regions(sections);
-            requestBuilds(sections, regions, cameraPos, maxDistance);
+            terrain.build(cameraPos, maxDistance);
             int faces = cube ? Config.FACES_PER_FRAME.get() : 0;
 
             // The far terrain in the views reaches the far range (FarViews); the far plane is far enough for the range's
@@ -195,7 +178,7 @@ public final class CubeView {
             float far = Math.max(maxDistance, farRange) * 1.75F + 512.0F;
             lastFar = far;
             lastMaxDistance = maxDistance;
-            boolean mirror = mirrorWanted && MirrorView.update(mc, camera, view, new Matrix4f(RenderSystem.getProjectionMatrix()), NEAR, far, maxDistance);
+            boolean mirror = mirrorWanted && MirrorView.update(mc, camera, view, Frame.projection(), NEAR, far, maxDistance);
             long entityStart = System.nanoTime();
             collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);
             // The mobs and block entities collected after the last frame, when that was the frame before this one
@@ -219,7 +202,7 @@ public final class CubeView {
                 for (int i = 0; i < faces; i++) {
                     int face = nextFace;
                     nextFace = (nextFace + 1) % 6;
-                    drawFace(face, size, cameraPos, maxDistance, far, regions, farViews);
+                    drawFace(face, size, cameraPos, maxDistance, far, terrain, farViews);
                     faceOrigin[face][0] = cameraPos.x;
                     faceOrigin[face][1] = cameraPos.y;
                     faceOrigin[face][2] = cameraPos.z;
@@ -227,7 +210,7 @@ public final class CubeView {
                 }
                 mirrorStart = System.nanoTime();
                 if (mirror) {
-                    MirrorView.draw(cameraPos, regions, farViews);
+                    MirrorView.draw(cameraPos, terrain, farViews);
                 }
             } finally {
                 if (farViews) {
@@ -252,6 +235,11 @@ public final class CubeView {
             saved.restore();
             cpuNanos = System.nanoTime() - start;
         }
+    }
+
+    /** Work of the views outside the frame hook (the chunk renderer's update): an error stops them as one of their own does. */
+    static void guarded(Feature.Work work) {
+        feature.run(work);
     }
 
     /** For the debug overlay and the status command. */
@@ -330,7 +318,7 @@ public final class CubeView {
      * Collects the mobs and block entities the given views can see (boxes relative to the camera) and uploads them
      * once; the next frame's views then draw them.
      */
-    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, RenderRegionManager regions) {
+    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, SodiumTerrain terrain) {
         ViewRenderer.clearEntities();
         entitiesDrawn = 0;
         blockEntitiesDrawn = 0;
@@ -343,7 +331,7 @@ public final class CubeView {
             entities.collect(mc, camera, partialTick, seen, Config.ENTITY_DISTANCE.get(), Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
         }
         if (Config.BLOCK_ENTITIES.get()) {
-            entities.collectBlockEntities(mc, camera, partialTick, seen, regions.getLoadedRegions(),
+            entities.collectBlockEntities(mc, camera, partialTick, seen, terrain,
                     Config.BLOCK_ENTITY_DISTANCE.get(), Config.MAX_BLOCK_ENTITIES.get(), BLOCK_ENTITY_BUDGET_NANOS);
         }
         entitiesDrawn = entities.entitiesDrawn;
@@ -352,11 +340,11 @@ public final class CubeView {
         ViewRenderer.setEntities(entities);
     }
 
-    private static void drawFace(int face, int size, Vec3 camera, float maxDistance, float far, RenderRegionManager regions, boolean farViews) {
+    private static void drawFace(int face, int size, Vec3 camera, float maxDistance, float far, SodiumTerrain terrain, boolean farViews) {
         int x = (face % 3) * size;
         int y = (face / 3) * size;
-        GlStateManager._viewport(x, y, size, size);
-        GlStateManager._scissorBox(x, y, size, size);
+        Gl.viewport(x, y, size, size);
+        Gl.scissorBox(x, y, size, size);
         cubeTarget.clear(0.0F);
 
         int[] f = FORWARD[face];
@@ -368,63 +356,10 @@ public final class CubeView {
         BoxTest seen = (minX, minY, minZ, maxX, maxY, maxZ) -> boxVisible(face, minX, minY, minZ, maxX, maxY, maxZ, maxDistanceSq);
         // The face's origin is the camera: its own matrix culls the far terrain, with no cut plane
         ViewRenderer.drawView(viewProjection, seen, farViews ? new ViewRenderer.Far(null, null, false) : null, camera, camera, ViewRenderer.NO_CLIP,
-                ViewRenderer.NO_OFFSET, regions, false, null);
+                ViewRenderer.NO_OFFSET, terrain, false, null);
     }
 
-    /**
-     * Embeddium builds only the sections its main view or Oculus's shadow pass has seen, so terrain behind the player
-     * may have no mesh. Queues the unbuilt sections within the cube's range for building, the way Embeddium's own
-     * visibility pass does (same queues, same size limits); this frame's chunk update then submits them. With its "Always
-     * Defer Chunk Updates" off, a change near the player is marked urgent: those wait for nothing but the visibility pass
-     * too, so they are taken as well, a few a frame, since Embeddium finishes that queue before the frame goes on.
-     */
-    private static void requestBuilds(RenderSectionManager sections, RenderRegionManager regions, Vec3 camera, float maxDistance)
-            throws IllegalAccessException {
-        Map<ChunkUpdateType, ArrayDeque<RenderSection>> queues = SodiumAccess.taskLists(sections);
-        if (queues == null) {
-            return;
-        }
-        double maxDistanceSq = (double) maxDistance * maxDistance;
-        // What is queued already, per queue, once it is asked for: a queue can hold thousands of sections
-        Map<ChunkUpdateType, ReferenceOpenHashSet<RenderSection>> known = new EnumMap<>(ChunkUpdateType.class);
-        int queued = 0;
-        int urgent = 0;
-        for (RenderRegion region : regions.getLoadedRegions()) {
-            double rx = region.getOriginX() - camera.x;
-            double ry = region.getOriginY() - camera.y;
-            double rz = region.getOriginZ() - camera.z;
-            if (nearestDistanceSq(rx, ry, rz, rx + 128.0, ry + 64.0, rz + 128.0) > maxDistanceSq) {
-                continue;
-            }
-            for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
-                RenderSection section = region.getSection(index);
-                if (section == null || section.isDisposed() || section.getBuildCancellationToken() != null) {
-                    continue;
-                }
-                ChunkUpdateType type = section.getPendingUpdate();
-                boolean isUrgent = type == ChunkUpdateType.IMPORTANT_REBUILD;
-                if (type != ChunkUpdateType.INITIAL_BUILD && type != ChunkUpdateType.REBUILD && !(isUrgent && urgent < URGENT_BUILDS)) {
-                    continue;
-                }
-                double sx = (section.getChunkX() << 4) - camera.x;
-                double sy = (section.getChunkY() << 4) - camera.y;
-                double sz = (section.getChunkZ() << 4) - camera.z;
-                if (nearestDistanceSq(sx, sy, sz, sx + 16.0, sy + 16.0, sz + 16.0) > maxDistanceSq) {
-                    continue;
-                }
-                ArrayDeque<RenderSection> queue = queues.get(type);
-                if (queue != null && queue.size() < type.getMaximumQueueSize()
-                        && known.computeIfAbsent(type, t -> new ReferenceOpenHashSet<>(queue)).add(section)) {
-                    queue.add(section);
-                    queued++;
-                    urgent += isUrgent ? 1 : 0;
-                }
-            }
-        }
-        sectionsQueued = queued;
-    }
-
-    /** Squared horizontal distance from the origin to a box: the range is a column, like Embeddium's render distance. */
+    /** Squared horizontal distance from the origin to a box: the range is a column, like the render distance. */
     static double nearestDistanceSq(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         double dx = Math.max(Math.max(minX, -maxX), 0.0);
         double dz = Math.max(Math.max(minZ, -maxZ), 0.0);

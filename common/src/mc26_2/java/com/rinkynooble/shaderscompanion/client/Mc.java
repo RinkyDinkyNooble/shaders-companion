@@ -48,9 +48,14 @@ public final class Mc {
         Minecraft.getInstance().levelExtractor.allChanged();
     }
 
-    /** Whether a render type draws entity-layout quads, the only geometry the views' entity capture keeps. */
-    static boolean entityQuads(RenderType type) {
-        return type.format() == DefaultVertexFormat.ENTITY && type.primitiveTopology() == PrimitiveTopology.QUADS;
+    /** Whether a render type draws triangles or quads with the entities' vertex layout or the blocks'. */
+    static boolean entityLayout(RenderType type) {
+        return (type.format() == DefaultVertexFormat.ENTITY || type.format() == DefaultVertexFormat.BLOCK)
+                && (type.primitiveTopology() == PrimitiveTopology.QUADS || triangles(type));
+    }
+
+    static boolean triangles(RenderType type) {
+        return type.primitiveTopology() == PrimitiveTopology.TRIANGLES;
     }
 
     /** The box an entity's renderer culls it by (since 26.3 at the frame's partial tick). */
