@@ -166,10 +166,6 @@ public final class Fluids {
             none("turned off in the config");
             return;
         }
-        if (liquids().isEmpty()) {
-            none("liquids aren't read on this version of Minecraft yet");
-            return;
-        }
         if (!feature.run(() -> build(ids))) {
             none("no table");
             buildFailed = true;
@@ -198,6 +194,10 @@ public final class Fluids {
         buildFailed = false;
         slots.clear();
         entries.clear();
+        if (liquids().isEmpty()) {
+            none("liquids aren't read on this version of Minecraft yet");
+            return;
+        }
         // Water and lava first, then the other liquids by name, so slots stay put between runs with the same mods; those that
         // can lie in the world before those that are only ever in tanks, in case there are more than slots
         Liquid water = liquid(WATER_FLUID);
