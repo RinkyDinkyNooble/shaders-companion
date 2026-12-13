@@ -1,12 +1,15 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -55,6 +58,54 @@ class FarWorkerTest {
             });
             assertNull(get(worker.ask(store -> store.diskError)), "the next store opens the same folder");
         }
+        worker.post(w -> w.replaceStore(() -> null));
+        assertNull(get(worker.ask(store -> store)));
+    }
+
+    /** Whether the store has a section at a chunk. */
+    private static boolean stored(FarWorker worker, int chunkX) throws Exception {
+        Boolean stored = get(worker.ask(store -> store.peek(Node.key(0, chunkX >> 1, 1, 0)) != null));
+        return stored;
+    }
+
+    /** Asks until it has one; each question also has the worker go on with its work. */
+    private static void awaitStored(FarWorker worker, int chunkX) throws Exception {
+        long until = System.nanoTime() + 20_000_000_000L;
+        while (!stored(worker, chunkX)) {
+            assertTrue(System.nanoTime() < until, "chunk " + chunkX + " isn't read");
+            Thread.sleep(5);
+        }
+    }
+
+    @Test
+    void theAutoImportFollowsThePlayerAndSaysWhenThereIsNoRoom(@TempDir Path folder) throws Exception {
+        FarWorker worker = new FarWorker();
+        TestWorld world = new TestWorld();
+        AtomicLong cap = new AtomicLong(1L << 30);
+        int now = (int) (System.currentTimeMillis() / 1000) - 100;
+        world.save(0, 0, Blocks.STONE, now);
+        world.save(200, 0, Blocks.STONE, now);
+        for (int join = 0; join < 2; join++) {
+            cap.set(1L << 30);
+            worker.post(w -> w.replaceStore(() -> new FarNodes(1, new FarNodes.Place("test", "test", -64, 320, true, folder, null), 16, new FarBlockFilter(List.of()), w.messages::add)));
+            worker.post(w -> w.startAutoImport(new FarImport(world, new DiskRoom(folder, cap::get, 0, "full"), 0, 0, 8, 1, true)));
+            if (join == 0) {
+                awaitStored(worker, 0);
+                worker.post(w -> w.moveAutoImport(200, 0, 8, 1));
+                awaitStored(worker, 200);
+            }
+            // The player makes the cap smaller, the world saves more, and the cap is raised again
+            int chunk = join == 0 ? 2 : 204;
+            worker.post(w -> w.moveAutoImport(chunk, 0, 8, 1));
+            cap.set(0);
+            world.save(chunk, 0, Blocks.DIRT, now);
+            worker.post(w -> w.autoSaved(Node.columnKey(chunk, 0), now, 1));
+            get(worker.ask(store -> store));
+            assertFalse(stored(worker, chunk));
+            cap.set(1L << 30);
+            awaitStored(worker, chunk);
+        }
+        assertEquals(1, worker.messages.size(), () -> "said once, not on every join: " + worker.messages);
         worker.post(w -> w.replaceStore(() -> null));
         assertNull(get(worker.ask(store -> store)));
     }

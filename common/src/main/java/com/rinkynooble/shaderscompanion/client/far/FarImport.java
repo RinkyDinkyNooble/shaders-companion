@@ -6,6 +6,7 @@ import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.IOException;
@@ -29,19 +30,20 @@ import net.minecraft.world.level.ChunkPos;
  * region files that don't exist. Owned by the worker; the main thread makes it and reads its published progress.
  * <p>
  * The auto import ({@code farAutoImport}; {@link #auto}) is the same reading at low priority, fed two ways
- * while the store runs in singleplayer: on joining, the saved chunks within the far range that are new or changed since
- * the store last read them ({@link #planSaved}: the region files' own timestamp tables against the store's stamps,
- * {@link FarNodes#importedAt}; the region files' first 8 KiB are read for that, nothing else of them), and every chunk the
- * integrated server saves complete from then on ({@link #add}, from {@code ChunkDataEvent.Save}: a pre-generator's
- * chunks, or anything generated away from the player). Every chunk read is stamped (complete or not: a chunk that
- * changes is saved again, later).
+ * while the store runs in singleplayer: the saved chunks within the far range that are new or changed since the store last
+ * read them, on joining and whenever the player has moved on by the {@link #margin} ({@link #planSaved}: the region files'
+ * own timestamp tables against the store's stamps, {@link FarNodes#importedAt}; the region files' first 8 KiB are read for
+ * that, nothing else of them), and every chunk the integrated server saves complete within that range and margin meanwhile
+ * ({@link #saved}: a pre-generator's chunks, or anything generated away from the player). What is saved further away
+ * would only take the disk space of what can be seen; it is found once the player comes near. Every chunk read is stamped
+ * (complete or not: a chunk that changes is saved again, later).
  */
 final class FarImport {
     /** Chunks read ahead of the worker. */
     static final int IN_FLIGHT = 16;
     /** Chunks the auto import reads ahead (it runs only while the worker has little else to do). */
     static final int AUTO_IN_FLIGHT = 4;
-    /** Chunks the auto import lets wait: those past it are left for the next join, which finds them by their region files' times. */
+    /** Chunks the auto import lets wait: those past it are left for the next plan, which finds them by their region files' times. */
     private static final int MAX_WAITING = 1 << 18;
     private static final int NOT_QUEUED = Integer.MIN_VALUE;
     /** The largest radius, in chunks (32,768 blocks). */
@@ -56,9 +58,9 @@ final class FarImport {
     }
 
     final int generation;
-    final int centerX;
-    final int centerZ;
-    final int radius;
+    int centerX;
+    int centerZ;
+    int radius;
     private final ChunkSource saved;
     /** The auto import: fed by planSaved and add, never finished while the store runs. */
     final boolean auto;
@@ -70,6 +72,9 @@ final class FarImport {
     /** The room left for the store on the disk (null: no limit), and why there is none, or null. */
     private final DiskRoom room;
     private String full;
+    /** Chunks that waited were let go for lack of room: the player is told, and they are looked for again once there is room. */
+    private boolean letGo;
+    private boolean letGoTold;
     long startNanos;
 
     // Counts
@@ -101,11 +106,23 @@ final class FarImport {
         this.auto = auto;
         this.saved = saved;
         this.room = room;
+        this.generation = generation;
+        queue.defaultReturnValue(NOT_QUEUED);
+        around(centerX, centerZ, radius);
+    }
+
+    private void around(int centerX, int centerZ, int radius) {
         this.centerX = centerX;
         this.centerZ = centerZ;
         this.radius = Math.max(0, Math.min(MAX_RADIUS, radius));
-        this.generation = generation;
-        queue.defaultReturnValue(NOT_QUEUED);
+    }
+
+    /**
+     * How far past its radius the auto import takes what is saved, in chunks, and how far the player moves before it looks
+     * around them again: nothing within the radius is missed in between. A large radius has many region files to look at.
+     */
+    static int margin(int radius) {
+        return Math.max(32, radius / 8);
     }
 
     /**
@@ -131,25 +148,44 @@ final class FarImport {
     }
 
     /**
-     * The auto import's start (worker thread): the saved chunks within the radius whose region file says they were
-     * written after the store last read them ({@link FarNodes#importedAt}; never read: any time), nearest first. A region
-     * file's first 8 KiB are its tables: 1,024 sector offsets (0: no chunk), then 1,024 timestamps in seconds.
+     * The auto import's start, and again wherever the player has moved on to (worker thread): the saved chunks within the
+     * radius whose region file says they were written after the store last read them ({@link FarNodes#importedAt}; never
+     * read: any time), nearest first, and of those still waiting the ones near enough.
      */
-    void planSaved(FarNodes store) throws IOException {
+    void planSaved(FarNodes store, int centerX, int centerZ, int radius) throws IOException {
+        letGo = false;
+        around(centerX, centerZ, radius);
         Long2IntOpenHashMap changed = new Long2IntOpenHashMap();
-        saved.stamps(centerX, centerZ, radius, (pos, written) -> {
-            if (written > store.importedAt.get(pos)) {
+        saved.stamps(centerX, centerZ, this.radius, (pos, written) -> {
+            if (written > store.importedAt.get(pos) && !shownSince(pos, written, store)) {
                 changed.put(pos, written);
             }
         });
-        for (long pos : SavedChunks.nearestFirst(changed.keySet().toLongArray(), changed.size(), centerX, centerZ, radius)) {
+        for (Long2IntMap.Entry waiting : queue.long2IntEntrySet()) {
+            if (near(waiting.getLongKey())) {
+                changed.mergeInt(waiting.getLongKey(), waiting.getIntValue(), Math::max);
+            }
+        }
+        total -= queue.size();
+        queue.clear();
+        for (long pos : SavedChunks.nearestFirst(changed.keySet().toLongArray(), changed.size(), centerX, centerZ, this.radius + margin(this.radius))) {
             add(pos, changed.get(pos));
         }
-        started(store);
+    }
+
+    private boolean near(long pos) {
+        return Math.max(Math.abs(ChunkPos.getX(pos) - centerX), Math.abs(ChunkPos.getZ(pos) - centerZ)) <= radius + margin(radius);
+    }
+
+    /** The server saved a chunk complete, at this time (seconds since 1970): the auto import reads it if it is near enough. */
+    void saved(long pos, int savedAt) {
+        if (near(pos)) {
+            add(pos, savedAt);
+        }
     }
 
     /** A chunk to read, saved at this time (seconds since 1970; 0: not known). */
-    void add(long pos, int savedAt) {
+    private void add(long pos, int savedAt) {
         if (auto && queue.size() >= MAX_WAITING) {
             return;
         }
@@ -158,7 +194,8 @@ final class FarImport {
         }
     }
 
-    private void started(FarNodes store) {
+    /** From now on its speed and what it finds in the cache are counted. */
+    void started(FarNodes store) {
         startNanos = System.nanoTime();
         hitsAtStart = store.hits;
         missesAtStart = store.misses;
@@ -176,7 +213,7 @@ final class FarImport {
 
     /**
      * Whether the store has room for more ({@link DiskRoom}); without it the command's import stops, and the auto import
-     * lets go of what waits: none of it was stamped, so a join that finds room reads it.
+     * lets go of what waits: none of it was stamped, so the next plan with room finds it ({@link #planDue}).
      */
     boolean hasRoom(FarNodes store, long now) {
         String reason = room == null || store.stored.disk == null ? null : room.full(store.stored.disk.fileBytes, now);
@@ -184,12 +221,18 @@ final class FarImport {
             if (full == null) {
                 ShadersCompanion.LOGGER.info("Shaders Companion far store: the {} stops reading saved chunks: {}", auto ? "auto import" : "import", reason);
             }
+            letGo |= !queue.isEmpty();
             total -= queue.size();
             queue.clear();
             stopped |= !auto;
         }
         full = reason;
         return reason == null;
+    }
+
+    /** Whether there is room again for chunks that were let go: {@link #planSaved} finds them. */
+    boolean planDue() {
+        return auto && letGo && full == null;
     }
 
     /** Why nothing is read at the moment, or null. */
@@ -229,11 +272,9 @@ final class FarImport {
             return;
         }
         // Stamped when read: a save after this time is read again (the read answers with the newest save, written or not)
-        int readAt = (int) (System.currentTimeMillis() / 1000L);
-        if (!store.seen.canDiffer(loaded.pos(), loaded.savedAt())) {
-            // The client showed it after it was saved, and what it showed is stored
+        int readAt = now();
+        if (shownSince(loaded.pos(), loaded.savedAt(), store)) {
             live++;
-            store.markImported(loaded.pos(), store.seen.isShowing(loaded.pos()) ? readAt : loaded.savedAt());
             return;
         }
         try {
@@ -249,6 +290,19 @@ final class FarImport {
         }
         // Also when it isn't complete or lit yet: it is saved again when that changes
         store.markImported(loaded.pos(), readAt);
+    }
+
+    private static int now() {
+        return (int) (System.currentTimeMillis() / 1000L);
+    }
+
+    /** Whether the client showed a chunk after it was saved: what it showed is stored, so the chunk counts as read. */
+    private static boolean shownSince(long pos, int savedAt, FarNodes store) {
+        if (store.seen.canDiffer(pos, savedAt)) {
+            return false;
+        }
+        store.markImported(pos, store.seen.isShowing(pos) ? now() : savedAt);
+        return true;
     }
 
     private void read(CompoundTag saved, long pos, FarNodes store, long now) {
@@ -282,12 +336,17 @@ final class FarImport {
 
     /** Something the player should know that came up since this was last asked, or null. */
     String notice() {
-        if (unlitTold || !saved.unlit()) {
-            return null;
+        if (!unlitTold && saved.unlit()) {
+            unlitTold = true;
+            return "Far terrain: nearly all of this world's saved chunks say they have no light, so they can't be read (a mod may save the light in its own way). "
+                    + "Only the chunks you load are added";
         }
-        unlitTold = true;
-        return "Far terrain: nearly all of this world's saved chunks say they have no light, so they can't be read (a mod may save the light in its own way). "
-                + "Only the chunks you load are added";
+        if (auto && letGo && full != null && !letGoTold) {
+            letGoTold = true;
+            return "Far terrain: " + full + ", so only the chunks you load are added now, not the world's other saved chunks. "
+                    + (full.equals(DiskRoom.NEARLY_FULL) ? "They follow once there is room again" : "They follow once you raise farStoreDiskMb in config/shaderscompanion-client.toml");
+        }
+        return null;
     }
 
     /** The command's import has read everything (the auto import never finishes: it stops with its store). */
