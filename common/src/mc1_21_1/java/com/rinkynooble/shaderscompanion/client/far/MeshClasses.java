@@ -76,7 +76,7 @@ final class MeshClasses {
             try {
                 // Drawn in the translucent pass (stained glass, ice, slime): the far terrain's second pass too
                 translucent = com.rinkynooble.shaderscompanion.platform.ClientPlatform.INSTANCE.blockRenderTypes(
-                                net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state), state, net.minecraft.util.RandomSource.create(42L), null, null)
+                                net.minecraft.client.Minecraft.getInstance().getBlockRenderer().getBlockModel(state), state, net.minecraft.util.RandomSource.create(42L), null)
                         .contains(net.minecraft.client.renderer.RenderType.translucent());
             } catch (RuntimeException e) {
                 translucent = false;

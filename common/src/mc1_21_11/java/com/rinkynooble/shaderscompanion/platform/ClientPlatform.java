@@ -1,7 +1,9 @@
 package com.rinkynooble.shaderscompanion.platform;
 
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
 import net.minecraft.client.renderer.block.model.BlockStateModel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -23,18 +25,44 @@ public interface ClientPlatform {
     ClientPlatform INSTANCE = Platform.load(ClientPlatform.class);
 
     /**
-     * A block model's quads on one side (null: the quads not culled by any side) in one chunk layer (null: all of them).
-     * With a level and position, the model as it is there (NeoForge's connected and modded models); else as it is alone.
+     * A block model's parts. With a level and position, the model as it is there (NeoForge's connected and modded
+     * models); else as it is alone.
      */
-    List<BakedQuad> blockQuads(BlockStateModel model, BlockState state, @Nullable Direction side, RandomSource random,
-                               @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, @Nullable ChunkSectionLayer layer);
+    void collectParts(BlockStateModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos,
+                      List<BlockModelPart> out);
 
-    /** The chunk layers a block model draws in (solid, cutout, translucent ...). */
-    List<ChunkSectionLayer> blockLayers(BlockStateModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos);
-
-    /** The model's particle sprite, as it is alone. */
-    TextureAtlasSprite particleIcon(BlockStateModel model);
+    /** The chunk layer a part is drawn in (NeoForge's parts have their own; Fabric's is the block's). */
+    ChunkSectionLayer layer(BlockModelPart part, BlockState state);
 
     /** The light a block gives at a position (NeoForge lets a block's light depend on where it is; Fabric's is the state's). */
     int lightEmission(BlockState state, BlockGetter level, BlockPos pos);
+
+    /**
+     * A block model's quads on one side (null: the quads not culled by any side) in one chunk layer (null: all of them).
+     * With a level and position, the model as it is there; else as it is alone.
+     */
+    default List<BakedQuad> blockQuads(BlockStateModel model, BlockState state, @Nullable Direction side, RandomSource random,
+                                       @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, @Nullable ChunkSectionLayer layer) {
+        List<BlockModelPart> parts = new ArrayList<>(2);
+        this.collectParts(model, state, random, level, pos, parts);
+        List<BakedQuad> quads = new ArrayList<>();
+        for (BlockModelPart part : parts) {
+            if (layer == null || this.layer(part, state) == layer) {
+                quads.addAll(part.getQuads(side));
+            }
+        }
+        return quads;
+    }
+
+    /** The chunk layers a block model draws in (solid, cutout, translucent ...). */
+    default List<ChunkSectionLayer> blockLayers(BlockStateModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos) {
+        List<BlockModelPart> parts = new ArrayList<>(2);
+        this.collectParts(model, state, random, level, pos, parts);
+        return parts.stream().map(part -> this.layer(part, state)).distinct().toList();
+    }
+
+    /** The model's particle sprite, as it is alone. */
+    default TextureAtlasSprite particleIcon(BlockStateModel model) {
+        return model.particleIcon();
+    }
 }

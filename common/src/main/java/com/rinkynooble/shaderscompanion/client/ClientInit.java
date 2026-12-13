@@ -44,7 +44,7 @@ public final class ClientInit {
         }
         setupPending = false;
         if (Backend.openGl()) {
-            CubeTextures.register();
+            CubeTextures.allocate();
         }
     }
 

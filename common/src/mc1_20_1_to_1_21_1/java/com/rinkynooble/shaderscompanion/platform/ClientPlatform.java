@@ -22,18 +22,25 @@ public interface ClientPlatform {
     ClientPlatform INSTANCE = Platform.load(ClientPlatform.class);
 
     /**
-     * A block model's quads on one side (null: the quads not culled by any side) for one render type (null: all of them).
-     * With a level and position, the model's data from there (Forge's and NeoForge's connected and modded models); else
-     * none.
+     * What the block at a place tells its model (Forge's and NeoForge's model data: the arms of a cable, what a frame block
+     * looks like), for the two methods below; null when nothing does.
      */
-    List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random,
-                               @Nullable BlockAndTintGetter level, @Nullable BlockPos pos, @Nullable RenderType type);
+    @Nullable Object modelData(BakedModel model, BlockState state, BlockAndTintGetter level, BlockPos pos);
+
+    /**
+     * A block model's quads on one side (null: the quads not culled by any side) for one render type (null: all of them),
+     * with the model data of the place it stands at (null: as it is alone).
+     */
+    List<BakedQuad> blockQuads(BakedModel model, BlockState state, @Nullable Direction side, RandomSource random, @Nullable Object data, @Nullable RenderType type);
 
     /** The chunk render types a block model draws in (solid, cutout, translucent ...). */
-    List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable BlockAndTintGetter level, @Nullable BlockPos pos);
+    List<RenderType> blockRenderTypes(BakedModel model, BlockState state, RandomSource random, @Nullable Object data);
 
     /** The model's particle sprite, without model data. */
     TextureAtlasSprite particleIcon(BakedModel model);
+
+    /** A pixel of a sprite's first frame, ABGR (red in the low byte). */
+    int pixel(TextureAtlasSprite sprite, int x, int y);
 
     /** The light a block gives at a position (NeoForge lets a block's light depend on where it is; Fabric's is the state's). */
     int lightEmission(BlockState state, BlockGetter level, BlockPos pos);

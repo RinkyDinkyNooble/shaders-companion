@@ -7,6 +7,8 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.TextureFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
@@ -14,14 +16,13 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
 
 /**
- * A copy of one of the mod's RGBA8 textures that Minecraft's GUI can draw (the debug view's cube faces and mirror view).
+ * A copy of one of the mod's RGBA8 textures that Minecraft's GUI can draw (the debug view's pictures, {@link HudCanvas}).
  * Since 1.21.5 the GUI draws a texture registered in the texture manager through its GpuTexture, which the mod's own
  * GL textures don't have; so the debug view copies them into a GpuTexture of the same size each frame it is shown (a
  * framebuffer blit, render thread only). Nothing here runs unless the debug view is on.
  */
 final class OverlayTexture extends AbstractTexture {
-    static final OverlayTexture CUBE_PREVIEW = new OverlayTexture("overlay/cube_preview");
-    static final OverlayTexture MIRROR = new OverlayTexture("overlay/mirror_albedo");
+    private static final Map<CompanionTexture, OverlayTexture> copies = new IdentityHashMap<>();
 
     final Identifier id;
     private boolean registered;
@@ -32,6 +33,11 @@ final class OverlayTexture extends AbstractTexture {
 
     private OverlayTexture(String path) {
         this.id = Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, path);
+    }
+
+    /** The GUI's copy of one of the mod's textures. */
+    static OverlayTexture of(CompanionTexture texture) {
+        return copies.computeIfAbsent(texture, t -> new OverlayTexture("overlay/" + copies.size()));
     }
 
     /** Copies the source texture (RGBA8, its whole first level) in, making the copy its size first; false when there is none yet. */

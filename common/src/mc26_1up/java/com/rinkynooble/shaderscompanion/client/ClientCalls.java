@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.io.File;
@@ -19,6 +20,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3fc;
 
 /** What the shared code asks of the client: its camera, clock, chat and pictures, in the words of Minecraft 26.1 and later. */
 public final class ClientCalls {
@@ -59,6 +61,26 @@ public final class ClientCalls {
         return camera.yRot();
     }
 
+    /** How far down it looks, in degrees, as Minecraft's pitch. */
+    public static float pitch(Camera camera) {
+        return camera.xRot();
+    }
+
+    /** The way to its left. */
+    public static Vector3fc left(Camera camera) {
+        return camera.leftVector();
+    }
+
+    /** The way that is up on the screen. */
+    public static Vector3fc up(Camera camera) {
+        return camera.upVector();
+    }
+
+    /** The way it looks. */
+    public static Vector3fc look(Camera camera) {
+        return camera.forwardVector();
+    }
+
     // The chat
 
     /** Writes a line into the player's own chat. */
@@ -88,5 +110,22 @@ public final class ClientCalls {
             }
             image.writeToFile(file);
         }
+    }
+
+    // What is drawn
+
+    /** The render target the world is drawn into. */
+    public static RenderTarget screen() {
+        return Mc.mainRenderTarget();
+    }
+
+    /** Has the chunk renderer build a section (a chunk cube's coordinates) again. */
+    public static void rebuildSection(int x, int y, int z) {
+        Mc.setSectionDirty(x, y, z);
+    }
+
+    /** Has the chunk renderer build the whole terrain again. */
+    public static void rebuildTerrain() {
+        Mc.allChanged();
     }
 }

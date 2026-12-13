@@ -47,9 +47,12 @@ final class FogInfo {
     private FogInfo() {
     }
 
-    /** At startup (render thread): all zero, so no pack takes it for a fog. */
-    static void register() {
+    static void publish() {
         TEXTURE.publish("fog_info");
+    }
+
+    /** At startup (render thread): all zero, so no pack takes it for a fog. */
+    static void allocate() {
         TEXTURE.allocate(WIDTH, HEIGHT);
     }
 

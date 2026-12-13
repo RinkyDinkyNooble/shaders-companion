@@ -69,7 +69,7 @@ final class FogNear {
     }
 
     /** At startup (render thread): one texel of open air, so a pack that binds it early reads something sane. */
-    static void register() {
+    static void placeholder() {
         texture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 255, 0, 255, 255);
     }
 
@@ -125,7 +125,7 @@ final class FogNear {
             Gl.deleteTexture(texture);
             Gl.deleteTexture(passage);
             passage = 0;
-            register();
+            placeholder();
         }
     }
 
