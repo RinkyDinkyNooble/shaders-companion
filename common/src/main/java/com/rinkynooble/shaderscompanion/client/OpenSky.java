@@ -50,7 +50,6 @@ final class OpenSky {
             return this.heights[slot];
         }
         slot = this.columns.take(chunkX, 0, chunkZ);
-        this.readAt[slot] = now;
         if (this.heights[slot] == null) {
             this.heights[slot] = new int[256];
         }
@@ -58,8 +57,15 @@ final class OpenSky {
         if (level.dimensionType().hasCeiling()) {
             // A closed dimension has no outside
             Arrays.fill(lowest, Integer.MAX_VALUE);
-            return lowest;
+        } else {
+            this.read(level, chunk, chunkX, chunkZ, lowest);
         }
+        // With a shape there was no time for, it is for this reading only
+        this.readAt[slot] = this.looks.unfinished() ? now - KEEP_NANOS : now;
+        return lowest;
+    }
+
+    private void read(ClientLevel level, LevelChunk chunk, int chunkX, int chunkZ, int[] lowest) {
         Heightmap rain = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
         int bottom = LevelCalls.lowestY(level);
         for (int z = 0; z < 16; z++) {
@@ -78,6 +84,5 @@ final class OpenSky {
                 lowest[x + 16 * z] = top - y >= DESCENT ? top : y;
             }
         }
-        return lowest;
     }
 }

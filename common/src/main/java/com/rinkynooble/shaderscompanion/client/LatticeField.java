@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.IntBuffer;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
@@ -16,7 +15,8 @@ import org.lwjgl.opengl.GL44C;
  * ({@code lattice_open.csh}). A section's probes are baked when the section enters the window and again when the
  * shapes around it change (a stamp of the lattice's shape hashes of the section and its 26 neighbours), never because
  * the camera turned: the pack samples a field that holds still, with no noise and no history. Nearest sections first,
- * at most {@link #SECTIONS_PER_FRAME} a frame. Needs OpenGL 4.4 (or 4.3 with texture clearing).
+ * at most {@link #SECTIONS_PER_FRAME} a frame. An error here takes only the field away ({@link #feature}): the lattice's
+ * info then has none.
  */
 final class LatticeField {
     static final int MAGIC = 4243;
@@ -31,8 +31,7 @@ final class LatticeField {
     private static final int SECTIONS = WIDTH / 16;
     private static final int SECTIONS_PER_FRAME = 4;
 
-    private static boolean available;
-    private static boolean checked;
+    private static final Feature feature = new Feature("World-Space Ambient Occlusion's openness field", LatticeField::free);
     private static ComputePass.Program program;
     private static int openA;
     private static int openB;
@@ -42,10 +41,10 @@ final class LatticeField {
 
     private static final ComputePass pass = new ComputePass(2, 2);
 
-    static int baked;
-    static int waiting;
-    static int ready;
-    static String problem;
+    // For the status line
+    private static int baked;
+    private static int waiting;
+    private static int done;
 
     private LatticeField() {
     }
@@ -58,48 +57,45 @@ final class LatticeField {
         return openB;
     }
 
-    static boolean available() {
-        if (!checked) {
-            checked = true;
-            if (!Gl.hasGl43() || !Gl.hasClearTexImage()) {
-                problem = "needs OpenGL 4.4";
-                ShadersCompanion.LOGGER.warn("Shaders Companion: the lattice's openness field is off: it needs OpenGL 4.4 or its extensions (the context reports {})",
-                        Gl.versionString());
-                return available = false;
-            }
-            try {
-                program = new ComputePass.Program("lattice_open", "lattice_open.csh", "");
-            } catch (RuntimeException e) {
-                ShadersCompanion.LOGGER.error("Shaders Companion: the lattice's openness field is off", e);
-                problem = "its shader failed (see the log)";
-                return available = false;
-            }
-            available = true;
-            reset();
+    /** Each frame of the lattice: whether the field is there, made if it is {@code wanted} (the pack reads it). */
+    static boolean ready(boolean wanted) {
+        String why = wanted ? ComputePass.missing() : "the shader pack doesn't read it";
+        if (why != null) {
+            feature.stop(why);
+            return false;
         }
-        return available;
+        return feature.run(() -> {
+            if (program == null) {
+                program = new ComputePass.Program("lattice_open", "lattice_open.csh", "");
+            }
+            if (openA == 0) {
+                openA = allocate();
+                openB = allocate();
+                reset();
+                feature.link();
+            }
+        });
     }
 
     private static int allocate() {
         return Texture3D.storage(GL11C.GL_RGBA8, PROBES, PROBES, PROBES, GL11C.GL_NEAREST, GL11C.GL_REPEAT);
     }
 
-    /** A new world or lattice: every probe unknown (the textures created first when there are none). */
+    /** A new world or lattice: every probe unknown. */
     static void reset() {
-        if (!available) {
-            return;
+        if (openA != 0) {
+            GL44C.glClearTexImage(openA, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
+            GL44C.glClearTexImage(openB, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
+            window.clear();
         }
-        if (openA == 0) {
-            openA = allocate();
-            openB = allocate();
-        }
-        GL44C.glClearTexImage(openA, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
-        GL44C.glClearTexImage(openB, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
-        window.clear();
     }
 
-    /** Deletes the field's textures (the lattice is unlinked); {@link #reset} creates them again. */
+    /** The lattice is unlinked, and the field with it. */
     static void release() {
+        feature.stop("the lattice isn't kept");
+    }
+
+    private static void free() {
         if (openA != 0) {
             Gl.deleteTexture(openA);
             Gl.deleteTexture(openB);
@@ -122,17 +118,28 @@ final class LatticeField {
     }
 
     /**
-     * Bakes the sections that need it, nearest first, after the lattice's own update this frame (render thread). GL
-     * state touched here (program, active unit, 3D textures on units 0 and 1, image units 0 and 1) is put back.
+     * Bakes the sections that need it, nearest first, after the lattice's own update this frame (render thread), while the
+     * field is {@link #ready}. False if that failed: it is gone then. GL state touched here (program, active unit, 3D
+     * textures on units 0 and 1, image units 0 and 1) is put back.
      */
-    static void update(int centreX, int centreY, int centreZ, int cameraX, int cameraY, int cameraZ) {
-        baked = 0;
-        waiting = 0;
-        ready = 0;
-        if (!available()) {
-            return;
-        }
-        int dispatched = 0;
+    static boolean update(int centreX, int centreY, int centreZ, int cameraX, int cameraY, int cameraZ) {
+        return feature.run(() -> {
+            baked = 0;
+            waiting = 0;
+            done = 0;
+            try {
+                bake(centreX, centreY, centreZ, cameraX, cameraY, cameraZ);
+            } finally {
+                if (baked > 0) {
+                    GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+                    pass.stopTimer();
+                    pass.end();
+                }
+            }
+        });
+    }
+
+    private static void bake(int centreX, int centreY, int centreZ, int cameraX, int cameraY, int cameraZ) {
         for (int i = 0; i < window.cells(); i++) {
             int x = centreX + window.x(i);
             int y = centreY + window.y(i);
@@ -145,14 +152,14 @@ final class LatticeField {
             }
             int slot = window.find(x, y, z);
             if (slot >= 0 && stamps[slot] == stamp) {
-                ready++;
+                done++;
                 continue;
             }
-            if (dispatched >= SECTIONS_PER_FRAME) {
+            if (baked >= SECTIONS_PER_FRAME) {
                 waiting++;
                 continue;
             }
-            if (dispatched == 0) {
+            if (baked++ == 0) {
                 bind();
             }
             int parity = ((x * 32 >> 7) & 1) | ((y * 32 >> 7) & 1) << 1 | ((z * 32 >> 7) & 1) << 2;
@@ -160,15 +167,8 @@ final class LatticeField {
             GL20C.glUniform1f(program.at("u_Tag"), (parity + 1) / 255.0F);
             GL43C.glDispatchCompute(PROBES / SECTIONS / 8, PROBES / SECTIONS / 8, PROBES / SECTIONS / 8);
             stamps[window.take(x, y, z)] = stamp;
-            dispatched++;
-            ready++;
+            done++;
         }
-        if (dispatched > 0) {
-            GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-            pass.stopTimer();
-            pass.end();
-        }
-        baked = dispatched;
     }
 
     /** Binds the program, the lattice and the field for baking. */
@@ -188,10 +188,10 @@ final class LatticeField {
 
     /** For the status line. */
     static String status() {
-        if (!available) {
-            return "openness off (" + (problem == null ? "not started" : problem) + ")";
+        if (feature.off() != null) {
+            return "openness off (" + feature.off() + ")";
         }
-        return String.format("openness %d of %d sections%s, %d baked last frame%s", ready, window.cells(),
+        return String.format("openness %d of %d sections%s, %d baked last frame%s", done, window.cells(),
                 waiting > 0 ? " (" + waiting + " waiting)" : "", baked,
                 pass.millis() == 0.0 ? "" : String.format(" (last bake %.2f ms GPU)", pass.millis()));
     }

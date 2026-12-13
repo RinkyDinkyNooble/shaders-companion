@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.mixin.RenderSetupAccessor;
 import com.rinkynooble.shaderscompanion.mixin.RenderTypeAccessor;
@@ -7,6 +8,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.util.Map;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -55,9 +57,9 @@ final class RenderTypeTextures {
 
     /**
      * What the views keep of one of Minecraft's render types; null for one they can't use: drawn with another vertex layout
-     * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, or
-     * the enchantment glint drawn again over a model in a type of its own. (Since 26.3 a model with glint draws in one type
-     * whose main texture is the model's: that is the model, and is kept.)
+     * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, the
+     * enchantment glint drawn again over a model in a type of its own, or a beam's shell. (Since 26.3 a model with glint draws
+     * in one type whose main texture is the model's: that is the model, and is kept.)
      */
     static @Nullable DrawnType describe(Object renderType) {
         if (failed || !(renderType instanceof RenderType type) || !EntityDraw.entityLayout(type)) {
@@ -66,11 +68,19 @@ final class RenderTypeTextures {
         try {
             String name = ((RenderTypeAccessor) (Object) type).shaderscompanion$name();
             Identifier texture = texture(type);
-            return texture == null || name.contains("glint") && texture.getPath().contains("enchanted_glint") ? null
-                    : new DrawnType(name, new GameTexture(texture), EntityDraw.triangles(type));
+            return texture == null || name.contains("glint") && texture.getPath().contains("enchanted_glint") || isBeamShell(name, type, texture) ? null
+                    : new DrawnType(name, new GameTexture(texture), EntityDraw.triangles(type), type.format() != DefaultVertexFormat.BLOCK);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * The faint shell around a beacon's beam, whose type has the beam's name: the views keep one surface a texel, so the
+     * shell would hide the beam in it.
+     */
+    private static boolean isBeamShell(String name, RenderType type, Identifier texture) {
+        return name.equals(DrawnType.BEAM) && type == RenderTypes.beaconBeam(texture, true);
     }
 
     /** A render type's main texture, or null when it has none. */

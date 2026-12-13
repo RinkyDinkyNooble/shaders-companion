@@ -90,7 +90,7 @@ public final class CubeView {
         collectAfterFrame = false;
         // Whether the pack reads the views, for the far store's next frame (set again below while it does)
         FarViews.viewsRead(false);
-        String off = Feature.offForAll();
+        String off = Feature.offForAll.get();
         if (off != null) {
             demand.reset();
             MirrorView.resetDemand();
@@ -103,9 +103,6 @@ public final class CubeView {
         if (!cube && !mirror) {
             feature.stop("the shader pack doesn't read the cube");
             return;
-        }
-        if (!cube) {
-            unlinkCube();
         }
         feature.run(() -> drawViews(Minecraft.getInstance(), camera, partialTick, view, cube, mirror));
     }
@@ -165,6 +162,8 @@ public final class CubeView {
             ViewRenderer.ensureResources();
             if (cube) {
                 ensureCube(size);
+            } else {
+                unlinkCube();
             }
             GpuTimer.begin();
 

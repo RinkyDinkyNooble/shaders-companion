@@ -5,41 +5,57 @@ import net.minecraft.util.Mth;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * The vertices of one layer of the collected entities, quad after quad in the layout of cube_entity.vsh, in native memory
- * that grows with them. A layer without memory ({@link #nowhere}) drops what it is given.
+ * The vertices of one layer of the collected entities, quad after quad in the layout cube_entity.vsh reads, in native memory
+ * that grows with them: every entity's that draws with one render type. A layer without memory ({@link #nowhere}) drops
+ * what it is given.
  */
 final class EntityVertices {
     /**
      * Bytes per vertex: position float3, colour ubyte4, texture float2, light ushort2, normal byte4, id ushort, then a
-     * ushort with 1 on a glowing layer and the overlay's code from bit 8 on (cube_entity.vsh).
+     * ushort with {@link #GLOWS} on a glowing layer and the overlay's code from bit {@link #OVERLAY_SHIFT} on.
      */
     static final int STRIDE = 36;
     private static final int INTS_PER_VERTEX = STRIDE / 4;
+    static final int GLOWS = 1;
+    static final int OVERLAY_SHIFT = 8;
     /** The overlay's code for a hurt mob's red; 0 is none, 1 to 15 a whiter and whiter flash. */
-    private static final int RED_OVERLAY = 16;
+    static final int RED_OVERLAY = 16;
+    /** What cube_entity.vsh is told of this. */
+    static final String DEFINES = "#define GLOWS " + GLOWS + "u\n#define OVERLAY_SHIFT " + OVERLAY_SHIFT + "u\n#define RED_OVERLAY " + RED_OVERLAY + "u\n";
 
+    final DrawnType type;
+    /** {@link EntityCapture#KIND_OPAQUE} and the others. */
+    final int kind;
+    /** Where the layer stands among the others, 0 before its first use ({@link LayerOrder}). */
+    long place;
+    /** The vertices come as triangles: each is kept as a quad whose last corner is there twice. */
     private final boolean triangles;
+    private final boolean overlay;
+    /** Fully lit, whatever light the vertices have. */
     private final boolean glowing;
     private ByteBuffer data;
     private int count;
 
-    /**
-     * @param triangles the vertices come as triangles: each is kept as a quad whose last corner is there twice
-     * @param glowing   the layer glows (a spider's eyes): fully lit, whatever light its vertices have
-     */
-    EntityVertices(boolean triangles, boolean glowing) {
-        this(triangles, glowing, MemoryUtil.memAlloc(STRIDE * 1024));
+    EntityVertices(DrawnType type, int kind) {
+        this(type, kind, MemoryUtil.memAlloc(STRIDE * 1024));
     }
 
-    private EntityVertices(boolean triangles, boolean glowing, ByteBuffer data) {
-        this.triangles = triangles;
-        this.glowing = glowing;
+    private EntityVertices(DrawnType type, int kind, ByteBuffer data) {
+        this.type = type;
+        this.kind = kind;
+        this.triangles = type != null && type.triangles();
+        this.overlay = type != null && type.overlay();
+        this.glowing = kind == EntityCapture.KIND_EMISSIVE;
         this.data = data;
     }
 
     /** For render types the views leave out. */
     static EntityVertices nowhere() {
-        return new EntityVertices(false, false, null);
+        return new EntityVertices(null, EntityCapture.KIND_OPAQUE, null);
+    }
+
+    boolean takesNothing() {
+        return this.data == null;
     }
 
     /**
@@ -75,7 +91,7 @@ final class EntityVertices {
         this.count = 0;
     }
 
-    /** Adds a vertex: its colour as RGBA bytes (red lowest), block and sky light as two shorts (block lower). */
+    /** Adds a vertex: its colour as RGBA bytes (red lowest), its {@link #overlayCode}, block and sky light as two shorts (block lower). */
     void add(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz, int id) {
         if (this.data == null) {
             return;
@@ -96,7 +112,7 @@ final class EntityVertices {
         MemoryUtil.memPutByte(address + 30, normalByte(nz));
         MemoryUtil.memPutByte(address + 31, (byte) 0);
         MemoryUtil.memPutShort(address + 32, (short) id);
-        MemoryUtil.memPutShort(address + 34, (short) ((this.glowing ? 1 : 0) | overlay << 8));
+        MemoryUtil.memPutShort(address + 34, (short) ((this.glowing ? GLOWS : 0) | (this.overlay ? overlay << OVERLAY_SHIFT : 0)));
         this.count++;
         if (this.triangles && this.count % 4 == 3) {
             this.reserve(1);

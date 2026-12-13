@@ -28,6 +28,7 @@ import org.lwjgl.system.MemoryUtil;
  * near field's outside air ({@link FogNear}) and is drawn back to it, so fog blows in through an open door, parts behind a
  * car and closes again, and is the world's plain fog where nothing disturbs it. {@link #STEPS_PER_SECOND} steps a second,
  * each a whole solve; only while the pack binds the texture. It is this player's own: nothing in it is synced or saved.
+ * An error here takes only the flow away ({@link #feature}): the fog's info then has none.
  */
 final class FogFlow {
     static final String NAME = "fog_flow";
@@ -63,9 +64,7 @@ final class FogFlow {
     private static final int VIEW = 5;
 
     private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW);
-    private static boolean checked;
-    private static boolean available;
-    private static String problem;
+    private static final Feature feature = new Feature("Fluid Fog Dynamics", FogFlow::free);
     private static final ComputePass.Program[] programs = new ComputePass.Program[STAGES.length];
     private static final ComputePass pass = new ComputePass(4, 2);
 
@@ -142,26 +141,6 @@ final class FogFlow {
         return windZ;
     }
 
-    private static boolean available() {
-        if (!checked) {
-            checked = true;
-            if (!Gl.hasGl43()) {
-                problem = "needs OpenGL 4.3";
-                return false;
-            }
-            try {
-                for (int i = 0; i < VIEW; i++) {
-                    programs[i] = program(i);
-                }
-                available = true;
-            } catch (RuntimeException e) {
-                ShadersCompanion.LOGGER.error("Shaders Companion: the fog's flow is off", e);
-                problem = "its shader failed (see the log)";
-            }
-        }
-        return available;
-    }
-
     private static ComputePass.Program program(int stage) {
         return new ComputePass.Program(NAME + " " + STAGES[stage], "fog_flow.csh",
                 "#define " + STAGES[stage] + "\n" + (stage == MASK ? Shaders.source("lattice_air.glsl") : ""));
@@ -172,7 +151,7 @@ final class FogFlow {
     }
 
     private static void allocate(int newWidth) {
-        free();
+        deleteTextures();
         width = newWidth;
         first = true;
         flow = storage(GL30C.GL_RGBA16F, GL11C.GL_LINEAR);
@@ -184,7 +163,7 @@ final class FogFlow {
         pressures[1] = storage(GL30C.GL_R32F, GL11C.GL_NEAREST);
     }
 
-    private static void free() {
+    private static void deleteTextures() {
         Gl.deleteTexture(flow);
         if (width != 0) {
             for (int id : new int[]{velocity, moved, mask, divergence, pressures[0], pressures[1]}) {
@@ -194,10 +173,15 @@ final class FogFlow {
         width = 0;
     }
 
-    /** Not read any more (or another world): the window goes, its video memory with it. */
+    /** The fog isn't kept, nor is its flow. */
     static void release() {
+        feature.stop("the fog isn't kept");
+    }
+
+    /** The window goes, its video memory with it. */
+    private static void free() {
         if (width != 0) {
-            free();
+            deleteTextures();
             placeholder();
             first = true;
         }
@@ -231,13 +215,24 @@ final class FogFlow {
         long now = System.nanoTime();
         double passed = lastNanos == 0L ? 0.0 : (now - lastNanos) * 1.0e-9;
         lastNanos = now;
-        if (!demand.update() || FogNear.width() == 0 || !Lattice.kept() || !available()) {
-            release();
+        String why = !demand.update() ? "the shader pack doesn't read it" : FogNear.width() == 0 ? "waiting for the near field" : null;
+        if (why != null) {
+            feature.stop(why);
             return;
+        }
+        feature.run(() -> work(level, camera, wind, seconds, passed, paused, partialTick));
+    }
+
+    private static void work(ClientLevel level, Vec3 camera, double[] wind, double seconds, double passed, boolean paused, float partialTick) {
+        for (int i = 0; i < VIEW; i++) {
+            if (programs[i] == null) {
+                programs[i] = program(i);
+            }
         }
         int wanted = Math.min(MAX_WIDTH, FogNear.width() * 3 / 4);
         if (wanted != width) {
             allocate(wanted);
+            feature.link();
         }
         owed = paused ? 0.0 : Math.min(owed + passed, 2.0 * STEP);
         if (!first && owed < STEP && !viewShown) {
@@ -456,10 +451,7 @@ final class FogFlow {
     }
 
     static String status() {
-        if (checked && !available) {
-            return "flow off (" + problem + ")";
-        }
-        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %s; last step %.2f ms GPU, %d a second",
+        return feature.off() != null ? "flow off (" + feature.off() + ")" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %s; last step %.2f ms GPU, %d a second",
                 width, HEIGHT, width, steps, movers, blasts.status(), pass.millis(), STEPS_PER_SECOND);
     }
 }

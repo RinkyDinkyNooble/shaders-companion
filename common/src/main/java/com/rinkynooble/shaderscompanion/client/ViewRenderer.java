@@ -61,7 +61,7 @@ final class ViewRenderer {
         if (entityProgram != null) {
             return;
         }
-        ViewProgram entities = new ViewProgram("cube_entity", ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
+        ViewProgram entities = new ViewProgram("cube_entity", EntityVertices.DEFINES, ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
         SodiumTerrain.createResources();
         uEntityTranslucent = entities.uniform("u_Translucent");
         entityBuffer = GL15C.glGenBuffers();
