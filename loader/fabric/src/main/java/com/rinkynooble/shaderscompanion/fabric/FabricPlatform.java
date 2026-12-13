@@ -14,11 +14,6 @@ import net.minecraft.server.level.ServerPlayer;
 /** {@link Platform} on Fabric and Quilt (META-INF/services), with the far terrain channel's transport ({@link Network}). */
 public final class FabricPlatform implements Platform, Network {
     @Override
-    public String loaderName() {
-        return "Fabric";
-    }
-
-    @Override
     public Path gameDir() {
         return FabricLoader.getInstance().getGameDir();
     }

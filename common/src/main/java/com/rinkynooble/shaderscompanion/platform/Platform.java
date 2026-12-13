@@ -17,9 +17,6 @@ import java.util.ServiceLoader;
 public interface Platform {
     Platform INSTANCE = load(Platform.class);
 
-    /** "Forge", "NeoForge" or "Fabric", for log lines. */
-    String loaderName();
-
     /** The game's folder (the instance's, with config, mods, saves and shaderpacks in it). */
     Path gameDir();
 

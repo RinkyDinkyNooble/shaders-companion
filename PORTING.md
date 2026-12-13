@@ -1,0 +1,92 @@
+# One source for every Minecraft version
+
+Shaders Companion is built for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) from this tree. A version is called a *line* here. 1.20.1 is the main line: new work and fixes are made there first. This file says where code goes, how a fix reaches the other lines and how to add one.
+
+## Where code goes
+
+| Folder | Compiled by |
+|---|---|
+| `common/src/main` | every line, unchanged |
+| `common/src/mc<lines>` (a *shim* folder: `mc1_21_1`, `mc1_21_11up`, `mc1_20_1_to_1_21_1`) | the lines in its name |
+| `loader/<loader>/src/main`, `loader/<loader>/src/mc<lines>` | that loader's projects, likewise |
+| the same with `verify`, `verify_mc<lines>` | the dev check, never shipped |
+| the same with `test`, `test_mc<lines>` | unit tests |
+
+The comment in `settings.gradle` explains the shim names; `gradlew shims -Pmc=none` prints which folders each line compiles.
+
+Take the first of these that works:
+
+1. **`common/src/main`.** Nearly everything. It must compile with Java 17 (no pattern `switch`, no `List.getFirst`).
+2. **A seam.** The code is the same but for a few calls whose name or shape changed: put those calls behind a method of a seam class and keep the code in `main`. A seam is a small class that has a variant per group of lines and does nothing but ask Minecraft, the loader or the shader loader.
+3. **A shim of its own.** Only where a version truly works another way (entity rendering from 1.21.11 on, say). Split the class first, so that what is the same stays in `main`.
+
+### The seams
+
+| Class | Asks about |
+|---|---|
+| `compat/LevelCalls` | ids, tags, registries, biomes, heights, chunks, block states; also on a dedicated server |
+| `compat/ServerCalls` | players, the host, who may use a command, a player's view |
+| `compat/ChunkCoords`, `compat/Nbt`, `compat/ChunkFormat` | chunk positions, saved data, how a chunk is stored |
+| `client/ClientCalls` | the camera, the clock, the chat, pictures, the screen |
+| `client/Frame` | this frame's projection, fog colour, sun and daylight |
+| `client/BlockModels`, `client/LightCalls`, `client/far/TintProviders` | a block's quads, light and tint |
+| `client/GlCalls`, `client/CompanionTexture`, `client/HudCanvas` | GL state, registered textures, the HUD |
+| `client/ShaderLoader`, `client/SodiumAccess` | Oculus or Iris, Embeddium or Sodium |
+| `platform/Platform`, `platform/ClientPlatform`, `platform/Network` | the mod loader: an interface in `common`, its implementation in `loader/<loader>` |
+
+Rules that keep them small:
+
+- A method is named for what the caller wants (`lowestSection`), not for Minecraft's method, and takes and returns plain values where it can. Ids are texts such as `"minecraft:desert"`.
+- No version checks in code. A line's difference is which variant it compiles.
+- A class whose name changed (`ResourceLocation`, since 1.21.11 `Identifier`) isn't named in shared code: pass the value on (`LevelCalls.location("a:b")`) or use its text.
+- A new method goes into every variant. If the lines agree, it doesn't belong in a seam.
+- Nothing in `compat`, `far`, `server` or `platform/Platform` may touch a client class: a dedicated server loads them.
+
+## How a fix travels
+
+- **In `common/src/main` (or a loader's `main`):** done everywhere. Compile one other line, to see that the fix uses nothing that only 1.20.1 has.
+- **In a class with copies:** fix the main copy (the oldest line's), then the others, or leave them for later: `tools/copies.py` remembers.
+
+```
+python tools/copies.py                  every copy: how far it differs, how many commits it is behind
+python tools/copies.py show MirrorView  the commits its copies lack, and the command that shows them
+python tools/copies.py level MirrorView those copies have everything now
+python tools/copies.py check            copies that are equal, or that the list doesn't know
+```
+
+`tools/copies.txt` holds, for each copy, the commit up to which it has its main copy's changes. Commit it with the copies. A commit that doesn't concern a line (a call only 1.20.1 makes) counts as carried over too: look at it, then set the level.
+
+Before carrying the third fix into the same class, ask whether its differences fit behind a seam. Compare the copies: if they differ in calls, move the main copy to `common/src/main`, delete the others, and compile every line.
+
+When `copies.py check` says two copies are equal, move the file to the folder that names both groups of lines, or to `main`.
+
+## Adding a Minecraft version
+
+1. `settings.gradle`: the line at the end of `mcLines` with its loaders and Java. The `...up` folders serve it from then on.
+2. `versions/<version>/gradle.properties`, copied from the newest line's: versions of Minecraft, NeoForge, Fabric API, Iris and Sodium, and the ranges the jar accepts. `versions/<version>/<loader>/build.gradle` likewise.
+3. A JDK for it, if it needs a newer one: `JDK<version>` in the environment, and its name in `gradle.properties`.
+4. `gradlew :mc<version>:neoforge:compileJava`. Each error is a call that changed. If a seam has that call, give the seam a variant for the new line: move its newest file from the `...up` folder into one that ends at the line before (`mc26_1up` becomes `mc26_1_to_26_3`), and put the new variant into `mc<new>up`. If no seam has it, see "Where code goes".
+5. `compileVerifyJava` and `test`, then the Fabric project.
+6. Mixins name Minecraft's methods in texts that no compiler checks. Look up every target in `shaderscompanion.mixins.json` and the loader's own mixin file. In the game, `/shaderscompanion status` ends with a "Patches:" line that names the ones that found nothing.
+7. The dev check (README, "Dev check") films a world on the new line. Check at least: the cube and a mirror, far terrain after joining and after a dimension change, `/shaderscompanion status`, and a server with one client.
+8. `README.md`: the table under "Versions".
+
+A line that is dropped goes the other way: its entry, its `versions/` folder, its shim folders, and then `copies.py check`.
+
+## What the lines lack
+
+The far terrain, its store, its sharing between server and players, the views, the lattice, the fog, the clouds, the liquids and the materials are shared code; `FrameHook`, `ClientInit` and `FarShare` call them on every line. `python tools/copies.py lacks` lists the files of 1.20.1 that another line has nothing for. What is left to bring over:
+
+| What | Where it is on 1.20.1 | What it takes |
+|---|---|---|
+| Modded liquids: their look, their colour in the far terrain, the drops they leave on the screen | `ClientPlatform.liquids()`, answered by `loader/forge`'s `ForgeLiquid` | An implementation of `platform/Liquid`: on NeoForge over its fluid types, as `ForgeLiquid` does it; on Fabric over its fluid attributes and render handlers. Until then the list is empty, and with it the fluid table |
+| Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
+| TaCZ's guns | `mixin/Tacz...Mixin` | Versions of the mixins in the loader's folder; NeoForge has them for 1.21.1 and 1.21.11 |
+
+A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4. The fog, the clouds, the liquids and the drops on the screen have never been seen on them, and the far terrain and the lattice not since they were rewritten for 1.20.1.
+
+## Checks before a release
+
+- `gradlew build -Pmc=<version>` for every line that changed: unit tests, the dev check's compile and the jar check.
+- `python tools/jarcmp.py old.jar new.jar`: after a change that should do nothing, the classes that aren't the same.
+- `python tools/copies.py`: what is behind goes into the changelog or gets carried over.

@@ -75,9 +75,9 @@ configure(loaderProjects) {
         }
     }
 
-    // Unit tests (JUnit 5), run by `test` and by every build of the lines settings.gradle turns them on for: no game
+    // Unit tests (JUnit 5), run by `test` and by every build of the project settings.gradle names for its line: no game
     // runs, Minecraft's classes are only on the classpath
-    if (line.tests) {
+    if (line.tests == loader) {
         repositories {
             mavenCentral()
         }
