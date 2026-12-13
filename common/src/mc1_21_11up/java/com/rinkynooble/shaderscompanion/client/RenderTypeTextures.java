@@ -48,6 +48,11 @@ final class RenderTypeTextures {
         return type;
     }
 
+    /** Why no render type can be read, for the status line; null when they can, as far as they were looked at. */
+    static @Nullable String problem() {
+        return failed ? "none drawn, Minecraft's render types can't be read (see the log)" : null;
+    }
+
     /**
      * What the views keep of one of Minecraft's render types; null for one they can't use: drawn with another vertex layout
      * than the entities' or the blocks' (which has every field the views keep, as the entities' does), without a texture, or

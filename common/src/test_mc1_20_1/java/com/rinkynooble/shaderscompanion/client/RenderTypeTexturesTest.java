@@ -1,30 +1,17 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
-/** Render types are read by the shape of Minecraft's private classes: this version's have that shape. */
+/** Without its patches into Minecraft's render types (tests run without mixins) the mod says which one is missing, and draws no entity. */
 class RenderTypeTexturesTest {
-    private static final ResourceLocation CREEPER = new ResourceLocation("textures/entity/creeper/creeper.png");
-
     @Test
-    void anEntityTypesNameAndTextureAreFound() {
-        DrawnType type = RenderTypeTextures.describe(RenderType.entityCutoutNoCull(CREEPER));
-        assertEquals("entity_cutout_no_cull", type.name());
-        assertEquals(new GameTexture(CREEPER), type.texture());
-        assertFalse(type.triangles());
-        assertEquals("entity_translucent", RenderTypeTextures.describe(RenderType.entityTranslucent(CREEPER)).name());
-    }
-
-    @Test
-    void typesTheViewsCantUseAreLeftOut() {
-        assertNull(RenderTypeTextures.describe(RenderType.lines()));
-        assertNull(RenderTypeTextures.describe(RenderType.entityGlint()));
-        assertNull(RenderTypeTextures.describe("not a render type"));
+    void aMissingPatchIsNamed() {
+        assertNull(RenderTypeTextures.describe(RenderType.entityCutoutNoCull(new ResourceLocation("textures/entity/creeper/creeper.png"))));
+        assertTrue(RenderTypeTextures.problem().contains("CompositeTypeAccessor"), RenderTypeTextures.problem());
     }
 }

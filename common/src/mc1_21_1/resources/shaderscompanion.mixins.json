@@ -14,6 +14,8 @@
     "CaptureBuffersMixin",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
+    "CompositeStateAccessor",
+    "CompositeTypeAccessor",
     "CustomTextureMixin",
     "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
@@ -27,10 +29,12 @@
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "ModelManagerMixin",
+    "RenderStateShardAccessor",
     "ShadowCullingMixin",
     "SodiumChunkUpdateMixin",
     "SpriteContentsAccessor",
-    "SystemTimeUniformsMixin"
+    "SystemTimeUniformsMixin",
+    "TextureShardInvoker"
   ],
   "injectors": {
     "defaultRequire": 0

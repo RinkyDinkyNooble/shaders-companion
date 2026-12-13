@@ -11,6 +11,8 @@
     "CaptureBuffersMixin",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
+    "CompositeStateAccessor",
+    "CompositeTypeAccessor",
     "CustomTextureMixin",
     "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
@@ -22,11 +24,13 @@
     "LightEngineMixin",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
+    "RenderStateShardAccessor",
     "ShadowCullingMixin",
     "SystemTimeUniformsMixin",
     "TaczArmMixin",
     "TaczFirstPersonMixin",
-    "TaczGunVboMixin"
+    "TaczGunVboMixin",
+    "TextureShardInvoker"
   ],
   "injectors": {
     "defaultRequire": 0

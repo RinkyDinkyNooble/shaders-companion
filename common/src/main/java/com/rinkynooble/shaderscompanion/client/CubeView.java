@@ -252,9 +252,10 @@ public final class CubeView {
         return lastMaxDistance;
     }
 
-    /** The entity captures' render types with vertex memory, and that memory, for the status line. */
+    /** The entity captures' render types with vertex memory and that memory, or why there are none, for the status line. */
     static String entityMemory() {
-        return String.format("%d render types, %.1f MB", entities.sinkCount() + playerEntities.sinkCount(),
+        String problem = RenderTypeTextures.problem();
+        return problem != null ? problem : String.format("%d render types, %.1f MB", entities.sinkCount() + playerEntities.sinkCount(),
                 (entities.sinkBytes() + playerEntities.sinkBytes()) / 1048576.0);
     }
 
