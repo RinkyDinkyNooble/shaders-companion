@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.util.Arrays;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -40,6 +41,11 @@ final class FogFlow {
     /** Slower things don't count, and faster ones have been teleported (blocks a second). */
     private static final double SLOWEST = 1.0;
     private static final double FASTEST = 400.0;
+    /** From which speed on what moves parts the fog, and from which on the most (blocks a second). */
+    private static final float PARTS_FROM = 2.0F;
+    private static final float PARTS_MOST = 14.0F;
+    /** How many blocks behind the player, past the end of its wake, the fog is parted while seen through its own eyes. */
+    private static final double BEHIND_EYES = 3.0;
     /** Explosions at once, how many steps the air rushes out of one, and how fast at first (blocks a second). */
     private static final int MOST_BLASTS = 4;
     private static final int BLAST_STEPS = 10;
@@ -423,6 +429,9 @@ final class FogFlow {
         movers = 0;
         Arrays.fill(moverAt, 0.0F);
         AABB window = window();
+        Minecraft mc = Minecraft.getInstance();
+        Entity viewer = mc.getCameraEntity();
+        Entity own = viewer == null || mc.gameRenderer.getMainCamera().isDetached() ? null : viewer.getRootVehicle();
         for (Entity entity : level.entitiesForRendering()) {
             if (movers == MOST_MOVERS) {
                 break;
@@ -444,7 +453,8 @@ final class FogFlow {
             moverAt[i] = (float) ((box.minX + box.maxX) * 0.5 + vx * 0.05 * behind - minX);
             moverAt[i + 1] = (float) ((box.minY + box.maxY) * 0.5 + vy * 0.05 * behind - minY);
             moverAt[i + 2] = (float) ((box.minZ + box.maxZ) * 0.5 + vz * 0.05 * behind - minZ);
-            moverAt[i + 3] = (float) Math.min(0.5, speed * 0.03);
+            float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
+            moverAt[i + 3] = 0.5F * parts * parts;
             // The faster it goes, the wider the air it takes along
             float wide = (float) Math.min(1.5, speed * 0.05);
             moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
@@ -453,6 +463,14 @@ final class FogFlow {
             moverSpeed[i] = (float) vx;
             moverSpeed[i + 1] = (float) vy;
             moverSpeed[i + 2] = (float) vz;
+            if (entity == own) {
+                // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
+                // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
+                double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
+                moverAt[i] -= (float) (vx / speed * reach);
+                moverAt[i + 1] -= (float) (vy / speed * reach);
+                moverAt[i + 2] -= (float) (vz / speed * reach);
+            }
         }
     }
 
@@ -482,7 +500,7 @@ final class FogFlow {
 
     /** The axis the upright slice runs along: the one the camera looks along most, 0 for x, 2 for z. */
     private static int viewAcross() {
-        float yaw = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getYRot();
+        float yaw = Minecraft.getInstance().gameRenderer.getMainCamera().getYRot();
         return Math.abs(Mth.sin(yaw * Mth.DEG_TO_RAD)) > Math.abs(Mth.cos(yaw * Mth.DEG_TO_RAD)) ? 0 : 2;
     }
 
