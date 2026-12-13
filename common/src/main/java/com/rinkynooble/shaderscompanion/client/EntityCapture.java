@@ -42,7 +42,7 @@ final class EntityCapture {
     static final int KIND_EMISSIVE = 2;
     /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
     static final int ENTITY_ID_BIT = 0x8000;
-    private static final Layer SKIP = new Layer(null, -1, false);
+    private static final Layer SKIP = new Layer(null, -1);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
     /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
@@ -60,8 +60,8 @@ final class EntityCapture {
     private static final int MAX_SINKS = 1024;
     private static final int MAX_TYPES = 4096;
 
-    /** What is kept of a render type: the texture and kind it is drawn with, and whether its vertices come as triangles. */
-    private record Layer(GameTexture texture, int kind, boolean triangles) {
+    /** A render type the views draw, and the kind it is drawn as. */
+    private record Layer(DrawnType type, int kind) {
     }
 
     /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
@@ -485,7 +485,7 @@ final class EntityCapture {
                     continue;
                 }
                 out.writeTo(target, vertex);
-                batches.add(new Batch(layer.texture, kind, vertex, out.count()));
+                batches.add(new Batch(layer.type.texture(), kind, vertex, out.count()));
                 vertex += out.count();
             }
         }
@@ -509,7 +509,7 @@ final class EntityCapture {
         if (layer == SKIP) {
             return this.discard;
         }
-        sink = new EntitySink(new EntityVertices(layer.triangles, layer.kind == KIND_EMISSIVE), this);
+        sink = new EntitySink(new EntityVertices(layer.type.triangles(), layer.type.overlay(), layer.kind == KIND_EMISSIVE), this);
         this.sinks.put(type, sink);
         this.sinkList.add(sink);
         this.layers.add(layer);
@@ -545,7 +545,7 @@ final class EntityCapture {
                 return SKIP;
             }
         }
-        return new Layer(drawn.texture(), kind(name), drawn.triangles());
+        return new Layer(drawn, kind(name));
     }
 
     /** Whether a render type of this name glows (spider eyes, a beacon's beam), shows what is behind it, or neither. */

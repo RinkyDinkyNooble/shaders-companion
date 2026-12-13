@@ -57,7 +57,8 @@ final class RenderTypeTextures {
             String name = ((RenderStateShardAccessor) type).shaderscompanion$name();
             Object state = composite.shaderscompanion$state();
             ResourceLocation texture = ((TextureShardInvoker) ((CompositeStateAccessor) state).shaderscompanion$textureState()).shaderscompanion$texture().orElse(null);
-            return texture == null || name.contains("glint") || isBeamShell(name, type, texture) ? null : new DrawnType(name, new GameTexture(texture), triangles);
+            return texture == null || name.contains("glint") || isBeamShell(name, type, texture) ? null : new DrawnType(name, new GameTexture(texture),
+                    triangles, type.format() != DefaultVertexFormat.BLOCK);
         } catch (RuntimeException e) {
             // A mod's own render type or shard that can't answer
             return null;

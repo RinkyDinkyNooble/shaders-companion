@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.mixin.RenderSetupAccessor;
 import com.rinkynooble.shaderscompanion.mixin.RenderTypeAccessor;
@@ -68,7 +69,7 @@ final class RenderTypeTextures {
             String name = ((RenderTypeAccessor) (Object) type).shaderscompanion$name();
             Identifier texture = texture(type);
             return texture == null || name.contains("glint") && texture.getPath().contains("enchanted_glint") || isBeamShell(name, type, texture) ? null
-                    : new DrawnType(name, new GameTexture(texture), EntityDraw.triangles(type));
+                    : new DrawnType(name, new GameTexture(texture), EntityDraw.triangles(type), type.format() != DefaultVertexFormat.BLOCK);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
