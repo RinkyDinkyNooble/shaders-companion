@@ -810,13 +810,16 @@ final class FarNodes {
         rebuildMicros = rebuildMicros == 0 ? nanos / 1.0e3 : rebuildMicros * 0.95 + nanos / 1.0e3 * 0.05;
     }
 
+    /** Folds a child into its parent, which is meshed again only if that changed it: many a change is too small for the coarser levels. */
     private void fold(Node child, Node parent, int octant) {
         long start = System.nanoTime();
-        coarse.fold(child, parent, octant);
+        boolean changed = coarse.fold(child, parent, octant);
         parent.changedOctants |= 1 << octant;
         folds++;
         foldNanos += System.nanoTime() - start;
-        changed(parent.key);
+        if (changed) {
+            changed(parent.key);
+        }
     }
 
     // Writing

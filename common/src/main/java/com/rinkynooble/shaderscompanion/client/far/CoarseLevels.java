@@ -60,8 +60,8 @@ final class CoarseLevels {
         this.nodes = nodes;
     }
 
-    /** Folds a child node into its octant of the parent, replacing what the parent held there. */
-    void fold(Node child, Node parent, int octant) {
+    /** Folds a child node into its octant of the parent, replacing what the parent held there; returns whether that changed anything. */
+    boolean fold(Node child, Node parent, int octant) {
         nodes.expand(parent);
         int[] state = child.state;
         byte[] light = child.light;
@@ -82,6 +82,7 @@ final class CoarseLevels {
         int ox = (octant & 1) * 16;
         int oy = (octant >> 1 & 1) * 16;
         int oz = (octant >> 2 & 1) * 16;
+        boolean changed = false;
         for (int y = 0; y < 16; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
@@ -90,6 +91,7 @@ final class CoarseLevels {
                     // made again after it left memory knows only part of what it held)
                     if (result != StateIds.UNKNOWN) {
                         int p = Node.index(ox + x, oy + y, oz + z);
+                        changed |= parent.state[p] != result || parent.light[p] != groupLight;
                         parent.known += parent.state[p] == StateIds.UNKNOWN ? 1 : 0;
                         parent.state[p] = result;
                         parent.light[p] = groupLight;
@@ -97,7 +99,7 @@ final class CoarseLevels {
                 }
             }
         }
-        foldBiomes(child, parent, ox / 4, oy / 4, oz / 4);
+        return foldBiomes(child, parent, ox / 4, oy / 4, oz / 4) | changed;
     }
 
     /**
@@ -186,7 +188,8 @@ final class CoarseLevels {
     }
 
     /** Each parent biome cell (4 x 4 x 4 parent voxels) of the octant from 2 x 2 x 2 child cells. */
-    private void foldBiomes(Node child, Node parent, int ox, int oy, int oz) {
+    private boolean foldBiomes(Node child, Node parent, int ox, int oy, int oz) {
+        boolean changed = false;
         for (int y = 0; y < 4; y++) {
             for (int z = 0; z < 4; z++) {
                 for (int x = 0; x < 4; x++) {
@@ -194,12 +197,15 @@ final class CoarseLevels {
                         biomeVotes[k] = child.biome(Node.biomeIndex(2 * x + (k & 1), 2 * y + (k >> 2), 2 * z + (k >> 1 & 1)));
                     }
                     int biome = mostCommon(biomeVotes);
-                    if (biome != BiomeIds.UNKNOWN) {
-                        parent.biome[Node.biomeIndex(ox + x, oy + y, oz + z)] = (short) biome;
+                    int at = Node.biomeIndex(ox + x, oy + y, oz + z);
+                    if (biome != BiomeIds.UNKNOWN && parent.biome[at] != (short) biome) {
+                        parent.biome[at] = (short) biome;
+                        changed = true;
                     }
                 }
             }
         }
+        return changed;
     }
 
     /**
