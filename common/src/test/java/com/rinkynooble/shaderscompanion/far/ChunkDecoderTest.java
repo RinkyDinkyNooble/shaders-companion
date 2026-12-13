@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.far;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.rinkynooble.shaderscompanion.compat.Nbt;
 import java.util.Arrays;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
@@ -43,13 +44,16 @@ class ChunkDecoderTest {
         return chunk;
     }
 
-    private static CompoundTag section(int y, String block) {
+    /** A section of the first block alone, with the others in its palette. */
+    private static CompoundTag section(int y, String... blocks) {
         CompoundTag section = new CompoundTag();
         section.putByte("Y", (byte) y);
-        CompoundTag state = new CompoundTag();
-        state.putString("Name", block);
         ListTag palette = new ListTag();
-        palette.add(state);
+        for (String block : blocks) {
+            CompoundTag state = new CompoundTag();
+            state.putString("Name", block);
+            palette.add(state);
+        }
         CompoundTag states = new CompoundTag();
         states.put("palette", palette);
         section.put("block_states", states);
@@ -113,7 +117,8 @@ class ChunkDecoderTest {
 
     @Test
     void aBlockNoModHasAnyMoreIsAir() {
-        List<CapturedSection> sections = decode(litByTheGame(chunk("minecraft:full", section(2, "gonemod:machine"), section(3, "minecraft:dirt"))), 0);
+        // (Minecraft says so from 1.21 on, which counts as an error: only a number in the statistics)
+        List<CapturedSection> sections = decoder.decode(litByTheGame(chunk("minecraft:full", section(2, "gonemod:machine"), section(3, "minecraft:dirt"))), 3, -4, 7, new int[1]);
         assertEquals(8, sections.size());
         assertEquals(false, at(sections, 2).hasBlocks());
         assertEquals(Blocks.DIRT.defaultBlockState(), at(sections, 3).state(0));
@@ -132,10 +137,7 @@ class ChunkDecoderTest {
         container.putLongArray("data", new long[]{-1L, -1L});
         biomes.put("biomes", container);
         // Blocks without the indices their palette of two needs
-        CompoundTag blocks = section(3, "minecraft:stone");
-        CompoundTag second = new CompoundTag();
-        second.putString("Name", "minecraft:dirt");
-        blocks.getCompound("block_states").getList("palette", 10).add(second);
+        CompoundTag blocks = section(3, "minecraft:stone", "minecraft:dirt");
         List<CapturedSection> sections = decode(litByTheGame(chunk("minecraft:full", biomes, blocks, section(4, "minecraft:dirt"))), 2);
         assertEquals(6, sections.size());
         assertEquals(null, at(sections, 2));
@@ -145,14 +147,10 @@ class ChunkDecoderTest {
 
     @Test
     void blocksPointingPastTheirPaletteThrowWhenTheyAreRead() {
-        CompoundTag blocks = section(2, "minecraft:stone");
-        CompoundTag second = new CompoundTag();
-        second.putString("Name", "minecraft:dirt");
-        CompoundTag states = blocks.getCompound("block_states");
-        states.getList("palette", 10).add(second);
+        CompoundTag blocks = section(2, "minecraft:stone", "minecraft:dirt");
         long[] data = new long[256];
         Arrays.fill(data, 0x5555555555555555L);
-        states.putLongArray("data", data);
+        Nbt.compound(blocks, "block_states").putLongArray("data", data);
         CapturedSection broken = at(decode(litByTheGame(chunk("minecraft:full", blocks)), 0), 2);
         assertThrows(RuntimeException.class, () -> broken.state(0));
     }

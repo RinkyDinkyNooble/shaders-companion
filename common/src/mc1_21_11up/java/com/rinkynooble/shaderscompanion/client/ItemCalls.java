@@ -24,9 +24,10 @@ final class ItemCalls {
         return item.components().has(DataComponents.FOOD);
     }
 
-    /** What a tool, a weapon or a piece of armour is made of; null for other items. Since 1.21.2 tools and
-     * armour are plain items with components: a piece of armour (horse and wolf armour too) says its material by its
-     * equipment asset, a tool (or weapon) by the tag it is repaired with.
+    /**
+     * What a tool, a weapon or a piece of armour is made of; null for other items. Since 1.21.2 they are plain items with
+     * components: armour (a horse's and a wolf's too) says its material by its equipment asset, a tool or weapon by the
+     * tag it is repaired with.
      */
     static @Nullable ItemMaking making(Item item) {
         Equippable equippable = item.components().get(DataComponents.EQUIPPABLE);

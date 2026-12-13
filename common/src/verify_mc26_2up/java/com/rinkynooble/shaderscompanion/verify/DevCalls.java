@@ -18,8 +18,9 @@ final class DevCalls {
         Minecraft.getInstance().schedule(task);
     }
 
+    /** The open screen; null while the game still loads over it. */
     static Screen screen() {
-        return Minecraft.getInstance().gui.screen();
+        return Minecraft.getInstance().gui.overlay() == null ? Minecraft.getInstance().gui.screen() : null;
     }
 
     static void openWorld(String folder) {

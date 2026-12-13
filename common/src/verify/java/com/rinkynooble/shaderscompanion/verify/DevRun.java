@@ -202,7 +202,7 @@ public final class DevRun {
         if (VIEWS.isEmpty() || done) {
             return;
         }
-        if (!opened && DevCalls.screen() instanceof TitleScreen && mc.getOverlay() == null) {
+        if (!opened && DevCalls.screen() instanceof TitleScreen) {
             open(mc);
         }
         if (mc.player == null) {

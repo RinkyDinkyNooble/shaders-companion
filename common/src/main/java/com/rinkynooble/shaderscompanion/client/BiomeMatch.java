@@ -46,7 +46,7 @@ record BiomeMatch(List<String> ids, List<String> namespaces, List<Tag> tags) {
             return true;
         }
         for (Tag tag : this.tags) {
-            if (biome.is(tag.key)) {
+            if (LevelCalls.isIn(biome, tag.key)) {
                 return true;
             }
         }

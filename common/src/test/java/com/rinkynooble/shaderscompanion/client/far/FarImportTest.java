@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import com.rinkynooble.shaderscompanion.compat.Nbt;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -56,13 +57,17 @@ class FarImportTest {
                 return CompletableFuture.completedFuture(Optional.empty());
             }
             CompoundTag tag = new CompoundTag();
-            tag.putLong("pos", chunk);
+            tag.putString("pos", Long.toString(chunk));
             return CompletableFuture.completedFuture(Optional.of(tag));
+        }
+
+        private Chunk saved(CompoundTag tag) {
+            return chunks.get(Long.parseLong(Nbt.text(tag, "pos")));
         }
 
         @Override
         public CompoundTag upgraded(CompoundTag tag) {
-            if (chunks.get(tag.getLong("pos")).block == Blocks.BEDROCK) {
+            if (saved(tag).block == Blocks.BEDROCK) {
                 throw new IllegalStateException("a data fixer that fails");
             }
             return tag;
@@ -80,7 +85,7 @@ class FarImportTest {
 
         @Override
         public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
-            Block block = chunks.get(chunk.getLong("pos")).block;
+            Block block = saved(chunk).block;
             CapturedSection section = TestStore.section(chunkX, 2, chunkZ, block, 1);
             if (block == Blocks.BARRIER) {
                 section.indices[4000] = 99;

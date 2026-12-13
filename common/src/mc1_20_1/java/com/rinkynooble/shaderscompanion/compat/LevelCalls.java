@@ -83,6 +83,11 @@ public final class LevelCalls {
         return biomes(level).getTag(tag).isPresent();
     }
 
+    /** Whether a biome has a tag; not while the world's tags aren't there yet. */
+    public static boolean isIn(Holder<Biome> biome, TagKey<Biome> tag) {
+        return biome.is(tag);
+    }
+
     /** The blocks, for reading a block state out of its text. */
     public static HolderLookup<Block> blocks() {
         return BuiltInRegistries.BLOCK.asLookup();
