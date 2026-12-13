@@ -2,8 +2,8 @@ package com.rinkynooble.shaderscompanion.server;
 
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
 import com.rinkynooble.shaderscompanion.compat.ServerCalls;
+import com.rinkynooble.shaderscompanion.far.ChunkSource;
 import com.rinkynooble.shaderscompanion.far.ColumnWire;
-import com.rinkynooble.shaderscompanion.far.SavedChunks;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
@@ -68,7 +68,7 @@ final class ShareSession {
     /** Read by the worker, which leaves out what an older epoch asked for. */
     volatile int epoch;
     ResourceKey<Level> dimension;
-    SavedChunks saved;
+    ChunkSource saved;
     /** What the last hello offered. */
     Terms terms;
     boolean accepted;
@@ -132,7 +132,7 @@ final class ShareSession {
     }
 
     /** A new hello: everything of the level before is let go (what the worker still sends back carries the old epoch). */
-    void reset(ServerPlayer player, SavedChunks saved, Terms terms) {
+    void reset(ServerPlayer player, ChunkSource saved, Terms terms) {
         this.player = player;
         this.epoch++;
         this.dimension = player.level().dimension();
@@ -164,6 +164,11 @@ final class ShareSession {
         wanted.clear();
         wantedStamps.clear();
         ready.clear();
+    }
+
+    /** Whether the reply came so lately that the game's own chunks are still loading: nothing is offered or sent yet. */
+    boolean starting(long now) {
+        return now - acceptedAt < START_DELAY;
     }
 
     /** Takes the player's place (each tick). */

@@ -13,9 +13,11 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.Holder;
 import net.minecraft.core.IdMap;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
@@ -32,11 +34,11 @@ public final class SavedChunks implements ChunkSource {
     public final ServerLevel level;
     private final ChunkMap chunkMap;
     private final RegionFolder regions;
-    public final int minSection;
-    public final int sectionCount;
+    private final int minSection;
+    private final int sectionCount;
     private final ChunkDecoder decoder;
     /** The level's biome ids, as its chunk packets send them (the far terrain's columns use the same). */
-    public final IdMap<Holder<Biome>> biomeIds;
+    private final IdMap<Holder<Biome>> biomeIds;
     /** Complete chunks that say they have no light before {@link #unlit} can tell. */
     private static final int UNLIT_CHUNKS = 200;
     private int lit;
@@ -51,6 +53,11 @@ public final class SavedChunks implements ChunkSource {
         this.sectionCount = level.getSectionsCount();
         this.biomeIds = LevelCalls.biomes(level).asHolderIdMap();
         this.decoder = new ChunkDecoder(minSection, sectionCount, level.dimensionType().hasSkyLight(), level.registryAccess());
+    }
+
+    @Override
+    public ResourceKey<Level> dimension() {
+        return level.dimension();
     }
 
     @Override
@@ -103,6 +110,11 @@ public final class SavedChunks implements ChunkSource {
     @Override
     public List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors) {
         return decoder.decode(chunk, chunkX, chunkZ, generation, errors);
+    }
+
+    @Override
+    public byte[] pack(List<CapturedSection> sections, boolean hide) {
+        return ColumnWire.encode(sections, minSection, sectionCount, biomeIds, hide);
     }
 
     /**

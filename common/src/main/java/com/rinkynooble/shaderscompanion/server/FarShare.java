@@ -33,22 +33,16 @@ import net.minecraft.world.level.storage.LevelResource;
  * hello (with the world's id, whether the level is shared and the limits), and another whenever the settings that decide
  * those change ({@link #terms}), which ends what was being sent; a client that takes it replies, and from then
  * on its {@link ShareSession} offers it the saved columns within its radius nearest first, then what the server saves
- * new or changed, and sends the ones it wants within its window and both rate limits ({@link #tick}; the sessions take
- * turns at the total limit, a different one first each tick). The heavy part (region tables, reading, packing) runs on
+ * new or changed, and sends the ones it wants within its window and both rate limits ({@link ShareTurns}). The heavy part (region tables, reading, packing) runs on
  * {@link ShareWorker}; the server thread only keeps the books. The host of a LAN world is never sent anything (its own
  * game reads the save itself).
  */
 public final class FarShare implements FarNet.ServerSide {
     private static MinecraftServer server;
     private static String worldId;
-    private static ShareWorker worker;
+    private static ShareTurns turns;
     private static final Map<UUID, ShareSession> sessions = new HashMap<>();
     private static final Map<ResourceKey<Level>, SavedChunks> saved = new HashMap<>();
-    private static double totalTokens;
-    private static long lastTotalRefill;
-    /** The sessions in this tick's order, and where the next tick starts in it. */
-    private static final List<ShareSession> order = new ArrayList<>();
-    private static int firstInOrder;
     private static boolean warnedProtocol;
     /** The dimensions never shared, and the setting's value they were read from. */
     private static Set<String> excluded = Set.of();
@@ -69,17 +63,17 @@ public final class FarShare implements FarNet.ServerSide {
     public static void serverStarted(MinecraftServer started) {
         server = started;
         worldId = null;
-        worker = new ShareWorker();
+        turns = new ShareTurns(new Game(), new ShareWorker());
         excludedFrom = null;
         sessions.clear();
         saved.clear();
     }
 
     public static void serverStopping() {
-        if (worker != null) {
-            worker.stop();
+        if (turns != null) {
+            turns.worker.stop();
         }
-        worker = null;
+        turns = null;
         sessions.clear();
         saved.clear();
         server = null;
@@ -131,7 +125,7 @@ public final class FarShare implements FarNet.ServerSide {
 
     /** A player entered a level, or what is shared there changed: a new session epoch, and the hello (to games with the mod; never the LAN host). */
     private static void hello(ServerPlayer player) {
-        if (server == null || worker == null || ServerCalls.isHost(server, player) || !FarNet.present(player)) {
+        if (server == null || turns == null || ServerCalls.isHost(server, player) || !FarNet.present(player)) {
             return;
         }
         ServerLevel level = ServerCalls.level(player);
@@ -182,7 +176,7 @@ public final class FarShare implements FarNet.ServerSide {
         session.window = Math.max(64, Math.min(message.windowKb(), 8192)) * 1024L;
         session.acceptedAt = System.nanoTime();
         session.lastRefill = session.acceptedAt;
-        plan(session);
+        turns.plan(session);
         if (!session.logged) {
             session.logged = true;
             ShadersCompanion.LOGGER.info("Shaders Companion far share: sharing far terrain with {} (radius {} chunks, {} KB a second)", ServerCalls.name(player),
@@ -215,13 +209,6 @@ public final class FarShare implements FarNet.ServerSide {
         }
     }
 
-    private static void plan(ShareSession session) {
-        session.planning = true;
-        session.planCenterX = session.chunkX;
-        session.planCenterZ = session.chunkZ;
-        worker.plan(session, session.epoch, session.saved, session.planCenterX, session.planCenterZ, session.radius);
-    }
-
     /** A chunk was saved (the server thread): a complete chunk is offered to the players for whom it is far terrain. */
     public static void chunkSaved(ServerLevel level, ChunkAccess chunk) {
         if (server == null || sessions.isEmpty() || !ShareConfig.UPDATES.get() || !LevelCalls.isFull(chunk) || !server.isSameThread()) {
@@ -237,110 +224,42 @@ public final class FarShare implements FarNet.ServerSide {
         }
     }
 
-    /** Each server tick: a new hello where the settings changed what is shared, then plans, offers, reads and sends, every session in turn. */
+    /** Each server tick. */
     public static void serverTick() {
-        if (server == null || worker == null || sessions.isEmpty()) {
-            return;
+        if (server != null && turns != null && !sessions.isEmpty()) {
+            turns.tick(sessions.values(), System.nanoTime(), (int) (System.currentTimeMillis() / 1000L));
         }
-        long now = System.nanoTime();
-        long totalRate = ShareConfig.KBPS_TOTAL.get() * 1024L;
-        if (totalRate > 0) {
-            totalTokens = Math.min(totalRate, totalTokens + totalRate * ((now - lastTotalRefill) / 1.0e9));
-        } else {
-            // No total limit: nothing is drawn from it (a limit set later starts from empty, not from a debt)
-            totalTokens = 0;
-        }
-        lastTotalRefill = now;
-        int viewDistance = server.getPlayerList().getViewDistance();
-        int nowSeconds = (int) (System.currentTimeMillis() / 1000L);
-        boolean hide = ShareConfig.HIDE_ENCLOSED.get();
-        // A different session first each tick, so the total rate limit doesn't always serve the same players
-        order.clear();
-        order.addAll(sessions.values());
-        int count = order.size();
-        int first = Math.floorMod(firstInOrder++, count);
-        for (int i = 0; i < count; i++) {
-            ShareSession session = order.get((first + i) % count);
-            if (session.player.isRemoved()) {
-                continue;
-            }
-            if (!session.terms.equals(terms(session.dimension))) {
-                hello(session.player);
-            }
-            if (!session.accepted) {
-                continue;
-            }
-            session.moved();
-            tick(session, now, nowSeconds, viewDistance, hide, totalRate);
-        }
-        order.clear();
     }
 
-    private static void tick(ShareSession session, long now, int nowSeconds, int viewDistance, boolean hide, long totalRate) {
-        session.ticked++;
-        // The worker's plans (the newest one wins)
-        ShareSession.Plan plan;
-        while ((plan = session.plans.poll()) != null) {
-            if (plan.epoch() == session.epoch) {
-                session.newPlan(plan);
+    /** The game as the server tick sees it. */
+    private static final class Game implements ShareTurns.Game {
+        @Override
+        public boolean locate(ShareSession session) {
+            if (session.player.isRemoved()) {
+                return false;
             }
+            session.moved();
+            return true;
         }
-        if (!session.planning && Math.max(Math.abs(session.chunkX - session.planCenterX), Math.abs(session.chunkZ - session.planCenterZ)) > ShareSession.REPLAN_CHUNKS) {
-            plan(session);
+
+        @Override
+        public ShareSession.Terms terms(ShareSession session) {
+            return FarShare.terms(session.dimension);
         }
-        if (now - session.acceptedAt < ShareSession.START_DELAY) {
-            return;
+
+        @Override
+        public void hello(ShareSession session) {
+            FarShare.hello(session.player);
         }
-        // The next offer once the last is answered (or given up: its columns are offered again) and the wanted backlog
-        // is small
-        if (session.offerOut() && now - session.offerSentAt > ShareSession.OFFER_TIMEOUT) {
-            session.offerTimedOut();
+
+        @Override
+        public void send(ShareSession session, FarNet.Message message) {
+            FarNet.send(session.player, message);
         }
-        if (!session.offerOut() && session.wanted.size() < ShareSession.MAX_WANTED - FarNet.MAX_OFFER) {
-            FarNet.Offer offer = session.nextOffer(viewDistance, nowSeconds);
-            if (offer != null) {
-                session.offerSentAt = now;
-                FarNet.send(session.player, offer);
-            }
-        }
-        // Reads: a few a player, a few in all, while little waits to be sent
-        while (!session.wanted.isEmpty() && session.reads.get() < ShareSession.MAX_READS && worker.reads.get() < ShareWorker.MAX_READS
-                && session.ready.size() < ShareSession.MAX_READY) {
-            worker.pack(session, session.epoch, session.saved, session.wanted.dequeueLong(), session.wantedStamps.dequeueInt(), hide);
-        }
-        // Sends: within the window and both rate limits (a column may overdraw them once)
-        session.tokens = Math.min(session.bytesPerSecond, session.tokens + session.bytesPerSecond * ((now - session.lastRefill) / 1.0e9));
-        session.lastRefill = now;
-        ShareSession.Ready ready;
-        while ((ready = session.ready.peek()) != null) {
-            if (ready.epoch() != session.epoch) {
-                session.ready.poll();
-                continue;
-            }
-            if (ready.data() == ShareWorker.NOT_READ) {
-                session.ready.poll();
-                session.notOffered(ready.pos(), ready.stamp());
-                session.notRead++;
-                continue;
-            }
-            int size = ready.data().length + 16;
-            if (session.inFlight > 0 && session.inFlight + size > session.window || session.tokens <= 0 || totalRate > 0 && totalTokens <= 0) {
-                break;
-            }
-            session.ready.poll();
-            FarNet.send(session.player, new FarNet.Column(session.epoch, net.minecraft.world.level.ChunkPos.getX(ready.pos()), net.minecraft.world.level.ChunkPos.getZ(ready.pos()),
-                    ready.stamp(), ready.data()));
-            session.tokens -= size;
-            if (totalRate > 0) {
-                totalTokens -= size;
-            }
-            session.inFlight += size;
-            session.bytesSent += size;
-            if (ready.data().length == 0) {
-                session.notComplete++;
-            } else {
-                session.columnsSent++;
-            }
+
+        @Override
+        public int viewDistance() {
+            return server.getPlayerList().getViewDistance();
         }
     }
 
@@ -359,9 +278,10 @@ public final class FarShare implements FarNet.ServerSide {
     /** The {@code /farshare} lines: the settings, the worker and each player's session. */
     static String[] status() {
         List<String> lines = new ArrayList<>();
-        if (server == null || worker == null) {
+        if (server == null || turns == null) {
             return new String[]{"Far terrain sharing: no server running"};
         }
+        ShareWorker worker = turns.worker;
         lines.add(String.format("Far terrain sharing: %s; radius %d chunks, %d KB/s a player, %s in all; updates %s; enclosed blocks %s",
                 sharing() ? "on" : "off" + (server.isDedicatedServer() ? "" : " (a singleplayer world shares only while open to LAN)"), ShareConfig.RADIUS.get(),
                 ShareConfig.KBPS_PER_PLAYER.get(), ShareConfig.KBPS_TOTAL.get() == 0 ? "no limit" : ShareConfig.KBPS_TOTAL.get() + " KB/s",

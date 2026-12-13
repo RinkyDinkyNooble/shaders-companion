@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.rinkynooble.shaderscompanion.compat.Nbt;
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import com.rinkynooble.shaderscompanion.far.ChunkSource;
+import com.rinkynooble.shaderscompanion.far.ColumnWire;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.List;
 import java.util.Map;
@@ -10,12 +11,14 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentSkipListMap;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 /** Saved chunks of one section each, and what goes wrong with some of them. */
-public final class TestWorld implements ChunkSource {
+public class TestWorld implements ChunkSource {
     record Chunk(Block block, int written) {
     }
 
@@ -24,6 +27,16 @@ public final class TestWorld implements ChunkSource {
 
     public void save(int x, int z, Block block, int written) {
         chunks.put(Node.columnKey(x, z), new Chunk(block, written));
+    }
+
+    @Override
+    public ResourceKey<Level> dimension() {
+        return Level.OVERWORLD;
+    }
+
+    @Override
+    public byte[] pack(List<CapturedSection> sections, boolean hide) {
+        return ColumnWire.encode(sections, TestStore.MIN_Y >> 4, TestStore.SECTIONS, TestStore.BIOMES, hide);
     }
 
     @Override

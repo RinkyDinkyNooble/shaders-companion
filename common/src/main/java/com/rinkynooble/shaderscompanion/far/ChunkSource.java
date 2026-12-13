@@ -6,8 +6,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
-/** The saved chunks of one dimension, as the client's import reads them ({@link SavedChunks} in the game). */
+/** The saved chunks of one dimension, as the client's import and the server's sharing read them ({@link SavedChunks} in the game). */
 public interface ChunkSource {
     /** What {@link #check} found. */
     enum Status {
@@ -24,6 +26,8 @@ public interface ChunkSource {
     interface StampSink {
         void accept(long chunk, int writtenSeconds);
     }
+
+    ResourceKey<Level> dimension();
 
     /** The region files there are, as ChunkPos longs of their coordinates: a chunk of any other was never saved. */
     LongOpenHashSet regions() throws IOException;
@@ -45,4 +49,7 @@ public interface ChunkSource {
 
     /** The sections of a saved chunk; those that fail to decode are left out and counted in {@code errors[0]}. */
     List<CapturedSection> decode(CompoundTag chunk, int chunkX, int chunkZ, int generation, int[] errors);
+
+    /** A chunk's sections packed for sending ({@link ColumnWire#encode}). */
+    byte[] pack(List<CapturedSection> sections, boolean hide);
 }
