@@ -105,4 +105,18 @@ class ShadowCascadeTest {
         assertTrue((cascade.backFaces() & 1) != 0 && (cascade.backFaces() & 2) == 0);
         assertEquals(3, Integer.bitCount(cascade.backFaces()));
     }
+
+    /** What didn't get into it the last time gets there the next: nothing else may ever make it due again. */
+    @Test
+    void anIncompleteOneIsDrawnAgain() {
+        double[] light = light(new Random(61));
+        ShadowCascade cascade = new ShadowCascade(512, 30);
+        cascade.place(light, 0, 80, 0, RANGE, SIZE, 1, 1);
+        assertNull(cascade.due(light, 0, 80, 0, RANGE, SIZE, 1000, 1));
+        cascade.incomplete();
+        assertTrue(cascade.valid(), "still read meanwhile");
+        assertNotNull(cascade.due(light, 0, 80, 0, RANGE, SIZE, 2, 1));
+        cascade.place(light, 0, 80, 0, RANGE, SIZE, 2, 1);
+        assertNull(cascade.due(light, 0, 80, 0, RANGE, SIZE, 1000, 1));
+    }
 }

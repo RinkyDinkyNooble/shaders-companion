@@ -43,8 +43,8 @@ final class FarShadow {
     /** Cascade 0's reach around the camera, in blocks (in the light's plane). */
     private static final double NEAR_REACH = 512.0;
     private static final ShadowCascade[] cascades = {new ShadowCascade(NEAR_REACH, 30), new ShadowCascade(Double.MAX_VALUE, 120)};
-    /** The face directions drawn are three at most, each with its own and its border range. */
-    private static final FarCommands commands = new FarCommands("the far shadow map", 1, 1, 6, 2);
+    /** Per cascade, since the far one draws many times as much. The face directions drawn are three at most, each with its own and its border range. */
+    private static final FarCommands[] commands = {new FarCommands("the far shadow map", 1, 1, 6, 2), new FarCommands("the far shadow map", 1, 1, 6, 2)};
 
     private static Program program;
     private static int framebuffer;
@@ -82,11 +82,16 @@ final class FarShadow {
 
     private static float[] update(Vec3 at, FarCamera from, FarGpuBuffers buffers) {
         feature.link();
-        commands.poll(back -> {
-            int cascade = back.tag >> 8;
-            lastQuads[cascade] = FarCommands.counted(back, 0, FarCommands.QUADS);
-            lastNanos[cascade] = back.nanos(0, 1);
-        });
+        for (int c = 0; c < cascades.length; c++) {
+            int cascade = c;
+            commands[c].poll(back -> {
+                lastQuads[cascade] = FarCommands.counted(back, 0, FarCommands.QUADS);
+                lastNanos[cascade] = back.nanos(0, 1);
+                if (commands[cascade].cutShort(back, 0)) {
+                    cascades[cascade].incomplete();
+                }
+            });
+        }
         double[] light = light();
         if (light == null) {
             return null;
@@ -100,7 +105,6 @@ final class FarShadow {
             forget();
         }
         ensureTarget(size);
-        commands.ensure(1, buffers.recordCapacity);
         for (ShadowCascade cascade : cascades) {
             if (cascade.flipped(light)) {
                 // The sun and the moon changed places: both anew, nothing shown until they are
@@ -173,7 +177,9 @@ final class FarShadow {
             program = new Program("far shadow", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_shadow.vsh", FarGl.DEFINES),
                     Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_shadow.fsh"));
         }
-        commands.readback.begin(1 | c << 8);
+        FarCommands commands = FarShadow.commands[c];
+        commands.ensure(1, buffers.recordCapacity);
+        commands.readback.begin(1);
         commands.readback.stamp(0);
         commands.select(0, FarSelection.shadow(from, cascades[c].sides(), cascades[c].backFaces()), buffers);
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
@@ -235,14 +241,16 @@ final class FarShadow {
             framebuffer = 0;
             framebufferSize = 0;
         }
-        commands.delete();
+        for (FarCommands each : commands) {
+            each.delete();
+        }
         FarTextures.ensureShadowSize(1, 1);
         forget();
     }
 
     /** Video memory of the map and the shadow pass's commands, in bytes. */
     static long bytes() {
-        return FarTextures.shadowBytes() + commands.bytes();
+        return FarTextures.shadowBytes() + commands[0].bytes() + commands[1].bytes();
     }
 
     /** The status line's part, or "" while the pack doesn't bind the map. */

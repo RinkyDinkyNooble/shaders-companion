@@ -20,6 +20,8 @@ final class ShadowCascade {
     private final int uploadFrames;
 
     private boolean valid;
+    /** Part of it is missing. */
+    private boolean incomplete;
     private final double[] light = new double[9];
     private double cameraX;
     private double cameraY;
@@ -51,6 +53,11 @@ final class ShadowCascade {
         valid = false;
     }
 
+    /** Not all of what it was last drawn with got there: it can be read, but is drawn again soon. */
+    void incomplete() {
+        incomplete = true;
+    }
+
     private double extent(int range) {
         return Math.min(mostReach, range) * (1.0 + MOVE_SHARE);
     }
@@ -70,6 +77,9 @@ final class ShadowCascade {
     String due(double[] now, double x, double y, double z, int range, int size, long frame, long uploads) {
         if (!valid) {
             return "new";
+        }
+        if (incomplete) {
+            return "incomplete";
         }
         if (FarCamera.distance(x - cameraX, y - cameraY, z - cameraZ) > Math.min(mostReach, range) * MOVE_SHARE) {
             return "moved";
@@ -104,6 +114,7 @@ final class ShadowCascade {
         drawnFrame = frame;
         uploadsAt = uploads;
         valid = true;
+        incomplete = false;
     }
 
     /** The four planes of its sides for camera-relative positions (inside where dot(xyz, p) + w >= 0). */

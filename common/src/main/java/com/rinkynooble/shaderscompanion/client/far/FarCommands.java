@@ -23,8 +23,9 @@ import org.lwjgl.opengl.GL46C;
  * every record.
  * <p>
  * Where a draw can't take its count from a buffer ({@link FarGl#countFromGpu}), the commands are zeroed first and more
- * are drawn than there are: twice as many as the last frames had, not the whole region. A view that suddenly sees more
- * than that misses the rest for the few frames until the counters are back.
+ * are drawn than there are ({@link Estimate}). A view that suddenly sees more than that misses the rest until the
+ * counters are back; {@link #cutShort} tells whoever keeps what was drawn. Uses whose counts have nothing to do with each
+ * other need a FarCommands each.
  * Render thread; the caller saves the GL state ({@link FarGlState}).
  */
 final class FarCommands {
@@ -34,6 +35,34 @@ final class FarCommands {
     private static final int LEAST_COMMANDS = 4096;
     static final int NODES = 4;
     static final int QUADS = 5;
+    /** Without a count from the GPU: the commands of a region that were drawn (0: as many as there are). */
+    private static final int DRAWN = 6;
+
+    /** How many commands of a region are drawn where a draw can't take their number from the GPU: twice as many as the last frames had. */
+    static final class Estimate {
+        private int capacity;
+        private int commands;
+        private boolean counted;
+
+        /** The regions hold this many now, and nothing is known of how many they need: all are drawn. */
+        void start(int capacity) {
+            this.capacity = capacity;
+            commands = capacity;
+            counted = false;
+        }
+
+        /** A frame came back, with this many commands in the fullest region. */
+        void count(long most) {
+            long wanted = Math.max(LEAST_COMMANDS, 2 * most);
+            // Up at once, down slowly, but for the first time
+            commands = (int) Math.min(capacity, counted ? Math.max(wanted, commands - commands / 64) : wanted);
+            counted = true;
+        }
+
+        int commands() {
+            return commands;
+        }
+    }
 
     private final String what;
     private final int mostViews;
@@ -46,8 +75,7 @@ final class FarCommands {
     private int slices;
     /** Commands a region holds, a multiple of 64 (a slice then starts at any storage buffer offset alignment up to 256 bytes). */
     private int capacity;
-    /** Without a count from the GPU: the commands of a region that are zeroed and drawn. */
-    private int drawn;
+    private final Estimate estimate = new Estimate();
 
     /**
      * @param what      what it draws, for messages
@@ -69,7 +97,7 @@ final class FarCommands {
         if (counters == 0) {
             counters = GpuMemory.buffer("the counters of " + what, (long) mostViews * COUNTER_STRIDE, GL15C.GL_DYNAMIC_DRAW);
         }
-        int wanted = (Math.max(LEAST_COMMANDS, records * share) + 63) / 64 * 64;
+        int wanted = regionSize(records, share);
         int wantedSlices = Math.max(slices, Math.min(views, mostViews));
         if (commands != 0 && wanted == capacity && wantedSlices == slices) {
             return;
@@ -78,7 +106,12 @@ final class FarCommands {
         commands = GpuMemory.buffer("the draw commands of " + what, (long) wantedSlices * regions * wanted * FarGl.COMMAND_BYTES, GL15C.GL_DYNAMIC_DRAW);
         capacity = wanted;
         slices = wantedSlices;
-        drawn = capacity;
+        estimate.start(capacity);
+    }
+
+    /** The commands a region holds for this many records with a share each. */
+    static int regionSize(int records, int share) {
+        return (Math.max(LEAST_COMMANDS, records * share) + 63) / 64 * 64;
     }
 
     int slices() {
@@ -87,9 +120,12 @@ final class FarCommands {
 
     /** Runs a view's selection over the records in the buffers: its commands and counters are then ready to draw. */
     void select(int view, FarSelection selection, FarGpuBuffers buffers) {
-        clear(counters, (long) view * COUNTER_STRIDE, COUNTER_INTS * 4L);
-        for (int region = 0; region < regions && !FarGl.countFromGpu(); region++) {
-            clear(commands, offset(view, region), (long) drawn * FarGl.COMMAND_BYTES);
+        fill(counters, (long) view * COUNTER_STRIDE, COUNTER_INTS * 4L, 0);
+        if (!FarGl.countFromGpu()) {
+            fill(counters, (long) view * COUNTER_STRIDE + DRAWN * 4L, 4, estimate.commands());
+            for (int region = 0; region < regions; region++) {
+                fill(commands, offset(view, region), (long) estimate.commands() * FarGl.COMMAND_BYTES, 0);
+            }
         }
         selection.use(buffers.recordHigh(), capacity);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, buffers.records);
@@ -102,9 +138,9 @@ final class FarCommands {
         GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
     }
 
-    private static void clear(int buffer, long offset, long bytes) {
+    private static void fill(int buffer, long offset, long bytes, int value) {
         GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
-        GL43C.glClearBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, offset, bytes, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, new int[]{0});
+        GL43C.glClearBufferSubData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, offset, bytes, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, new int[]{value});
     }
 
     /** Draws a region of a view's commands with the program, the vertex array and the storage buffers as bound. */
@@ -113,7 +149,7 @@ final class FarCommands {
         if (FarGl.countFromGpu()) {
             GL15C.glBindBuffer(GL46C.GL_PARAMETER_BUFFER, counters);
         }
-        FarGl.multiDraw(offset(view, region), (long) view * COUNTER_STRIDE + region * 4L, FarGl.countFromGpu() ? capacity : drawn);
+        FarGl.multiDraw(offset(view, region), (long) view * COUNTER_STRIDE + region * 4L, FarGl.countFromGpu() ? capacity : estimate.commands());
     }
 
     private long offset(int view, int region) {
@@ -138,19 +174,30 @@ final class FarCommands {
         readback.poll(frame -> {
             long most = 0;
             for (int view = 0; view < (frame.tag & 0xFF); view++) {
-                for (int region = 0; region < regions; region++) {
-                    most = Math.max(most, counted(frame, view, region));
-                }
+                most = Math.max(most, fullest(frame, view));
             }
             if (most > capacity && share < NodeMesh.RANGES) {
                 share = NodeMesh.RANGES;
                 ShadersCompanion.LOGGER.info("Shaders Companion far terrain: {} needed {} draw commands in a region of {}; the regions now hold every range of every node",
                         what, most, capacity);
             }
-            // Up at once, down slowly
-            drawn = (int) Math.min(capacity, Math.max(Math.max(LEAST_COMMANDS, 2 * most), drawn - drawn / 64));
+            estimate.count(most);
             reader.read(frame);
         });
+    }
+
+    private long fullest(GpuReadback.Frame frame, int view) {
+        long most = 0;
+        for (int region = 0; region < regions; region++) {
+            most = Math.max(most, counted(frame, view, region));
+        }
+        return most;
+    }
+
+    /** Whether a view in a frame that came back had more commands than were drawn. */
+    boolean cutShort(GpuReadback.Frame frame, int view) {
+        long drawn = counted(frame, view, DRAWN);
+        return drawn != 0 && fullest(frame, view) > drawn;
     }
 
     private void deleteCommands() {
