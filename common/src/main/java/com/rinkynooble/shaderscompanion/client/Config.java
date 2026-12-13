@@ -126,7 +126,7 @@ public final class Config {
                 .comment("World-space fog (Minecraft 1.20.1 for now), for a shader pack that reads it: the mod keeps where fog is in the world (valleys and water that collect it, rooms and caves outside air doesn't reach, the light there, the hour and weather it forms in; per dimension and biome from config/shaderscompanion-fog.json) and the pack draws and lights it. Off, or for a pack that doesn't read it, the pack draws its own fog. /shaderscompanion fog reload reads the JSON file again.")
                 .define("fog", true);
         FAR_STORE = builder
-                .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader 3. /shaderscompanion far on and far off change this and farTerrain together.")
+                .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);
         FAR_STORE_BUDGET = builder
                 .comment("Most processor time per frame spent copying the world for far terrain, in microseconds. It is used up only while sections wait to be copied: on joining a world, after a teleport or while flying fast.")
@@ -144,7 +144,7 @@ public final class Config {
                 .comment("Far terrain detail: the most pixels one of its voxels may cover before a finer level is used. Lower is sharper and costs more.")
                 .defineInRange("farPixelsPerVoxel", 2, 1, 8);
         FAR_TERRAIN_DEBUG = builder
-                .comment("Show the far terrain in the mod's debug view where the screen shows sky, while the shader pack doesn't draw it itself (a pack that reads it, such as ABZA Shader 3, does; needs farStore). /shaderscompanion far show, far show alone and far hide change this in game.")
+                .comment("Show the far terrain in the mod's debug view where the screen shows sky, while the shader pack doesn't draw it itself (a pack that reads it, such as ABZA Shader, does; needs farStore). /shaderscompanion far show, far show alone and far hide change this in game.")
                 .define("farTerrainDebug", false);
         FAR_GPU_MB = builder
                 .comment("Most video memory for the far terrain's geometry, in MB. The buffer grows to this as terrain is meshed.")
@@ -156,7 +156,7 @@ public final class Config {
                 .comment("Fade the far terrain out over the last tenth of farRange with a pattern the shader pack's TAA smooths into a soft edge (only while the pack jitters it for TAA).")
                 .define("farEdgeFade", true);
         FAR_SHADOW_SIZE = builder
-                .comment("The far terrain's shadow map, drawn while the shader pack reads it (ABZA Shader 3's \"Far terrain shadows\"): pixels along a side of each of its two maps, the near one (512 blocks around you) and the far one (out to farRange). Larger is sharper and takes more video memory (2048: 32 MB).")
+                .comment("The far terrain's shadow map, drawn while the shader pack reads it (ABZA Shader's \"Far terrain shadows\"): pixels along a side of each of its two maps, the near one (512 blocks around you) and the far one (out to farRange). Larger is sharper and takes more video memory (2048: 32 MB).")
                 .defineInRange("farShadowSize", 2048, 512, 4096);
         FAR_TERRAIN_IN_VIEWS = builder
                 .comment("Draw the far terrain into the mod's own views (the cube and the mirror view, which the shader pack's reflections read) while farStore is on and farTerrain isn't off. The views draw it also while a Voxy mod draws the far terrain on screen: nothing else draws far terrain into them.")

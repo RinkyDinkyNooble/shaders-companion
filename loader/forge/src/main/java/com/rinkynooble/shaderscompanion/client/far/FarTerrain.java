@@ -398,7 +398,7 @@ public final class FarTerrain {
         FarRenderer.alone = false;
         return on ? "Far terrain on: the store fills from the chunks you load (in singleplayer also from the world's saved chunks, by itself with farAutoImport, "
                 + "or /shaderscompanion lod import); "
-                + "a shader pack that reads it (ABZA Shader 3) draws it; /shaderscompanion far show shows it without one, in the debug view" : "Far terrain off (what is stored stays on disk)";
+                + "a shader pack that reads it (ABZA Shader) draws it; /shaderscompanion far show shows it without one, in the debug view" : "Far terrain off (what is stored stays on disk)";
     }
 
     /** The {@code far mode auto|companion|off} command: whether the mod's far terrain is drawn (saved in the config). */

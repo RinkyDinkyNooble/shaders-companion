@@ -293,7 +293,7 @@ final class FarGpuBuffers {
         }
         long end = System.nanoTime();
         if (end - now > 4_000_000L) {
-            ShadersCompanion.LOGGER.info("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB){}{}", (end - now) / 1000, meshesUploaded,
+            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: a slow upload frame, {} us for {} meshes ({} KB){}{}", (end - now) / 1000, meshesUploaded,
                     bytes >> 10,
                     recordCapacity != recordsBefore ? ", records grown to " + recordCapacity : "", geometryBytes != geometryBefore ? ", geometry grown" : "");
         }

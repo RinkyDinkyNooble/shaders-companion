@@ -433,7 +433,7 @@ final class FarResidency {
             lastFillMesherCpu = cpu(mesher.thread) - fillMesherCpuStart;
             lastFillWorkerCpu = cpu(Thread.currentThread()) - fillWorkerCpuStart;
             fills++;
-            ShadersCompanion.LOGGER.info("Shaders Companion far terrain: {} resident nodes meshed in {} ms ({} jobs; the mesher's processor {} ms, the worker's {} ms)",
+            ShadersCompanion.LOGGER.debug("Shaders Companion far terrain: {} resident nodes meshed in {} ms ({} jobs; the mesher's processor {} ms, the worker's {} ms)",
                     resident.size(), lastFillNanos / 1_000_000, fillJobs, lastFillMesherCpu / 1_000_000, lastFillWorkerCpu / 1_000_000);
         }
     }

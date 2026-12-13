@@ -230,8 +230,8 @@ final class CloudConfig {
             rule.namespaces().stream().filter(name -> biomes.keySet().stream().noneMatch(id -> id.getNamespace().equals(name))).forEach(name -> unknown.add(name + ":*"));
         }
         if (!unknown.isEmpty()) {
-            ShadersCompanion.LOGGER.info("Shaders Companion clouds: {} in the biome rules of {} match nothing in this world: {}", unknown.size(), profile.dimension,
-                    String.join(", ", unknown));
+            ShadersCompanion.LOGGER.info("Shaders Companion clouds: {} in the biome rules of {} match nothing in this world: {}{}", unknown.size(), profile.dimension,
+                    String.join(", ", unknown.subList(0, Math.min(unknown.size(), 20))), unknown.size() > 20 ? " and more" : "");
         }
     }
 

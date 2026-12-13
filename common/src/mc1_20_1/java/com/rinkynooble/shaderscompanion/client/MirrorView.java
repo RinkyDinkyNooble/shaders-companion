@@ -138,7 +138,7 @@ final class MirrorView {
     static void draw(Vec3 camera, RenderRegionManager regions, boolean behind, boolean farViews) {
         int width = tileWidth * slots;
         if (target.ensureSize(width, tileHeight)) {
-            ShadersCompanion.LOGGER.info("Shaders Companion: mirror view of {} x {} pixels ({} tiles of {} x {})", width, tileHeight, slots, tileWidth, tileHeight);
+            ShadersCompanion.LOGGER.debug("Shaders Companion: mirror view of {} x {} pixels ({} tiles of {} x {})", width, tileHeight, slots, tileWidth, tileHeight);
         }
         if (behind) {
             behindTarget.ensureSize(width, tileHeight);
@@ -178,7 +178,7 @@ final class MirrorView {
         } finally {
             saved.restore();
         }
-        ShadersCompanion.LOGGER.info("Shaders Companion: {} shrunk while unused", mirror ? "mirror view textures" : "mirror view textures behind water and glass");
+        ShadersCompanion.LOGGER.debug("Shaders Companion: {} shrunk while unused", mirror ? "mirror view textures" : "mirror view textures behind water and glass");
     }
 
     private static String describe() {
