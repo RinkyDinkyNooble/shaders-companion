@@ -563,11 +563,7 @@ final class FarGpuBuffers {
         infoUploaded = in;
         biomesUploaded = b;
         stateCount = Math.min(StateColors.resolvedStates(), in.length);
-        int biomesDone = 0;
-        while (biomesDone * 4 + 3 < b.length && b[biomesDone * 4 + 3] != 0) {
-            biomesDone++;
-        }
-        biomeCount = biomesDone;
+        biomeCount = b.length / 4;
     }
 
     private static void upload(int buffer, int[] data) {

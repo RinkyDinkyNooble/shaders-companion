@@ -43,7 +43,7 @@ final class MeshClasses {
 
     /**
      * The far mesher's class of a state with these flags (FarMesher's class comment), with {@link FarMesher#TINTED}
-     * when the state has a tint provider (its faces keep their biome in a mesh's palette) or is water-like, and
+     * when a face of it takes its biome's colour (its faces keep their biome in a mesh's palette) or it is water-like, and
      * {@link FarMesher#TRANSLUCENT} when it is drawn in the translucent pass (water-like ones too).
      */
     static byte classOf(BlockState state, byte f) {
@@ -73,8 +73,7 @@ final class MeshClasses {
         boolean translucent = c == FarMesher.WATER;
         if (!tinted && c != FarMesher.AIR) {
             try {
-                // A tint provider answers without a world (vanilla's give their default colours); none answers -1
-                tinted = net.minecraft.client.Minecraft.getInstance().getBlockColors().getColor(state, null, null, 0) != -1;
+                tinted = FaceColours.biomeTinted(state);
             } catch (Throwable t) {
                 failed(state, t);
                 tinted = true;

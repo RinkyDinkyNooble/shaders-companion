@@ -1,10 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.client.far.StateColors;
+import com.rinkynooble.shaderscompanion.client.far.FaceColours;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Arrays;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
@@ -30,7 +29,7 @@ final class BlockColours {
     private byte[] kind = new byte[0];
     /** Per tinted state: the section its colour was last made for. */
     private int[] madeFor = new int[0];
-    /** The faces (StateColors.faces) and their tint kinds, seventh, of the states whose colour is the biome's. */
+    /** The faces (FaceColours.of) and their tint kinds, seventh, of the states whose colour is the biome's. */
     private final Int2ObjectOpenHashMap<int[]> tintedFaces = new Int2ObjectOpenHashMap<>();
     private final IntArrayList waiting = new IntArrayList();
     private final int[] faces = new int[6];
@@ -127,7 +126,7 @@ final class BlockColours {
                 this.tints[2] = this.level.getBlockTint(this.middle, BiomeColors.WATER_COLOR_RESOLVER);
             }
             int[] known = this.tintedFaces.get(id);
-            this.colour[id] = StateColors.blockColour(known, known[6], this.tints);
+            this.colour[id] = FaceColours.blockColour(known, known[6], this.tints);
             this.madeFor[id] = this.section;
         }
         return this.colour[id];
@@ -160,13 +159,13 @@ final class BlockColours {
         long start = System.nanoTime();
         int kinds = 0;
         try {
-            kinds = StateColors.faces(Minecraft.getInstance(), state, this.faces, 0);
+            kinds = FaceColours.of(state, this.faces, 0);
         } catch (RuntimeException | LinkageError e) {
             // A model or tint provider that needs more than is at hand: grey
             Arrays.fill(this.faces, state.canOcclude() ? 0xFF808080 : 0x55808080);
         }
         if (kinds == 0) {
-            this.colour[id] = StateColors.blockColour(this.faces, 0, this.tints);
+            this.colour[id] = FaceColours.blockColour(this.faces, 0, this.tints);
         } else {
             int[] known = Arrays.copyOf(this.faces, 7);
             known[6] = kinds;
