@@ -7,6 +7,6 @@ import org.junit.jupiter.api.Test;
 class MeshClassesTest {
     @Test
     void aBlockGoneWithItsModIsDrawnAsAir() {
-        assertEquals(FarMesher.AIR, MeshClasses.classOf(null, (byte) 0));
+        assertEquals(VoxelClass.AIR, MeshClasses.classOf(null, (byte) 0));
     }
 }

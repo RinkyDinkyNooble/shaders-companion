@@ -12,7 +12,7 @@ import java.util.ServiceLoader;
  * installed. Each loader's jar provides one implementation (META-INF/services), found when this interface is first used,
  * which can be as early as the mixin config plugin at launch. Events, ticks and commands are wired the other way round:
  * each loader's entry point calls the shared code's handlers. The far terrain channel's transport is the loader's too
- * ({@code Network} on the lines with Minecraft's custom payloads, FarNet's own channel on Forge 1.20.1).
+ * ({@link Network}).
  */
 public interface Platform {
     Platform INSTANCE = load(Platform.class);

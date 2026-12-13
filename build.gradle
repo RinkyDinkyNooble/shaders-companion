@@ -1,5 +1,5 @@
 // Shaders Companion: one build for every Minecraft line and loader (see settings.gradle for the lines and the source
-// layout, README.md and research/HANDOFF.md for the commands). What every loader project shares is configured here,
+// layout, README.md for the commands, PORTING.md for adding a line). What every loader project shares is configured here,
 // then what every NeoForge and every Fabric project shares; Forge 1.20.1's own build.gradle adds its loader plugin,
 // dependencies, metadata, dev runs and jar check, and the other projects' build.gradle files add what only their line
 // needs. Each project builds its jar in its own build/libs, named shaderscompanion-<version>+mc<line>-<loader>.jar, and
@@ -63,6 +63,15 @@ configure(loaderProjects) {
             resources.srcDirs = (folders(common, 'verify', 'verify_') + folders(own, 'verify', 'verify_')).collect { new File(it, 'resources') }
             compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
             runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+        }
+    }
+
+    // The dev checks' mixins, compiled for this line's Java
+    tasks.named('processVerifyResources', ProcessResources).configure {
+        var properties = [java: line.java, mod_version: mod_version]
+        inputs.properties properties
+        filesMatching(['*.mixins.json', 'fabric.mod.json']) {
+            expand properties
         }
     }
 
@@ -144,10 +153,23 @@ configure(loaderProjects) {
     }
 
     // Every -PdevX=value (or -PdevX alone, as "true") for the dev client as the system property shaderscompanion.devX
-    // (common/src/verify reads them; HANDOFF lists them). The loader's dev run adds the flags that do more.
+    // (DevRun and PassProfiler in common/src/verify read them). The loader's dev run adds the flags that do more.
     ext.devFlags = providers.gradlePropertiesPrefixedBy('dev').get()
             .findAll { k, v -> k.length() > 3 && Character.isUpperCase(k.charAt(3)) }
             .collectEntries { k, v -> [(k): v.isEmpty() ? 'true' : v] }
+}
+
+// A line whose JDK isn't there stops the build before anything is compiled, with the way to name it
+gradle.taskGraph.whenReady { graph ->
+    loaderProjects.findAll { project -> graph.allTasks.any { it instanceof JavaCompile && it.project == project } }.each { project ->
+        int version = gradle.mcLines[project.mc_line.toString()].java
+        try {
+            project.javaToolchains.compilerFor(project.java.toolchain).get()
+        } catch (Exception e) {
+            throw new GradleException("Minecraft ${project.mc_line} is compiled with JDK ${version}, which wasn't found. Set the environment variable JDK${version} "
+                    + "to its folder, or name it in ~/.gradle/gradle.properties (see gradle.properties).", e)
+        }
+    }
 }
 
 def irisLoaderProjects = loaderProjects.findAll { it.name in ['neoforge', 'fabric'] }
@@ -261,7 +283,7 @@ configure(irisLoaderProjects.findAll { it.name == 'neoforge' }) {
                     var size = project.property('devSize').toString().split('x')
                     programArguments.addAll('--width', size[0], '--height', size[1])
                 }
-                // -PdevJfr=research/city.jfr: a Java Flight Recorder profile of the run (the path from the repo's root)
+                // -PdevJfr=run/city.jfr: a Java Flight Recorder profile of the run (the path from the repo's root)
                 if (project.hasProperty('devJfr')) {
                     jvmArgument "-XX:StartFlightRecording=filename=${rootProject.file(project.property('devJfr'))},settings=profile"
                 }
@@ -396,13 +418,6 @@ configure(irisLoaderProjects.findAll { it.name == 'fabric' }) {
         if (project.hasProperty('devSize')) {
             var size = project.property('devSize').toString().split('x')
             programArgs.addAll('--width', size[0], '--height', size[1])
-        }
-    }
-
-    tasks.named('processVerifyResources', ProcessResources).configure {
-        inputs.property 'mod_version', mod_version
-        filesMatching('fabric.mod.json') {
-            expand mod_version: mod_version
         }
     }
 

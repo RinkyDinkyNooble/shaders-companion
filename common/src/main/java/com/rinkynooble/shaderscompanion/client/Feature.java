@@ -114,7 +114,7 @@ public final class Feature {
     }
 
     /** Whether the feature waits after an error, or gave up. */
-    boolean failing() {
+    public boolean failing() {
         if (this.failedWith != null && this.failedWith != pack.get()) {
             this.failedWith = null;
             this.retry.hurry();
@@ -202,9 +202,14 @@ public final class Feature {
     /** {@code /shaderscompanion on}: every feature that failed starts over, and says so again if it fails again. */
     static void turnedOn() {
         for (Feature feature : ALL) {
-            feature.retry.startOver();
-            feature.error = null;
-            feature.told = false;
+            feature.startOver();
         }
+    }
+
+    /** The player turns this feature on: as if it had never failed. */
+    public void startOver() {
+        this.retry.startOver();
+        this.error = null;
+        this.told = false;
     }
 }

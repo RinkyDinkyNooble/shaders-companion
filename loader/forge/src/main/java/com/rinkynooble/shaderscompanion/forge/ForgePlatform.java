@@ -1,8 +1,11 @@
 package com.rinkynooble.shaderscompanion.forge;
 
+import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.platform.Network;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.loading.FMLConfig;
 import net.minecraftforge.fml.loading.FMLLoader;
@@ -10,8 +13,8 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.fml.loading.LoadingModList;
 import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
 
-/** {@link Platform} on Forge (META-INF/services). */
-public final class ForgePlatform implements Platform {
+/** {@link Platform} on Forge (META-INF/services), with the far terrain channel's transport ({@link Network}, {@link FarChannel}). */
+public final class ForgePlatform implements Platform, Network {
     @Override
     public String loaderName() {
         return "Forge";
@@ -63,5 +66,20 @@ public final class ForgePlatform implements Platform {
     private static ModFileInfo modFile(String modId) {
         LoadingModList mods = LoadingModList.get();
         return mods == null ? null : mods.getModFileById(modId);
+    }
+
+    @Override
+    public void sendToPlayer(ServerPlayer player, FarNet.Message message) {
+        FarChannel.sendToPlayer(player, message);
+    }
+
+    @Override
+    public void sendToServer(FarNet.Message message) {
+        FarChannel.sendToServer(message);
+    }
+
+    @Override
+    public boolean hasChannel(ServerPlayer player) {
+        return FarChannel.isPresent(player);
     }
 }

@@ -2,7 +2,9 @@ package com.rinkynooble.shaderscompanion.neoforge;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import com.rinkynooble.shaderscompanion.server.FarShare;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -10,6 +12,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -29,6 +32,11 @@ public final class ShadersCompanionNeoForge {
         modBus.addListener(ShadersCompanionNeoForge::registerPayloads);
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> FarShare.serverStarted(event.getServer()));
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> FarShare.serverStopping());
+        NeoForge.EVENT_BUS.addListener((LevelEvent.Unload event) -> {
+            if (event.getLevel() instanceof ServerLevel level) {
+                FarShare.levelUnloaded(level);
+            }
+        });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) {
                 FarShare.playerEnteredLevel(player);
@@ -74,12 +82,12 @@ public final class ShadersCompanionNeoForge {
      */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(Integer.toString(FarNet.PROTOCOL)).executesOn(HandlerThread.NETWORK).optional();
-        registrar.playBidirectional(FarNet.TYPE, FarNet.CODEC, ShadersCompanionNeoForge::handleOnServer);
+        registrar.playBidirectional(FarPayload.TYPE, FarPayload.CODEC, ShadersCompanionNeoForge::handleOnServer);
     }
 
-    private static void handleOnServer(FarNet.Payload payload, IPayloadContext context) {
+    private static void handleOnServer(FarPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
-            context.enqueueWork(() -> FarNet.toServer(player, payload));
+            context.enqueueWork(() -> FarNet.toServer(player, payload.message()));
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.rinkynooble.shaderscompanion.forge;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import com.rinkynooble.shaderscompanion.server.FarShare;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,14 +18,14 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 
 /**
- * Forge's entry point: the far terrain channel ({@link FarNet}, Forge's own on 1.20.1), the shared start
+ * Forge's entry point: the far terrain channel ({@link FarChannel}), the shared start
  * ({@link ShadersCompanion#init}), and Forge's events wired to the shared handlers (the server's here, the client's in
  * {@link ForgeClient}, behind the dist check, so a dedicated server never loads a client class).
  */
 @Mod(ShadersCompanion.MOD_ID)
 public final class ShadersCompanionForge {
     public ShadersCompanionForge() {
-        FarNet.register();
+        FarChannel.register();
         ShadersCompanion.init();
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onServerStarted);
         MinecraftForge.EVENT_BUS.addListener(ShadersCompanionForge::onServerStopping);

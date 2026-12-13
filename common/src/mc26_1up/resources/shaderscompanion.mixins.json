@@ -9,6 +9,7 @@
   ],
   "client": [
     "AoFaceDataMixin",
+    "BiomeManagerAccessor",
     "ClientChunkCacheMixin",
     "ClientLevelMixin",
     "EntityRenderDispatcherMixin",

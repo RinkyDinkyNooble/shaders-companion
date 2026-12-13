@@ -35,7 +35,7 @@ legacyForge {
                 var size = project.property('devSize').toString().split('x')
                 programArguments.addAll('--width', size[0], '--height', size[1])
             }
-            // -PdevJfr=research/city.jfr: a Java Flight Recorder profile of the run (the path from the repo's root)
+            // -PdevJfr=run/city.jfr: a Java Flight Recorder profile of the run (the path from the repo's root)
             if (project.hasProperty('devJfr')) {
                 jvmArgument "-XX:StartFlightRecording=filename=${rootProject.file(project.property('devJfr'))},settings=profile"
             }
@@ -56,9 +56,9 @@ mixin {
 }
 
 repositories {
-    // Oculus, Embeddium and the dev runs' other mods are read from the repo's libs/ (see README)
+    // The mods a dev run can load besides (tools/libs.py)
     flatDir { dir rootProject.file('libs') }
-    // TaCZ 1.2 for Forge 1.20.1 (TaczGunVboMixin), from the Modrinth maven: maven.modrinth:<project>:<version id>
+    // Oculus, Embeddium and TaCZ 1.2, from the Modrinth maven: maven.modrinth:<project>:<version id>
     exclusiveContent {
         forRepository {
             maven {
@@ -70,6 +70,25 @@ repositories {
             includeGroup 'maven.modrinth'
         }
     }
+    // One file of a Modrinth version, <project id>:<file name>:<version id>: TaCZ 1.1.8 beside 1.2, which to the maven
+    // above are two versions of one module, so that Gradle would take only the newer
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'ModrinthFiles'
+                url = 'https://cdn.modrinth.com/data'
+                patternLayout {
+                    artifact '[organisation]/versions/[revision]/[module].[ext]'
+                }
+                metadataSources {
+                    artifact()
+                }
+            }
+        }
+        filter {
+            includeGroup 'SzzJttH8'
+        }
+    }
 }
 
 // -PdevTacz=1.2: the dev run loads TaCZ 1.2.0-hotfix (see the dependencies) instead of 1.1.8.
@@ -79,57 +98,49 @@ dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     // Compiled against, and loaded in the dev runs (remapped to official names). Never packed into this mod's jar.
-    modImplementation "local:oculus:${oculus_version}"
-    modImplementation "local:embeddium:${embeddium_version}"
+    modImplementation "maven.modrinth:oculus:${oculus_modrinth}"
+    modImplementation "maven.modrinth:embeddium:${embeddium_modrinth}"
     // TaCZ is optional too: compiled against so the mixin processor finds its first-person gun renderer
-    // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz. 1.1.8 (the
-    // ABZA modpack's) for the first-person mixins, then 1.2.0-hotfix for TaczGunVboMixin's static gun mesh renderer,
-    // which 1.1.8 doesn't have (the other classes resolve to 1.1.8's, which comes first).
-    modCompileOnly "local:tacz:1.1.8"
-    modCompileOnly "maven.modrinth:timeless-and-classics-zero:${tacz12_version}"
-    // -PdevChunky: the user's Chunky (libs/chunky-1.3.146.jar, the instance's Chunky-1.3.146.jar), for pre-generating the
-    // far scene's world (-PdevFarChunky=R).
+    // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz. 1.1.8 for
+    // the first-person mixins, then 1.2.0-hotfix for TaczGunVboMixin's static gun mesh renderer, which 1.1.8 doesn't
+    // have (the other classes resolve to 1.1.8's, which comes first).
+    modCompileOnly "SzzJttH8:${tacz11_file}:${tacz11_modrinth}"
+    modCompileOnly "maven.modrinth:timeless-and-classics-zero:${tacz12_modrinth}"
+    // The other mods a dev run can load, from libs/ (python tools/libs.py says which jars, from where and how they are
+    // prepared), one flag each:
+    // -PdevChunky: Chunky, for generating a world beforehand
     if (project.hasProperty('devChunky')) {
         modRuntimeOnly "local:chunky:1.3.146"
     }
-    // -PdevFurniture: the user's Modern Furniture Forked (libs/modern-furniture-fixed-1.0.2.jar from the instance's mods),
-    // for airy furniture shapes such as the bathroom radiator (-PdevOutlineBlock=mdm:bathroom_radiator[part=main]).
+    // -PdevFurniture: Modern Furniture Forked, for airy shapes
     if (project.hasProperty('devFurniture')) {
         modRuntimeOnly "local:modern-furniture-fixed:1.0.2"
     }
-    // -PdevBlockz: Better Blockz and Lathe (libs/betterblockz-0.2.10.jar and libs/lathe-0.3.0.jar from the instance's
-    // mods), the blocks of the user's buildings: lit "stone" blocks beside Lathe's tinted glass slabs, and nearly
-    // every Better Blockz block sounding like metal.
+    // -PdevBlockz: Better Blockz and Lathe, for lit "stone" blocks and tinted glass slabs
     if (project.hasProperty('devBlockz')) {
         modRuntimeOnly "local:betterblockz:0.2.10"
         modRuntimeOnly "local:lathe:0.3.0"
     }
-    // -PdevTfth: The Flesh That Hates (libs/tfth-1.1b.jar, the instance's "TFTH 1.1b.jar" renamed) and GeckoLib, for its
-    // pus: a modded liquid with no fog, no fluid tag and a solid render layer (the fluids scene)
+    // -PdevTfth: The Flesh That Hates and GeckoLib, for a modded liquid with no fog, no fluid tag and a solid render layer
     if (project.hasProperty('devTfth')) {
         modRuntimeOnly "local:tfth:1.1b"
         if (!project.hasProperty('devSbw')) {
             modRuntimeOnly "local:geckolib:4.8.4"
         }
     }
-    // -PdevMek: Mekanism and Mekanism Generators (libs/mekanism-10.4.16.80.jar and libs/mekanismgenerators-10.4.16.80.jar,
-    // the instance's Mekanism-1.20.1-10.4.16.80.jar and MekanismGenerators-1.20.1-10.4.16.80.jar renamed): machines
-    // drawn partly by block entity renderers, for the material system's inference (the machines scene).
+    // -PdevMek: Mekanism and its generators, for machines drawn partly by block entity renderers
     if (project.hasProperty('devMek')) {
         modRuntimeOnly "local:mekanism:10.4.16.80"
         modRuntimeOnly "local:mekanismgenerators:10.4.16.80"
     }
-    // -PdevEyes: Flerovium, Entity Texture Features and Entity Model Features (libs/flerovium-1.2.19.jar,
-    // libs/entitytexturefeatures-7.2.7.jar, libs/entitymodelfeatures-3.3.12.jar, made from the instance's jars with
-    // research/tools/devmod.py), for glowing parts under Flerovium (the eyes scene).
+    // -PdevEyes: Flerovium, Entity Texture Features and Entity Model Features, for glowing parts of mobs
     if (project.hasProperty('devEyes')) {
         modRuntimeOnly "local:flerovium:1.2.19"
         modRuntimeOnly "local:entitytexturefeatures:7.2.7"
         modRuntimeOnly "local:entitymodelfeatures:3.3.12"
     }
-    // Superb Warfare is loaded in dev runs only with -PdevSbw (the boat scene): its jar without the nested ones, and
-    // the mods it needs (SimpleBedrockModel, GeckoLib, Curios, Cloth Config, Ponder, Flywheel) remapped, its script
-    // library as it is. Kotlin for Forge goes in run/mods. HANDOFF "Build and test" says where each jar comes from.
+    // -PdevSbw: Superb Warfare and the mods it needs, its script library as it is (it also needs Kotlin for Forge in
+    // run/mods)
     if (project.hasProperty('devSbw')) {
         modRuntimeOnly "local:superbwarfare:0.8.9.2"
         modRuntimeOnly "local:simplebedrockmodel:${devTacz12 ? '2.6.3' : '2.5.1'}"
@@ -140,30 +151,19 @@ dependencies {
         modRuntimeOnly "local:flywheel:1.0.5"
         additionalRuntimeClasspath files(rootProject.file('libs/rhino-1.8.1-SNAPSHOT.jar'))
     }
-    // -PdevBlocks: Lathe and BetterBlockZ (libs/lathe-0.3.0.jar, libs/betterblockz-0.2.10.jar from the instance's mods),
-    // for the street scene's shop window built from the user's own glass and frame blocks.
-    if (project.hasProperty('devBlocks')) {
-        modRuntimeOnly "local:lathe:0.3.0"
-        modRuntimeOnly "local:betterblockz:0.2.10"
-    }
-    // -PdevSbwFix=1.1.1: the user's Superb Warfare Performance Fix too, libs/superbwarfareperformancefix-<version>.jar
-    // (copied from ../superbwarfare-performance-patch/build/libs), for checking its fixes with Oculus.
+    // -PdevSbwFix=1.1.1: Superb Warfare Performance Fix in that version
     if (project.hasProperty('devSbwFix')) {
         modRuntimeOnly "local:superbwarfareperformancefix:${project.property('devSbwFix')}"
     }
-    // TaCZ is loaded in dev runs only with -PdevTacz: its jar without the nested ones, SimpleBedrockModel remapped (the
-    // version the instance resolves), its script and maths libraries as they are. MixinExtras comes with Forge.
-    // -PdevTacz=1.2: TaCZ 1.2.0-hotfix for Forge 1.20.1 instead (libs/tacz-forge-1.2.0-hotfix.jar, the Modrinth file without
-    // its nested jars, and libs/simplebedrockmodel-2.6.3.jar, the one nested in it; its other nested libraries are
-    // the same files as 1.1.8's).
+    // -PdevTacz: TaCZ 1.1.8 (or, with -PdevTacz=1.2, 1.2.0-hotfix), without its nested jars: SimpleBedrockModel in the
+    // version it wants, its script and maths libraries as they are. MixinExtras comes with Forge.
     if (project.hasProperty('devTacz')) {
         modRuntimeOnly(devTacz12 ? "local:tacz-forge:1.2.0-hotfix" : "local:tacz:1.1.8")
         if (!project.hasProperty('devSbw')) {
             modRuntimeOnly "local:simplebedrockmodel:${devTacz12 ? '2.6.3' : '2.5.1'}"
         }
         additionalRuntimeClasspath files(['luaj-core-3.0.8.jar', 'luaj-jse-3.0.8.jar', 'commons-math3-3.6.1.jar', 'bcel-6.6.1.jar'].collect { rootProject.file("libs/${it}") })
-        // -PdevTaczAccel: the user's TaCZ:Accel addon (libs/taczaccel-1.3.2.jar) and the Quantified API it needs
-        // (libs/quantified-2.2.4.jar), both as the instance has them
+        // -PdevTaczAccel: TaCZ:Accel and the Quantified API it needs
         if (project.hasProperty('devTaczAccel')) {
             modRuntimeOnly "local:taczaccel:1.3.2"
             modRuntimeOnly "local:quantified:2.2.4"

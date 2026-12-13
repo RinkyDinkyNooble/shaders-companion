@@ -1,9 +1,10 @@
 package com.rinkynooble.shaderscompanion.neoforge;
 
+import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import com.rinkynooble.shaderscompanion.platform.Network;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.nio.file.Path;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLLoader;
@@ -62,17 +63,17 @@ public final class NeoForgePlatform implements Platform, Network {
     }
 
     @Override
-    public void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) {
-        PacketDistributor.sendToPlayer(player, payload);
+    public void sendToPlayer(ServerPlayer player, FarNet.Message message) {
+        PacketDistributor.sendToPlayer(player, new FarPayload(message));
     }
 
     @Override
-    public void sendToServer(CustomPacketPayload payload) {
-        PacketDistributor.sendToServer(payload);
+    public void sendToServer(FarNet.Message message) {
+        PacketDistributor.sendToServer(new FarPayload(message));
     }
 
     @Override
-    public boolean hasChannel(ServerPlayer player, CustomPacketPayload.Type<?> type) {
-        return player.connection.hasChannel(type);
+    public boolean hasChannel(ServerPlayer player) {
+        return player.connection.hasChannel(FarPayload.TYPE);
     }
 }

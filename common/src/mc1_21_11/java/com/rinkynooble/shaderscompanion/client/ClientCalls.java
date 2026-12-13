@@ -10,6 +10,8 @@ import java.util.stream.Collectors;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -17,6 +19,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3fc;
 
@@ -91,6 +94,13 @@ public final class ClientCalls {
         return style.withClickEvent(new ClickEvent.RunCommand(command)).withHoverEvent(new HoverEvent.ShowText(Component.literal(command)));
     }
 
+    // Liquids
+
+    /** Whether a liquid is drawn in the translucent layer. */
+    public static boolean isTranslucent(FluidState fluid) {
+        return ItemBlockRenderTypes.getRenderLayer(fluid) == ChunkSectionLayer.TRANSLUCENT;
+    }
+
     // Pictures
 
     /** Writes a picture of ABGR pixels, row after row, as PNG. */
@@ -118,5 +128,10 @@ public final class ClientCalls {
     /** Has the chunk renderer build the whole terrain again. */
     public static void rebuildTerrain() {
         Minecraft.getInstance().levelRenderer.allChanged();
+    }
+
+    /** Whether a boss makes the world foggy. */
+    public static boolean bossFog() {
+        return Minecraft.getInstance().gui.getBossOverlay().shouldCreateWorldFog();
     }
 }

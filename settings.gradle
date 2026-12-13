@@ -27,8 +27,8 @@ rootProject.name = 'shaderscompanion'
 //   mc<first>_to_<last>     <first> to <last>, both included  mc1_21_1_to_1_21_11
 //   <set>_and_<set>         line sets that aren't adjacent    mc1_20_1_and_26_1
 // Each line compiles every shim folder whose name covers it (found in common/src and loader/*/src, for main, verify and
-// test alike), narrowest first; a folder whose name isn't a line set stops the build. research/v4/tools/place.py places the
-// variants (every path's variants grouped by the lines that compile them, each group in the folder named for its lines).
+// test alike), narrowest first; a folder whose name isn't a line set stops the build. PORTING.md says when a class gets
+// variants and how a fix reaches them; tools/copies.py lists them.
 //
 // The lines, oldest first (the order the shim names count in): the loaders each is built for, the Java it compiles
 // with and whether its build runs the unit tests (once its variants of the classes they cover are up to date). A new

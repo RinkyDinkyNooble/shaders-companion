@@ -417,7 +417,8 @@ public final class Fluids {
      * A modded liquid's colour (linear) and opacity, for the far terrain: its table entry's (the user's file applied), or
      * else worked out from the liquid as the table would. Null for water and lava, which keep their own (render thread).
      */
-    public static float[] liquidColour(FluidType type) {
+    public static float[] liquidColour(FluidState fluid) {
+        FluidType type = fluid.getFluidType();
         if (type == ForgeMod.WATER_TYPE.get() || type == ForgeMod.LAVA_TYPE.get() || type == ForgeMod.EMPTY_TYPE.get()) {
             return null;
         }
