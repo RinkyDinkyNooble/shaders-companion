@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
-/** A block's colour for the lattice, packed for the shader pack: top and other faces in 15 bits each, two bits of cover. */
+/** Which of a face's quads give it its colour, and a block's colour for the lattice, packed for the shader pack: top and other faces in 15 bits each, two bits of cover. */
 class FaceColoursTest {
     /** The place's grass, foliage and water. */
     private static final int[] TINTS = {0x60A040, 0x208010, 0x3F76E4};
@@ -76,5 +76,41 @@ class FaceColoursTest {
     @Test
     void clearGlassCoversLittle() {
         assertEquals(1, cover(FaceColours.blockColour(all(rgba(200, 220, 230, 50)), 0, TINTS)));
+    }
+
+    /** A quad's share: its area, a colour in encoded channels and how much of it is opaque. */
+    private static void add(FaceColours.Sum sum, double area, int red, int green, int blue, double alpha, int tintIndex) {
+        sum.add(area, new float[]{(float) (LinearLight.linear(red) * alpha), (float) (LinearLight.linear(green) * alpha), (float) (LinearLight.linear(blue) * alpha), (float) alpha}, tintIndex);
+    }
+
+    @Test
+    void aFaceTakesTheQuadsThatCoverMoreOfIt() {
+        // A grass block's side: dirt all over, a fifth of it under tinted grass
+        FaceColours.Sum dirt = new FaceColours.Sum();
+        FaceColours.Sum grass = new FaceColours.Sum();
+        add(dirt, 1, 134, 96, 67, 1, -1);
+        add(grass, 1, 150, 150, 150, 0.2, 0);
+        FaceColours.Shown side = FaceColours.Shown.of(dirt, grass, true);
+        assertEquals(rgba(134, 96, 67, 255), side.rgba());
+        assertEquals(-1, side.tintIndex(), "no biome's green on the dirt");
+
+        // A hedge's top: leaves around a bit of log
+        FaceColours.Sum log = new FaceColours.Sum();
+        FaceColours.Sum leaves = new FaceColours.Sum();
+        add(log, 0.1, 100, 80, 50, 1, -1);
+        add(leaves, 0.9, 140, 140, 140, 0.8, 1);
+        FaceColours.Shown top = FaceColours.Shown.of(log, leaves, true);
+        assertEquals(rgba(140, 140, 140, Math.round(0.82f * 255)), top.rgba(), "the leaves' colour, as much as both cover");
+        assertEquals(1, top.tintIndex());
+    }
+
+    /** A face without quads of its own shows the whole model's average, as dense as the model is. */
+    @Test
+    void aFaceWithoutQuadsTakesTheWholeModels() {
+        FaceColours.Sum plain = new FaceColours.Sum();
+        add(plain, 2, 200, 40, 40, 0.5, -1);
+        add(plain, 2, 200, 40, 40, 0.5, -1);
+        assertEquals(rgba(200, 40, 40, 128), FaceColours.Shown.of(plain, new FaceColours.Sum(), false).rgba());
+        assertEquals(0, FaceColours.Shown.of(new FaceColours.Sum(), new FaceColours.Sum(), false).rgba(), "nothing at all");
     }
 }

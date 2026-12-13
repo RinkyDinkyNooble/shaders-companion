@@ -44,7 +44,7 @@ public final class FaceColours {
     }
 
     /** What a face's quads of one kind, tinted or not, come to: colour times alpha and alpha, by area, and the area. */
-    private static final class Sum {
+    static final class Sum {
         double r;
         double g;
         double b;
@@ -52,20 +52,34 @@ public final class FaceColours {
         double area;
         int tintIndex = -1;
 
-        void add(Quad quad) {
-            double size = area(quad);
-            if (size <= 0) {
-                return;
-            }
-            float[] mean = region(quad);
+        /** Adds a quad of this area, its mean colour times alpha and its mean alpha ({@link LinearLight#mean}). */
+        void add(double size, float[] mean, int tintIndex) {
             r += mean[0] * size;
             g += mean[1] * size;
             b += mean[2] * size;
             alpha += mean[3] * size;
             area += size;
-            if (tintIndex < 0) {
-                tintIndex = quad.tintIndex();
+            if (this.tintIndex < 0) {
+                this.tintIndex = tintIndex;
             }
+        }
+    }
+
+    /**
+     * What a face shows: the kind of its quads that covers more of it, alone, as much as both cover.
+     *
+     * @param rgba      its colour, before any tint
+     * @param tintIndex the tint it takes, or -1 for none
+     */
+    record Shown(int rgba, int tintIndex) {
+        /** {@code own}: the quads are the face's own; else the whole model's, which cover their share of it. */
+        static Shown of(Sum plain, Sum tinted, boolean own) {
+            Sum use = tinted.alpha > plain.alpha ? tinted : plain;
+            if (use.alpha <= 0) {
+                return new Shown(0, -1);
+            }
+            double covered = plain.alpha + tinted.alpha;
+            return new Shown(LinearLight.rgba(use.r, use.g, use.b, use.alpha, own ? covered : covered / (plain.area + tinted.area)), use == tinted ? tinted.tintIndex : -1);
         }
     }
 
@@ -116,20 +130,18 @@ public final class FaceColours {
             Sum plain = new Sum();
             Sum tinted = new Sum();
             for (Quad quad : own ? byFace.get(f) : all) {
-                (quad.tintIndex() != -1 ? tinted : plain).add(quad);
-            }
-            Sum use = tinted.alpha > plain.alpha ? tinted : plain;
-            int rgba = 0;
-            if (use.alpha > 0) {
-                double covered = plain.alpha + tinted.alpha;
-                rgba = LinearLight.rgba(use.r, use.g, use.b, use.alpha, own ? covered : covered / (plain.area + tinted.area));
-                if (use == tinted) {
-                    int kind = tints.kind(state, tinted.tintIndex);
-                    rgba = tinted(tints, state, tinted.tintIndex, kind, rgba);
-                    kinds |= Math.max(kind, BlockTints.NONE) << 2 * f;
+                double size = area(quad);
+                if (size > 0) {
+                    (quad.tintIndex() != -1 ? tinted : plain).add(size, region(quad), quad.tintIndex());
                 }
             }
-            colours[base + f] = rgba;
+            Shown shown = Shown.of(plain, tinted, own);
+            colours[base + f] = shown.rgba;
+            if (shown.tintIndex != -1) {
+                int kind = tints.kind(state, shown.tintIndex);
+                colours[base + f] = tinted(tints, state, shown.tintIndex, kind, shown.rgba);
+                kinds |= Math.max(kind, BlockTints.NONE) << 2 * f;
+            }
         }
         return kinds;
     }
