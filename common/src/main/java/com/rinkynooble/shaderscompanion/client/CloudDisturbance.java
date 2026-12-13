@@ -255,8 +255,8 @@ final class CloudDisturbance {
         double dz = bz - az;
         double length2 = dx * dx + dy * dy + dz * dz;
         double inner = radius * 0.5;
-        short now = toHalfDown(clock);
-        float stored = fromHalf(now);
+        short now = HalfFloat.below(clock);
+        float stored = HalfFloat.toFloat(now);
         int written = 0;
         for (int tz = z0; tz <= z1; tz++) {
             int sz = Math.floorMod(tz, SZ);
@@ -281,7 +281,7 @@ final class CloudDisturbance {
                     if (strength <= left + 1.0F / 512.0F && (left > 0.0F || data[i + 1] == now)) {
                         continue;
                     }
-                    data[i] = toHalf(strength);
+                    data[i] = HalfFloat.of(strength);
                     data[i + 1] = now;
                     brickUsed[brick(sx, sy, sz)] = true;
                     change(sx, sy, sz);
@@ -298,12 +298,12 @@ final class CloudDisturbance {
 
     /** What is left of a texel's carving, by the clock rounded as the stored times are. */
     private static float left(int i, float clock, float heal) {
-        return fromHalf(data[i]) * Math.max(0.0F, 1.0F - age(i, clock) / heal);
+        return HalfFloat.toFloat(data[i]) * Math.max(0.0F, 1.0F - age(i, clock) / heal);
     }
 
     /** Whole seconds since a texel was carved. */
     private static float age(int i, float clock) {
-        return Math.floorMod((int) Math.floor(clock - fromHalf(data[i + 1])), (int) CLOCK_PERIOD);
+        return Math.floorMod((int) Math.floor(clock - HalfFloat.toFloat(data[i + 1])), (int) CLOCK_PERIOD);
     }
 
     /** Clears what has healed in the next brick in turn that holds anything. */
@@ -316,7 +316,7 @@ final class CloudDisturbance {
         if (!brickUsed[brick]) {
             return;
         }
-        float stored = fromHalf(toHalfDown(clock));
+        float stored = HalfFloat.toFloat(HalfFloat.below(clock));
         boolean used = false;
         int x0 = brick % BX * BRICK;
         int y0 = brick / BX % BY * BRICK;
@@ -406,53 +406,18 @@ final class CloudDisturbance {
     static int[] picture(double y, float clock, float heal) {
         int ty = Math.floorMod((int) Math.floor(y / TEXEL), SY);
         int[] pixels = new int[SX * 2 * SZ];
-        float stored = fromHalf(toHalfDown(clock));
+        float stored = HalfFloat.toFloat(HalfFloat.below(clock));
         for (int z = 0; z < SZ; z++) {
             int sz = Math.floorMod(centreZ - SZ / 2 + z, SZ);
             for (int x = 0; x < SX; x++) {
                 int sx = Math.floorMod(centreX - SX / 2 + x, SX);
                 int i = ((sz * SY + ty) * SX + sx) * 2;
-                int a = Math.round(Math.min(1.0F, fromHalf(data[i])) * 255.0F);
+                int a = Math.round(Math.min(1.0F, HalfFloat.toFloat(data[i])) * 255.0F);
                 int b = Math.round(Math.min(1.0F, left(i, stored, heal)) * 255.0F);
                 pixels[z * SX * 2 + x] = 0xFF000000 | a << 16 | a << 8 | a;
                 pixels[z * SX * 2 + SX + x] = 0xFF000000 | b << 16 | b << 8 | b;
             }
         }
         return pixels;
-    }
-
-    // Half floats (values from 0 to 65504; Java 17 has no conversion of its own)
-
-    static short toHalf(float value) {
-        if (!(value > 0.0F)) {
-            return 0;
-        }
-        if (value >= 65504.0F) {
-            return (short) 0x7BFF;
-        }
-        if (value < 6.103515625e-5F) {
-            return (short) Math.round(value / 5.9604645e-8F);
-        }
-        int bits = Float.floatToIntBits(value);
-        int exponent = ((bits >>> 23) & 0xFF) - 127 + 15;
-        int mantissa = bits & 0x7FFFFF;
-        int half = exponent << 10 | mantissa >>> 13;
-        // Round to nearest (a carry into the exponent is right)
-        half += (mantissa >>> 12) & 1;
-        return (short) Math.min(half, 0x7BFF);
-    }
-
-    /** The largest half float not above a value of at least 0. */
-    static short toHalfDown(float value) {
-        short half = toHalf(value);
-        return half > 0 && fromHalf(half) > value ? (short) (half - 1) : half;
-    }
-
-    static float fromHalf(short half) {
-        int bits = half & 0xFFFF;
-        int exponent = bits >>> 10 & 0x1F;
-        int mantissa = bits & 0x3FF;
-        float magnitude = exponent == 0 ? mantissa * 5.9604645e-8F : (float) Math.scalb(1.0 + mantissa / 1024.0, exponent - 15);
-        return (bits & 0x8000) != 0 ? -magnitude : magnitude;
     }
 }

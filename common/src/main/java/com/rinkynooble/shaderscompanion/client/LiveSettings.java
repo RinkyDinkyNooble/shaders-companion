@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
 import net.minecraft.client.Minecraft;
@@ -46,7 +47,7 @@ final class LiveSettings<T> {
 
     /** For the status commands: the file, the dimensions that have settings, and everything wrong with it. */
     List<String> status(DimensionSettings<?> dimensions) {
-        List<String> lines = new java.util.ArrayList<>();
+        List<String> lines = new ArrayList<>();
         lines.add("Config: " + this.file.fileName() + ", dimensions: " + (dimensions.byDimension().isEmpty() ? "none" : String.join(", ", dimensions.byDimension().keySet())));
         this.file.problems().forEach(problem -> lines.add("Wrong in it: " + problem));
         return lines;

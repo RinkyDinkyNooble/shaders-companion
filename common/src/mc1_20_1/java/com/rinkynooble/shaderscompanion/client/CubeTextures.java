@@ -120,6 +120,6 @@ public final class CubeTextures {
         Fog.register();
         ShadersCompanion.LOGGER.info("Shaders Companion: cube textures registered (protocol {}), mirror view textures (protocol {}), rain cover (protocol {}), "
                 + "far terrain (protocol {}), fluid table (protocol {}), clouds (protocol {}), fog (protocol {})", PROTOCOL, MIRROR_PROTOCOL, RainCover.PROTOCOL, FarTextures.PROTOCOL,
-                Fluids.PROTOCOL, Clouds.PROTOCOL, Fog.PROTOCOL);
+                Fluids.PROTOCOL, Clouds.PROTOCOL, FogInfo.PROTOCOL);
     }
 }

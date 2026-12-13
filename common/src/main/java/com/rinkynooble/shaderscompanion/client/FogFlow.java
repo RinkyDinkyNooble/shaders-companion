@@ -24,7 +24,7 @@ import org.lwjgl.system.MemoryUtil;
  * The fog's flow (API.md, "Fog", {@code fog_flow}): air simulated as an incompressible fluid in a window of up to
  * {@link #MAX_WIDTH} x {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, a cell per block, by compute shaders
  * ({@code fog_flow.csh}): the wind and its gusts drive it, walls, glass and closed doors stop it, what moves pushes it,
- * explosions blow it apart ({@link #blast}). It carries the
+ * explosions blow it apart ({@link FogBlasts}). It carries the
  * near field's outside air ({@link FogNear}) and is drawn back to it, so fog blows in through an open door, parts behind a
  * car and closes again, and is the world's plain fog where nothing disturbs it. {@link #STEPS_PER_SECOND} steps a second,
  * each a whole solve; only while the pack binds the texture. It is this player's own: nothing in it is synced or saved.
@@ -54,20 +54,6 @@ final class FogFlow {
     private static final float PARTS_MOST = 14.0F;
     /** How many blocks behind the player, past the end of its wake, the fog is parted while seen through its own eyes. */
     private static final double BEHIND_EYES = 3.0;
-    /** Explosions at once, how many steps the air rushes out of one, and how fast at first (blocks a second). */
-    private static final int MOST_BLASTS = 4;
-    private static final int BLAST_STEPS = 10;
-    private static final float BLAST_SPEED = 8.0F;
-    /** Steps within which an explosion close by one still blowing is taken for the same; a later one blows anew. */
-    private static final int SAME_STEPS = 3;
-    /** Explosions remembered, for how long and how far around: the game draws each with some 48 particles over 8 ticks. */
-    private static final int MOST_HEARD = 16;
-    private static final long HEARD_NANOS = 1_000_000_000L;
-    private static final double HEARD_REACH = 8.0;
-    /** The same for the large particle, which comes with its explosion. */
-    private static final long EMITTER_NANOS = 100_000_000L;
-    private static final double EMITTER_REACH = 1.0;
-
     private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
     private static final int MOVE = 1;
@@ -106,20 +92,7 @@ final class FogFlow {
     private static final float[] moverHalf = new float[MOST_MOVERS * 4];
     private static final float[] moverSpeed = new float[MOST_MOVERS * 4];
 
-    // The blasts still blowing: where in the world, how many blocks their ball is in radius, steps so far
-    private static int blasts;
-    private static long blastsSeen;
-    private static float lastBall;
-    private static final double[] blastX = new double[MOST_BLASTS];
-    private static final double[] blastY = new double[MOST_BLASTS];
-    private static final double[] blastZ = new double[MOST_BLASTS];
-    private static final float[] blastBall = new float[MOST_BLASTS];
-    private static final int[] blastSteps = new int[MOST_BLASTS];
-    private static final double[] heardAt = new double[MOST_HEARD * 3];
-    private static final long[] heardNanos = new long[MOST_HEARD];
-    private static int heard;
-    private static final float[] blastAt = new float[MOST_BLASTS * 4];
-    private static final float[] blastSpeed = new float[MOST_BLASTS];
+    private static final FogBlasts blasts = new FogBlasts();
 
     /** The picture of {@code /shaderscompanion fog flow} ({@link #view}): a level slice, under it an upright one. */
     static final CompanionTexture VIEW_TEXTURE = new CompanionTexture(CompanionTexture.UNTRACKED, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
@@ -233,95 +206,21 @@ final class FogFlow {
     /** Starts over from the near field (another world). */
     static void reset() {
         first = true;
-        blasts = 0;
+        blasts.clear();
     }
 
-    /** An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. */
+    /** An explosion on the client (render thread). */
     static void blast(double x, double y, double z, float power) {
         if (width != 0) {
-            int i = heard++ % MOST_HEARD;
-            heardNanos[i] = System.nanoTime();
-            heardAt[i * 3] = x;
-            heardAt[i * 3 + 1] = y;
-            heardAt[i * 3 + 2] = z;
-            blow(x, y, z, power, false);
+            blasts.explosion(x, y, z, power, window());
         }
     }
 
-    /**
-     * One of the game's explosion particles (render thread), {@code puff} a small one: an explosion already known draws it,
-     * or it is a mod's own and counts as one.
-     */
+    /** One of the game's explosion particles (render thread), {@code puff} a small one. */
     static void blastParticle(double x, double y, double z, boolean puff) {
-        long now = System.nanoTime();
-        for (int i = 0; i < Math.min(heard, MOST_HEARD); i++) {
-            if (now - heardNanos[i] < (puff ? HEARD_NANOS : EMITTER_NANOS)
-                    && Mth.square(heardAt[i * 3] - x) + Mth.square(heardAt[i * 3 + 1] - y) + Mth.square(heardAt[i * 3 + 2] - z) < Mth.square(puff ? HEARD_REACH : EMITTER_REACH)) {
-                return;
-            }
+        if (width != 0) {
+            blasts.particle(x, y, z, puff, window());
         }
-        if (puff) {
-            blow(x, y, z, 2.0F, true);
-        } else {
-            blast(x, y, z, 4.0F);
-        }
-    }
-
-    private static void blow(double x, double y, double z, float power, boolean puff) {
-        float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
-        if (width == 0 || !window().inflate(ball).contains(x, y, z)) {
-            return;
-        }
-        int at = blasts;
-        for (int i = 0; i < blasts; i++) {
-            double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
-            if (apart < blastBall[i] + 2.0) {
-                if (puff || blastSteps[i] <= SAME_STEPS) {
-                    // Several at once (a mod's many particles, a cluster): one blast, a little larger
-                    blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (puff && apart > 1.0 ? 0.15F : 0.0F), ball));
-                    return;
-                }
-                at = i;
-                break;
-            }
-        }
-        if (at < MOST_BLASTS) {
-            blastX[at] = x;
-            blastY[at] = y;
-            blastZ[at] = z;
-            blastBall[at] = ball;
-            blastSteps[at] = 0;
-            blasts = Math.max(blasts, at + 1);
-            blastsSeen++;
-        }
-    }
-
-    /** The blasts for this step, in the window's cells; those that have blown are dropped. */
-    private static void gatherBlasts() {
-        int kept = 0;
-        for (int i = 0; i < blasts; i++) {
-            if (blastSteps[i] >= BLAST_STEPS) {
-                continue;
-            }
-            blastX[kept] = blastX[i];
-            blastY[kept] = blastY[i];
-            blastZ[kept] = blastZ[i];
-            blastBall[kept] = blastBall[i];
-            blastSteps[kept] = blastSteps[i] + 1;
-            blastAt[kept * 4] = (float) (blastX[kept] - minX);
-            blastAt[kept * 4 + 1] = (float) (blastY[kept] - minY);
-            blastAt[kept * 4 + 2] = (float) (blastZ[kept] - minZ);
-            blastAt[kept * 4 + 3] = lastBall = blastBall[kept];
-            blastSpeed[kept] = BLAST_SPEED * (1.0F - (blastSteps[kept] - 1) / (float) BLAST_STEPS);
-            kept++;
-        }
-        blasts = kept;
-    }
-
-    private static void blastUniforms(ComputePass.Program program) {
-        GL20C.glUniform1i(program.at("u_Blasts"), blasts);
-        GL20C.glUniform4fv(program.at("u_BlastAt"), blastAt);
-        GL20C.glUniform1fv(program.at("u_BlastSpeed"), blastSpeed);
     }
 
     /**
@@ -378,7 +277,7 @@ final class FogFlow {
         minY = y;
         minZ = z;
         gatherMovers(level, camera, partialTick);
-        gatherBlasts();
+        blasts.step(minX, minY, minZ);
         pass.startTimer();
 
         ComputePass.Program program = use(MASK);
@@ -397,7 +296,7 @@ final class FogFlow {
         GL20C.glUniform4fv(program.at("u_MoverAt"), moverAt);
         GL20C.glUniform4fv(program.at("u_MoverHalf"), moverHalf);
         GL20C.glUniform4fv(program.at("u_MoverSpeed"), moverSpeed);
-        blastUniforms(program);
+        blasts.uniforms(program);
         ComputePass.textures(mask, velocity, 0);
         ComputePass.image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
         dispatch(8);
@@ -405,7 +304,7 @@ final class FogFlow {
         program = use(DIVERGE);
         GL20C.glUniform3i(program.at("u_Shift"), shiftX, shiftY, shiftZ);
         GL20C.glUniform1i(program.at("u_First"), first ? 1 : 0);
-        blastUniforms(program);
+        blasts.uniforms(program);
         ComputePass.textures(mask, moved, pressures[pressure]);
         pressure ^= 1;
         ComputePass.image(0, divergence, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
@@ -560,7 +459,7 @@ final class FogFlow {
         if (checked && !available) {
             return "flow off (" + problem + ")";
         }
-        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %d explosions so far (the last a ball of %.1f blocks; last step %.2f ms GPU, %d a second)",
-                width, HEIGHT, width, steps, movers, blastsSeen, lastBall, pass.millis(), STEPS_PER_SECOND);
+        return width == 0 ? "no flow (the pack doesn't read it)" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %s; last step %.2f ms GPU, %d a second",
+                width, HEIGHT, width, steps, movers, blasts.status(), pass.millis(), STEPS_PER_SECOND);
     }
 }

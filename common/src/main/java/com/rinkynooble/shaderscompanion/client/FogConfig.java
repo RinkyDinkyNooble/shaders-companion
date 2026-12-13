@@ -5,6 +5,7 @@ import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import net.minecraft.core.Holder;
 import net.minecraft.world.entity.Entity;
@@ -53,7 +54,7 @@ record FogConfig(DimensionSettings<FogConfig.Profile> dimensions, List<FogConfig
     record Layer(int from, float height, float thickness, float density, float[] color, float patches, float swell, float size, float soft, float gathers,
                  float wind, float turn, Hours hours) {
         private static Layer read(JsonEntry entry) {
-            int from = FROM.indexOf(entry.text("from", "land").toLowerCase(java.util.Locale.ROOT));
+            int from = FROM.indexOf(entry.text("from", "land").toLowerCase(Locale.ROOT));
             if (from < 0) {
                 entry.problem("from must be one of " + String.join(", ", FROM) + " (land used)");
                 from = FROM_LAND;

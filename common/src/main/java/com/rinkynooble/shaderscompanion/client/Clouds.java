@@ -7,10 +7,10 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntSupplier;
@@ -24,11 +24,10 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * Companion clouds (API.md, "Clouds"; research/clouds/DESIGN.md): the mod keeps the cloud field, the shader pack draws
+ * Companion clouds (API.md, "Clouds"): the mod keeps the cloud field, the shader pack draws
  * and lights it. Six textures, written only while the pack binds them: {@code clouds_info} (the wind, the clock, the
  * layer and the look, every frame), {@code clouds_map} (the climate per column, {@link CloudClimate}),
- * {@code clouds_noise}, {@code clouds_shape} and {@code clouds_detail} (the noise, {@link CloudNoise}, generated once
- * per game) and {@code clouds_disturb} (what entities carved, {@link CloudDisturbance}). The settings are per dimension
+ * {@code clouds_noise}, {@code clouds_shape} and {@code clouds_detail} (the noise, {@link CloudNoiseTextures}) and {@code clouds_disturb} (what entities carved, {@link CloudDisturbance}). The settings are per dimension
  * ({@link CloudConfig}); a dimension without a profile is left to the pack (enabled 0). The wind and the clock run on
  * the world's time ({@link WorldClock}), so the clouds are at the same place for every player; how cloudy it is over land
  * whose biomes a player's game doesn't know can differ ({@link CloudClimate}).
@@ -47,16 +46,8 @@ public final class Clouds {
     private static final double TICK = 0.05;
     private static final double LONGEST_TICK = 1.0;
 
-    static final String INFO_NAME = "clouds_info";
-    static final String MAP_NAME = "clouds_map";
-    static final String NOISE_NAME = "clouds_noise";
-    static final String SHAPE_NAME = "clouds_shape";
-    static final String DETAIL_NAME = "clouds_detail";
-    static final String DISTURB_NAME = "clouds_disturb";
-
-    static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.CLOUDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
+    private static final CompanionTexture INFO = new CompanionTexture(CompanionTexture.CLOUDS, GL30C.GL_RGBA32F, GL11C.GL_RGBA, GL11C.GL_FLOAT, GL11C.GL_NEAREST);
     static final CompanionTexture MAP = new CompanionTexture(CompanionTexture.CLOUDS, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
-    static final CompanionTexture NOISE = new CompanionTexture(CompanionTexture.CLOUDS, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_LINEAR).repeating();
 
     /** The clouds' worker: the noise, the climate tiles. */
     static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
@@ -67,21 +58,8 @@ public final class Clouds {
     });
 
     private static final Feature feature = new Feature("Volumetric Cloudscapes", Config.CLOUDS, new TextureDemand(CompanionTexture.CLOUDS), Clouds::unlink);
-    private static int shapeTexture;
-    private static int detailTexture;
     private static int disturbTexture;
     private static boolean disturbAllocated;
-
-    // The noise: generated on the worker, then uploaded a part a frame
-    private static CompletableFuture<CloudNoise.Result> noiseJob;
-    private static CloudNoise.Result noise;
-    private static int noiseStep;
-    private static boolean noiseReady;
-    private static long noiseMillis = -1;
-    /** Kept for the dump: slice z = 0 of the shape and the detail (level 0), and the 2D noise. */
-    private static byte[] shapeSlice;
-    private static byte[] detailSlice;
-    private static byte[] noise2d;
 
     // The link
     private static ClientLevel level;
@@ -101,7 +79,6 @@ public final class Clouds {
     private static FloatBuffer infoBuffer;
 
     // For the status line
-    private static String running = "";
     private static long frameNanos;
     private static long frameNanosMax;
     private static long frameNanosMaxShown;
@@ -117,14 +94,11 @@ public final class Clouds {
 
     /** At startup with the other textures (render thread): the 2D textures 1 x 1, the 3D ones 1 x 1 x 1, the config read. */
     static void register() {
-        INFO.publish(INFO_NAME);
-        MAP.publish(MAP_NAME);
-        NOISE.publish(NOISE_NAME);
+        INFO.publish("clouds_info");
+        MAP.publish("clouds_map");
         INFO.allocate(INFO_WIDTH, 1);
         MAP.allocate(1, 1);
-        NOISE.allocate(1, 1);
-        shapeTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
-        detailTexture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 0, 0, 0, 0);
+        CloudNoiseTextures.register();
         disturbTexture = Texture3D.placeholder(GL30C.GL_RG16F, GL11C.GL_REPEAT, 0, 0, 0, 0);
         CloudConfig.FILE.load();
     }
@@ -135,9 +109,9 @@ public final class Clouds {
      */
     public static IntSupplier textureForPack(String location) {
         IntSupplier texture = switch (location) {
-            case SHAPE_NAME -> () -> shapeTexture;
-            case DETAIL_NAME -> () -> detailTexture;
-            case DISTURB_NAME -> () -> disturbTexture;
+            case "clouds_shape" -> CloudNoiseTextures::shape;
+            case "clouds_detail" -> CloudNoiseTextures::detail;
+            case "clouds_disturb" -> () -> disturbTexture;
             default -> null;
         };
         return texture == null ? null : () -> {
@@ -168,11 +142,11 @@ public final class Clouds {
 
     /** For the debug overlay and the status command. */
     static String status() {
-        return feature.off() != null ? feature.off() : running;
+        return feature.off() != null ? feature.off() : statusLine(profile);
     }
 
     private static void work(Minecraft mc, Camera camera, float partialTick) {
-        updateNoise();
+        CloudNoiseTextures.update();
         CloudConfig.Profile p = CloudConfig.FILE.get().dimensions().of(LevelCalls.dimension(mc.level));
         if (!feature.linked() || level != mc.level || (p == null) != (profile == null)) {
             start(mc.level, p);
@@ -207,8 +181,7 @@ public final class Clouds {
             offsetX = 0.0;
             offsetZ = 0.0;
         }
-        writeInfo(noiseReady ? MAGIC : 0.0F, noiseReady ? p : null);
-        running = statusLine(p);
+        writeInfo(CloudNoiseTextures.ready() ? MAGIC : 0.0F, CloudNoiseTextures.ready() ? p : null);
     }
 
     /** Another world, or the first frame the pack reads the clouds: the map and the wakes start over. */
@@ -240,7 +213,7 @@ public final class Clouds {
             forgetWakes();
         }
         profile = p;
-        CloudClimate.change(p, level);
+        CloudClimate.change(p);
     }
 
     private static void forgetWakes() {
@@ -255,10 +228,12 @@ public final class Clouds {
         level = null;
         writeInfo(0.0F, null);
         CloudClimate.stop();
-        noiseStep = 0;
-        if (noiseJob != null && noiseJob.isCompletedExceptionally()) {
-            noiseJob = null;
-        }
+        CloudNoiseTextures.interrupted();
+    }
+
+    /** The worker couldn't make a part of the map: the clouds stop, and are tried again as after any error. */
+    static void failed(Throwable t) {
+        Minecraft.getInstance().execute(() -> feature.fail(t));
     }
 
     /** The end of each client tick: entities carve the clouds, loaded chunks give their biomes (multiplayer), the config is checked for changes. */
@@ -291,7 +266,7 @@ public final class Clouds {
             // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
             CloudDisturbance.tick(mc.level, p, mc.getCameraEntity(), camera, windBefore, windNow, (float) floorMod(now - TICK, CloudDisturbance.CLOCK_PERIOD), now);
         }
-        CloudClimate.tick(mc.level, camera.x, camera.z);
+        CloudClimate.tick(camera.x, camera.z);
     }
 
     /** How far the clouds have drifted by a moment of the world's time, {x, z}, wrapped. */
@@ -312,7 +287,7 @@ public final class Clouds {
 
     private static void writeInfo(float magic, CloudConfig.Profile p) {
         float[] t = info;
-        java.util.Arrays.fill(t, 0.0F);
+        Arrays.fill(t, 0.0F);
         t[0] = magic;
         t[1] = PROTOCOL;
         t[2] = p != null ? 1.0F : 0.0F;
@@ -330,10 +305,7 @@ public final class Clouds {
             t[13] = period(DETAIL_PERIOD, p.size);
             t[14] = period(NOISE_PERIOD, p.size);
             t[15] = p.detail;
-            float[] colour = CloudClimate.colour();
-            t[16] = colour[0];
-            t[17] = colour[1];
-            t[18] = colour[2];
+            System.arraycopy(CloudClimate.tint(), 0, t, 16, 3);
             t[19] = p.ambient;
             t[20] = p.phaseForward;
             t[21] = p.phaseBack;
@@ -356,114 +328,17 @@ public final class Clouds {
         INFO.writeRow(infoBuffer, INFO_WIDTH);
     }
 
-    // The noise
-
-    /** Starts the noise on the worker once; uploads it a part a frame once it is there (render thread). */
-    private static void updateNoise() {
-        if (noiseReady) {
-            return;
-        }
-        if (noise == null && noiseJob == null) {
-            noiseJob = CompletableFuture.supplyAsync(CloudNoise::generate, WORKER);
-            return;
-        }
-        if (noise == null) {
-            if (!noiseJob.isDone()) {
-                return;
-            }
-            noise = noiseJob.join();
-            noiseJob = null;
-            noiseMillis = noise.nanos() / 1_000_000;
-            ShadersCompanion.LOGGER.info("Shaders Companion clouds: noise generated in {}", noise.summary());
-            noiseStep = 0;
-        }
-        try (PixelTransfer transfer = PixelTransfer.save3D()) {
-            uploadNoiseStep(noiseStep++);
-        }
-    }
-
-    /** Shape level 0 in 16 slabs of 8 slices, then its level 1, its other levels, the detail and the 2D noise. */
-    private static void uploadNoiseStep(int step) {
-        byte[][] shape = noise.shape();
-        byte[][] detail = noise.detail();
-        int n = CloudNoise.SHAPE;
-        if (step == 0) {
-            // Every level allocated first, so the textures are complete while they fill (the info says 0 meanwhile)
-            allocateLevels(shapeTexture, CloudNoise.SHAPE, shape.length);
-            allocateLevels(detailTexture, CloudNoise.DETAIL, detail.length);
-            NOISE.allocate(CloudNoise.NOISE, CloudNoise.NOISE);
-        }
-        int slabs = n / 8;
-        if (step < slabs) {
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, shapeTexture);
-            upload3D(shape[0], 0, step * 8, n, 8, n * n * 4);
-            return;
-        }
-        if (step == slabs) {
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, shapeTexture);
-            upload3D(shape[1], 1, 0, n / 2, n / 2, (n / 2) * (n / 2) * 4);
-            return;
-        }
-        if (step == slabs + 1) {
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, shapeTexture);
-            for (int level = 2; level < shape.length; level++) {
-                int size = n >> level;
-                upload3D(shape[level], level, 0, size, size, size * size * 4);
-            }
-            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, detailTexture);
-            for (int level = 0; level < detail.length; level++) {
-                int size = CloudNoise.DETAIL >> level;
-                upload3D(detail[level], level, 0, size, size, size * size * 4);
-            }
-            return;
-        }
-        ByteBuffer buffer = MemoryUtil.memAlloc(noise.noise().length);
-        try (PixelTransfer transfer = PixelTransfer.bind2D(NOISE.glId())) {
-            buffer.put(noise.noise()).flip();
-            GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, CloudNoise.NOISE, CloudNoise.NOISE, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, buffer);
-        } finally {
-            MemoryUtil.memFree(buffer);
-        }
-        shapeSlice = java.util.Arrays.copyOf(shape[0], n * n * 4);
-        detailSlice = java.util.Arrays.copyOf(detail[0], CloudNoise.DETAIL * CloudNoise.DETAIL * 4);
-        noise2d = noise.noise();
-        noise = null;
-        noiseReady = true;
-        ShadersCompanion.LOGGER.info("Shaders Companion clouds: noise uploaded over {} frames", step + 1);
-    }
-
-    private static void allocateLevels(int texture, int size, int levels) {
-        GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
-        for (int level = 0; level < levels; level++) {
-            int s = size >> level;
-            GL12C.glTexImage3D(GL12C.GL_TEXTURE_3D, level, GL11C.GL_RGBA8, s, s, s, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-        }
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL12C.GL_TEXTURE_MAX_LEVEL, levels - 1);
-        GL11C.glTexParameteri(GL12C.GL_TEXTURE_3D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_LINEAR_MIPMAP_LINEAR);
-    }
-
-    /** Slices {@code firstSlice} to {@code firstSlice + slices} of a cube level of side {@code size} (the texture bound). */
-    private static void upload3D(byte[] data, int level, int firstSlice, int size, int slices, int sliceBytes) {
-        ByteBuffer buffer = MemoryUtil.memAlloc(sliceBytes * slices);
-        try {
-            buffer.put(data, firstSlice * sliceBytes, sliceBytes * slices).flip();
-            GL12C.glTexSubImage3D(GL12C.GL_TEXTURE_3D, level, 0, 0, firstSlice, size, size, slices, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, buffer);
-        } finally {
-            MemoryUtil.memFree(buffer);
-        }
-    }
-
-    // Status, commands and checks
+    // Status and commands
 
     private static String statusLine(CloudConfig.Profile p) {
-        String noiseState = noiseReady ? "noise ready (" + noiseMillis + " ms to make)" : noise != null ? "noise uploading" : "noise being made";
+        String noiseState = CloudNoiseTextures.status();
         String cost = String.format(Locale.ROOT, "render thread %.3f ms a frame (most %.3f in the last second), wakes %.3f ms a tick", frameMillisAverage,
                 frameNanosMaxShown / 1.0e6, CloudDisturbance.tickNanos / 1.0e6);
         if (p == null) {
             return "none in " + LevelCalls.dimension(level) + " (" + CloudConfig.FILE.fileName() + "): the shader pack's own clouds; " + noiseState + "; " + cost;
         }
         return String.format(Locale.ROOT, "%s %s, %s; %s; %s; wakes: %d entities carved %d texels last tick, %d bricks uploaded last frame; %s",
-                noiseReady ? "for the shader pack:" : "starting (the pack's own clouds until the noise is up):", LevelCalls.dimension(level), p.describe(), CloudClimate.status(), noiseState,
+                CloudNoiseTextures.ready() ? "for the shader pack:" : "starting (the pack's own clouds until the noise is up):", LevelCalls.dimension(level), p.describe(), CloudClimate.status(), noiseState,
                 CloudDisturbance.entitiesLastTick, CloudDisturbance.stampsLastTick, CloudDisturbance.bricksLastFrame, cost);
     }
 
@@ -484,7 +359,7 @@ public final class Clouds {
     }
 
     /** The info texture's eight texels as last written, for the status command and the dump. */
-    public static String infoText() {
+    private static String infoText() {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < INFO_WIDTH; i++) {
             text.append(i == 0 ? "" : " | ").append("t").append(i).append(String.format(Locale.ROOT, " (%.3f, %.3f, %.3f, %.3f)", info[i * 4], info[i * 4 + 1],
@@ -502,38 +377,21 @@ public final class Clouds {
         folder.mkdirs();
         String prefix = "shaderscompanion-clouds-" + new SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date());
         if (CloudClimate.started()) {
-            save(CloudClimate.picture(), CloudClimate.SIZE * 2, CloudClimate.SIZE, 1, new File(folder, prefix + "-map.png"));
+            savePicture(CloudClimate.picture(), CloudClimate.SIZE * 2, 1, new File(folder, prefix + "-map.png"));
         }
-        if (noiseReady) {
-            save(channels(noise2d, CloudNoise.NOISE), CloudNoise.NOISE * 4, CloudNoise.NOISE, 1, new File(folder, prefix + "-noise.png"));
-            save(channels(shapeSlice, CloudNoise.SHAPE), CloudNoise.SHAPE * 4, CloudNoise.SHAPE, 2, new File(folder, prefix + "-shape.png"));
-            save(channels(detailSlice, CloudNoise.DETAIL), CloudNoise.DETAIL * 4, CloudNoise.DETAIL, 8, new File(folder, prefix + "-detail.png"));
-        }
+        CloudNoiseTextures.savePictures(folder, prefix);
         CloudConfig.Profile p = profile;
         if (feature.linked() && p != null) {
             Vec3 camera = LevelCalls.position(LevelCalls.camera());
-            save(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, CloudDisturbance.SZ, 2, new File(folder, prefix + "-disturb.png"));
+            savePicture(CloudDisturbance.picture(camera.y, clock, p.heal), CloudDisturbance.SX * 2, 2, new File(folder, prefix + "-disturb.png"));
         }
         ShadersCompanion.LOGGER.info("Shaders Companion clouds: dumped as screenshots/{}-*.png; {}", prefix, infoText());
         return prefix;
     }
 
-    /** An RGBA8 square's four channels side by side as grey (ABGR ints). */
-    private static int[] channels(byte[] rgba, int size) {
-        int[] pixels = new int[size * 4 * size];
-        for (int y = 0; y < size; y++) {
-            for (int x = 0; x < size; x++) {
-                for (int c = 0; c < 4; c++) {
-                    int v = rgba[(y * size + x) * 4 + c] & 255;
-                    pixels[y * size * 4 + c * size + x] = 0xFF000000 | v << 16 | v << 8 | v;
-                }
-            }
-        }
-        return pixels;
-    }
-
-    private static void save(int[] abgr, int width, int height, int scale, File file) throws IOException {
-        int[] pixels = new int[width * scale * height * scale];
+    /** Writes ABGR pixels, {@code scale} times as large. */
+    static void savePicture(int[] abgr, int width, int scale, File file) throws IOException {
+        int[] pixels = new int[abgr.length * scale * scale];
         for (int i = 0; i < pixels.length; i++) {
             int x = i % (width * scale);
             int y = i / (width * scale);
