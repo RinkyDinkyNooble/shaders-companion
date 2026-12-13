@@ -51,7 +51,7 @@ final class FarWorker {
     volatile double rebuildMicros;
     volatile long diskBytes;
     volatile int regionFiles;
-    volatile String diskError;
+    volatile String diskTrouble;
     volatile FarImport.Progress importProgress;
     /** The auto import: chunks waiting, and chunks read complete this session (-1: none runs). */
     volatile int autoWaiting = -1;
@@ -297,9 +297,9 @@ final class FarWorker {
                 publish(now);
             } catch (Throwable t) {
                 ShadersCompanion.LOGGER.error("Shaders Companion far store: the worker stopped the store after an error", t);
-                if (store != null && store.disk != null) {
-                    // Its files closed without writing (what waits may be what failed)
-                    store.disk.abandon();
+                int failed = store == null ? -1 : store.generation;
+                if (store != null) {
+                    store.abandon();
                 }
                 store = null;
                 importer = null;
@@ -308,7 +308,7 @@ final class FarWorker {
                 tasks.clear();
                 syncResidency();
                 publish(System.nanoTime());
-                FarStore.workerFailed(t);
+                FarStore.workerFailed(t, failed);
             }
         }
     }
@@ -385,7 +385,7 @@ final class FarWorker {
             nodesDropped = 0;
             diskBytes = 0;
             regionFiles = 0;
-            diskError = null;
+            diskTrouble = null;
             return;
         }
         sectionsStored = s.sectionsStored;
@@ -403,9 +403,10 @@ final class FarWorker {
         nodesDropped = dropped;
         ingestMicros = s.ingestMicros;
         rebuildMicros = s.rebuildMicros;
-        diskBytes = s.disk == null ? 0 : s.disk.fileBytes;
-        regionFiles = s.disk == null ? 0 : s.disk.regionFiles;
-        diskError = s.diskError;
+        FarDisk disk = s.stored.disk;
+        diskBytes = disk == null ? 0 : disk.fileBytes;
+        regionFiles = disk == null ? 0 : disk.regionFiles;
+        diskTrouble = s.diskTrouble();
     }
 
     /** The JVM is exiting (a shutdown hook): closes the store on the worker and waits for it, at most a minute. */

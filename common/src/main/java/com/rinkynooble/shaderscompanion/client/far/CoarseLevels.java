@@ -87,12 +87,12 @@ final class CoarseLevels {
         up = nodes.neighbour(child, 0, 1, 0);
         north = nodes.neighbour(child, 0, 0, -1);
         south = nodes.neighbour(child, 0, 0, 1);
-        westMasks = west == null ? nodes.faceMasks(child.level, child.x - 1, child.y, child.z) : null;
-        eastMasks = east == null ? nodes.faceMasks(child.level, child.x + 1, child.y, child.z) : null;
-        downMasks = down == null ? nodes.faceMasks(child.level, child.x, child.y - 1, child.z) : null;
-        upMasks = up == null ? nodes.faceMasks(child.level, child.x, child.y + 1, child.z) : null;
-        northMasks = north == null ? nodes.faceMasks(child.level, child.x, child.y, child.z - 1) : null;
-        southMasks = south == null ? nodes.faceMasks(child.level, child.x, child.y, child.z + 1) : null;
+        westMasks = west == null ? nodes.faceMasks.of(child.level, child.x - 1, child.y, child.z) : null;
+        eastMasks = east == null ? nodes.faceMasks.of(child.level, child.x + 1, child.y, child.z) : null;
+        downMasks = down == null ? nodes.faceMasks.of(child.level, child.x, child.y - 1, child.z) : null;
+        upMasks = up == null ? nodes.faceMasks.of(child.level, child.x, child.y + 1, child.z) : null;
+        northMasks = north == null ? nodes.faceMasks.of(child.level, child.x, child.y, child.z - 1) : null;
+        southMasks = south == null ? nodes.faceMasks.of(child.level, child.x, child.y, child.z + 1) : null;
         int ox = (octant & 1) * 16;
         int oy = (octant >> 1 & 1) * 16;
         int oz = (octant >> 2 & 1) * 16;
@@ -253,7 +253,7 @@ final class CoarseLevels {
 
     /**
      * Whether a voxel of a neighbour node is open: from the node when it is in memory, else from its face masks
-     * ({@link FarNodes#faceMasks}: face 0 to 5 is the layer x 0, x 31, y 0, y 31, z 0, z 31), else not.
+     * ({@link FaceMasks}: face 0 to 5 is the layer x 0, x 31, y 0, y 31, z 0, z 31), else not.
      */
     private boolean openIn(Node node, long[] masks, int face, int x, int y, int z) {
         if (node != null) {

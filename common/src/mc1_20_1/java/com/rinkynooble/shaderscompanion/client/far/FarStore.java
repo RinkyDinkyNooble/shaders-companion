@@ -31,16 +31,16 @@ import net.minecraft.world.level.storage.LevelResource;
  * ({@link FarImport}), and with {@code farAutoImport} the store reads them by itself: on joining the ones new or changed
  * since it last read them, then each one the integrated server saves ({@link #chunkSaved}).
  * <p>
- * The far terrain drawn from it is {@link FarTerrain}'s (its frame part runs from {@link #frame}); the dev checks' hooks
- * are {@link FarChecks}.
+ * The far terrain drawn from it is {@link FarTerrain}'s (its frame part runs from {@link #frame}).
  */
 public final class FarStore {
     /** Capturing for {@link #capture}'s level (main thread). The hooks check only this. */
     static boolean active;
     static FarCapture capture;
     static volatile FarWorker worker;
-    static int generation;
+    static volatile int generation;
     private static int cacheMb;
+    /** The error that stopped the store in this world, or null. */
     static volatile String failure;
     /** The import's progress line in the chat: when it was last sent. */
     private static long lastImportChat;
@@ -63,15 +63,11 @@ public final class FarStore {
     private static Path resetFolder;
     private static long resetAskedAt;
 
-    // Dev checks (the verify set's DevRun): the store on for a run and its cache size, without touching the config file
-    static boolean forcedOn;
-    static int forcedCacheMb;
-
     private FarStore() {
     }
 
     static boolean wanted() {
-        return failure == null && (forcedOn || Config.FAR_STORE.get());
+        return failure == null && Config.FAR_STORE.get();
     }
 
     /** Called from the frame hook before the world is rendered: starts and stops the store, and copies due sections. */
@@ -106,7 +102,7 @@ public final class FarStore {
                 stop();
                 start(mc, level, camera, key, memoryOnly);
             }
-            int wantedMb = forcedCacheMb > 0 ? forcedCacheMb : Config.FAR_STORE_CACHE_MB.get();
+            int wantedMb = Config.FAR_STORE_CACHE_MB.get();
             if (wantedMb != cacheMb) {
                 cacheMb = wantedMb;
                 worker.post(w -> {
@@ -140,7 +136,7 @@ public final class FarStore {
         }
         generation++;
         int gen = generation;
-        cacheMb = forcedCacheMb > 0 ? forcedCacheMb : Config.FAR_STORE_CACHE_MB.get();
+        cacheMb = Config.FAR_STORE_CACHE_MB.get();
         String world = serverKey != null ? serverKey : worldKey(mc);
         String dimension = FarFolders.dimensionFolder(level.dimension().location());
         int minY = level.getMinBuildHeight();
@@ -160,13 +156,14 @@ public final class FarStore {
         Path saveRoot = mc.getSingleplayerServer() == null ? null : mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
         Path legacyRoot = saveRoot == null ? null : FarFolders.child(lodRoot, FarFolders.legacySingleplayerKey(saveRoot));
         // Sections of the store before are let go by their generation; the old store closes first (the queue's order)
+        FarWorker sink = worker;
         worker.messages.clear();
         worker.post(w -> w.replaceStore(() -> {
             if (saveRoot != null) {
                 FarWorldId.migrate(legacyRoot, storeRoot, saveRoot);
                 FarWorldId.claim(lodRoot, storeRoot, saveRoot);
             }
-            return new FarNodes(gen, world, dimension, minY, maxY, caveFill, mb, filter, folder);
+            return new FarNodes(gen, new FarNodes.Place(world, dimension, minY, maxY, caveFill, folder), mb, filter, sink.messages::add);
         }));
         // Then the stores within farStoreDiskMb, and those of deleted worlds gone (FarCleanup), once this one is open
         Path savesDir = savesDir(mc);
@@ -177,7 +174,6 @@ public final class FarStore {
                 FarCleanup.run(lodRoot, runningKey, savesDir, diskCap);
             }
         });
-        FarWorker sink = worker;
         capture = new FarCapture(level, gen, sink::post);
         active = true;
         // The chunks already loaded (the store was off, or the world arrived before the first frame)
@@ -374,21 +370,25 @@ public final class FarStore {
         }
     }
 
-    /** The client's level is unloading (leaving the world, or another dimension): the store stops with it. */
+    /** The client's level is unloading (leaving the world, or another dimension): the store stops with it, and an error with the store. */
     public static void forgetWorld() {
         if (active) {
             stop();
         }
+        failure = null;
     }
 
-    static void workerFailed(Throwable t) {
-        failure = "the worker: " + t;
+    /** The worker stopped a store of this generation (-1: none was open) after an error; one of an earlier world is past. */
+    static void workerFailed(Throwable t, int storeGeneration) {
+        if (storeGeneration < 0 || storeGeneration == generation) {
+            failure = "the worker: " + t;
+        }
     }
 
     /** The status line ("Far store: ..."). */
     public static String status() {
         if (failure != null) {
-            return "stopped after an error: " + failure;
+            return "stopped after an error until you join a world again: " + failure;
         }
         if (!active) {
             return wanted() ? "waiting for a world" : "off";
@@ -416,19 +416,20 @@ public final class FarStore {
         } else if (w.autoWaiting == 0) {
             line.append(String.format(", auto import: up to date (%d read)", w.autoComplete));
         }
-        if (w.diskError != null) {
-            return line.append(", no disk (").append(w.diskError).append(")").toString();
+        line.append(String.format(", %d MB on disk in %d region files", w.diskBytes >> 20, w.regionFiles));
+        if (w.diskTrouble != null) {
+            line.append(" (").append(w.diskTrouble).append(")");
         }
-        return line.append(String.format(", %d MB on disk in %d region files", w.diskBytes >> 20, w.regionFiles)).toString();
+        return line.toString();
     }
 
-    // Commands and dev checks
+    // Commands
 
     /**
      * Writes the map of a level over a square of blocks to screenshots/&lt;file&gt; on the worker (the {@code lod map}
-     * command and the dev checks); the future gives the line for the chat.
+     * command); the future gives the line for the chat.
      */
-    public static CompletableFuture<String> map(int level, int minX, int minZ, int widthX, int widthZ, String file) {
+    private static CompletableFuture<String> map(int level, int minX, int minZ, int widthX, int widthZ, String file) {
         if (!active) {
             return CompletableFuture.completedFuture("The far store is off (farStore in config/shaderscompanion-client.toml)");
         }
@@ -521,7 +522,7 @@ public final class FarStore {
         if (failure == null && active && startedFolder == null) {
             return "This LAN game's far terrain is kept in memory only (the host doesn't have Shaders Companion): nothing is stored to reset";
         }
-        return failure != null ? "The far store stopped after an error: nothing to reset (restart the game)"
+        return failure != null ? "The far store stopped after an error: nothing to reset (join the world again)"
                 : "The far store is off (farStore in config/shaderscompanion-client.toml): nothing to reset";
     }
 

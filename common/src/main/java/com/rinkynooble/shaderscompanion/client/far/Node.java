@@ -49,11 +49,10 @@ final class Node {
     boolean dirty;
     /** A copy is on disk, or waiting to be written. */
     boolean stored;
+    /** Made while the stored copy couldn't be read: what it doesn't know may be in that one ({@link StoredNodes}). */
+    boolean partial;
     /** Coarser levels: the octants whose child changed since this node was last rebuilt from them (bit = octant). */
     int dirtyOctants;
-    /** When the next rebuild from the dirty octants may run (System.nanoTime), and whether it is in the rebuild queue. */
-    long rebuildDue;
-    boolean queued;
 
     /** A new node: compact, every voxel unknown. */
     Node(int level, int x, int y, int z) {
@@ -174,6 +173,11 @@ final class Node {
 
     static int biomeIndex(int x, int y, int z) {
         return x + 8 * (z + 8 * y);
+    }
+
+    /** A chunk column's key, numbered as Minecraft's own ChunkPos longs. */
+    static long columnKey(int chunkX, int chunkZ) {
+        return chunkX & 0xFFFFFFFFL | (chunkZ & 0xFFFFFFFFL) << 32;
     }
 
     /** Which of a level-0 node's 8 sections a section is (also the octant numbering: x, then y, then z bit). */

@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -18,7 +19,9 @@ import java.util.List;
  * A blob is never written over the sectors its slot points at: a new blob goes to free sectors first (the first free run
  * that fits, else the end of the file), the file is forced to disk, and only then is the slot's entry written (and its
  * hashes after it), so a crash at any point leaves every other node as it was and this one either old or new. The old
- * sectors are freed after the entries are on disk. Only the far store's worker thread uses region files.
+ * sectors are freed after the entries are on disk. After a write that failed, the tables here may not be the file's any
+ * more: the file is closed and opened again before anything else is done with it ({@link FarDisk}). Only the far store's
+ * worker thread uses region files.
  */
 final class FarRegion implements AutoCloseable {
     static final int MAGIC = 0x53434631;
@@ -50,8 +53,10 @@ final class FarRegion implements AutoCloseable {
     /** Level 0: the stored hashes, 8 per slot (as on disk). */
     final long[] hashes;
     private final BitSet used = new BitSet();
-    /** Slots whose entry pointed outside the file or over another blob when it was opened (dropped). */
-    int damaged;
+    /** Slots whose entry pointed outside the file or over another blob when it was opened (emptied). */
+    final BitSet damaged = new BitSet();
+    /** It was new, or made for another layout or cut short: it holds nothing. */
+    final boolean startedOver;
 
     /** Opens or creates a region file; a file made for another layout (format, height) is started over. */
     FarRegion(Path path, int level, int rx, int rz, int nodeY0, int ys, int sectorBytes) throws IOException {
@@ -75,8 +80,8 @@ final class FarRegion implements AutoCloseable {
         hashes = level == 0 ? new long[slots * 8] : null;
         channel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE, StandardOpenOption.CREATE);
         try {
-            long size = channel.size();
-            if (size == 0 || !readHeader(size)) {
+            startedOver = !readHeader(channel.size());
+            if (startedOver) {
                 writeFreshHeader();
             }
         } catch (IOException | RuntimeException e) {
@@ -90,22 +95,33 @@ final class FarRegion implements AutoCloseable {
         return (long) level << 56 | (long) (rx & 0xFFFFFFF) << 28 | (rz & 0xFFFFFFF);
     }
 
+    /** The key of the region file a node is in. */
+    static long keyOf(long nodeKey) {
+        return key(Node.keyLevel(nodeKey), Node.keyX(nodeKey) >> 3, Node.keyZ(nodeKey) >> 3);
+    }
+
+    /** The key of the node a slot holds. */
+    long nodeKey(int slot) {
+        int column = slot / ys;
+        return Node.key(level, rx * 8 + (column & 7), nodeY0 + slot % ys, rz * 8 + (column >> 3));
+    }
+
     /** The slot of a node in this region, or -1 when its height is outside the dimension's. */
     int slot(int nx, int ny, int nz) {
         int y = ny - nodeY0;
         return y < 0 || y >= ys ? -1 : ((nz & 7) * 8 + (nx & 7)) * ys + y;
     }
 
+    /** Reads the header and the tables; false when the file isn't one of this layout, or shorter than its own header. */
     private boolean readHeader(long size) throws IOException {
+        if (size < hashesAt + (hashes != null ? slots * 64L : 0)) {
+            return false;
+        }
         ByteBuffer fixed = ByteBuffer.allocate(FIXED).order(ByteOrder.LITTLE_ENDIAN);
         readFully(fixed, 0);
         fixed.flip();
         if (fixed.getInt() != MAGIC || fixed.getInt() != VERSION || fixed.getInt() != level || fixed.getInt() != nodeY0 || fixed.getInt() != ys
                 || fixed.getInt() != sectorBytes) {
-            return false;
-        }
-        if (size < hashesAt + (hashes != null ? slots * 64L : 0)) {
-            // Shorter than its own header: damaged, started over
             return false;
         }
         ByteBuffer table = ByteBuffer.allocate((int) (hashesAt - FIXED)).order(ByteOrder.LITTLE_ENDIAN);
@@ -121,7 +137,7 @@ final class FarRegion implements AutoCloseable {
             if (k == BLOB) {
                 int count = (len + sectorBytes - 1) / sectorBytes;
                 if (len <= 0 || at < headerSectors || at + (long) count > fileSectors || taken.nextSetBit(at) >= 0 && taken.nextSetBit(at) < at + count) {
-                    damaged++;
+                    damaged.set(s);
                     continue;
                 }
                 taken.set(at, at + count);
@@ -141,6 +157,12 @@ final class FarRegion implements AutoCloseable {
             readFully(h, hashesAt);
             h.flip();
             h.asLongBuffer().get(hashes);
+            // Without its content a section isn't stored: its hash would make the next copy of it count as unchanged
+            for (int s = 0; s < slots; s++) {
+                if (kind[s] == NONE) {
+                    Arrays.fill(hashes, s * 8, s * 8 + 8, 0L);
+                }
+            }
         }
         return true;
     }
@@ -151,10 +173,23 @@ final class FarRegion implements AutoCloseable {
         header.putInt(MAGIC).putInt(VERSION).putInt(level).putInt(nodeY0).putInt(ys).putInt(sectorBytes).putInt(rx).putInt(rz);
         header.clear();
         writeFully(header, 0);
-        java.util.Arrays.fill(kind, NONE);
+        Arrays.fill(kind, NONE);
         if (hashes != null) {
-            java.util.Arrays.fill(hashes, 0L);
+            Arrays.fill(hashes, 0L);
         }
+    }
+
+    /** Empties a slot whose blob turned out to be damaged: here at once, and in the file. */
+    void clear(int slot) throws IOException {
+        if (kind[slot] == BLOB) {
+            used.clear(sector[slot], sector[slot] + (length[slot] + sectorBytes - 1) / sectorBytes);
+        }
+        kind[slot] = NONE;
+        length[slot] = 0;
+        if (hashes != null) {
+            Arrays.fill(hashes, slot * 8, slot * 8 + 8, 0L);
+        }
+        writeFully(ByteBuffer.allocate(ENTRY_BYTES), FIXED + (long) slot * ENTRY_BYTES);
     }
 
     /** A blob's bytes, or null when the slot has none. */

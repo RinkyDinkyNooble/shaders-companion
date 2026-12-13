@@ -568,8 +568,8 @@ final class FarResidency {
         lines.add(String.format("Meshing: %d meshes, %.0f us each on average, at most %.0f us; %d jobs made, %.0f us of the worker each; %d nodes needed no job (not stored "
                         + "or uniform air); %d stale results; the set worked out %d times, %.2f ms each; disk: %d blobs read for jobs, %.0f us each", meshes,
                 meshes == 0 ? 0.0 : meshNanos / 1.0e3 / meshes, meshMaxNanos / 1.0e3, jobs, jobs == 0 ? 0.0 : jobNanos / 1.0e3 / jobs, noJob, stale, recomputes,
-                recomputes == 0 ? 0.0 : recomputeNanos / 1.0e6 / recomputes, store.disk == null ? 0 : store.disk.rawReads,
-                store.disk == null || store.disk.rawReads == 0 ? 0.0 : store.disk.rawReadNanos / 1.0e3 / store.disk.rawReads));
+                recomputes == 0 ? 0.0 : recomputeNanos / 1.0e6 / recomputes, store.stored.rawReads,
+                store.stored.rawReads == 0 ? 0.0 : store.stored.rawReadNanos / 1.0e3 / store.stored.rawReads));
         if (lastFillNanos >= 0) {
             lines.add(String.format("Last fill: %.1f s, %d jobs; the mesher's processor %.1f s, the worker's %.1f s", lastFillNanos / 1.0e9, lastFillJobs,
                     lastFillMesherCpu / 1.0e9, lastFillWorkerCpu / 1.0e9));
