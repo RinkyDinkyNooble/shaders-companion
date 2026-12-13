@@ -49,6 +49,9 @@ public final class StateColors {
     private static volatile int resolvedStates;
     private static volatile long version;
     private static volatile boolean modelsChanged;
+    /** The state ids whose colours were written since the last upload (render thread; {@link FarGpuBuffers}): from, and up to. */
+    private static int changedFrom = Integer.MAX_VALUE;
+    private static int changedTo;
 
     // Render thread
     /** A state's six colours, then its info without the property id, as worked out since the resources were loaded. */
@@ -98,6 +101,25 @@ public final class StateColors {
 
     public static long version() {
         return version;
+    }
+
+    static int changedFrom() {
+        return Math.min(changedFrom, changedTo);
+    }
+
+    static int changedTo() {
+        return changedTo;
+    }
+
+    /** The GPU has the tables as they are now. */
+    static void uploaded() {
+        changedFrom = Integer.MAX_VALUE;
+        changedTo = 0;
+    }
+
+    private static void changed(int id) {
+        changedFrom = Math.min(changedFrom, id);
+        changedTo = Math.max(changedTo, id + 1);
     }
 
     /** Models were baked again (a resource reload): every colour is worked out again, and the far store's mesh classes. */
@@ -169,6 +191,7 @@ public final class StateColors {
                 write(id, workedOut(state));
             } else {
                 info[id] = info[id] & (1 << PROPERTY_SHIFT) - 1 | propertyId(state) << PROPERTY_SHIFT;
+                changed(id);
             }
         }
         version++;
@@ -221,6 +244,7 @@ public final class StateColors {
         if (state == null || state.isAir()) {
             Arrays.fill(colours, id * 6, id * 6 + 6, 0);
             info[id] = 0;
+            changed(id);
             return;
         }
         int[] faces = known.get(state);
@@ -245,6 +269,7 @@ public final class StateColors {
     private static void write(int id, int[] faces) {
         System.arraycopy(faces, 0, colours, id * 6, 6);
         info[id] = faces[6] | propertyId(ids.state(id)) << PROPERTY_SHIFT;
+        changed(id);
     }
 
     /**

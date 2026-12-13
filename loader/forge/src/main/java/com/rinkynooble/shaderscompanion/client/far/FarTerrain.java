@@ -226,7 +226,6 @@ public final class FarTerrain {
                     b.markDirty(mesh.key);
                 }
             }
-            b.resetUploadClock();
             return;
         }
         FarRenderer.release();
@@ -286,9 +285,7 @@ public final class FarTerrain {
         }
         takeMeshes(w.residency);
         if (gpuOn) {
-            FarGpuBuffers b = FarRenderer.buffers();
-            b.syncColours();
-            b.upload(meshes, view);
+            FarRenderer.buffers().upload(meshes, view);
         }
         long nanos = System.nanoTime() - start;
         lastTerrainNanos = nanos;
