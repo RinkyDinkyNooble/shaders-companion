@@ -112,7 +112,7 @@ One Gradle build (9.5.1, through the wrapper) makes every jar: Minecraft 1.20.1 
 
 ### Unit tests
 
-`gradlew :mc1_20_1:forge:test` runs the JUnit 5 tests in `common/src/test` (those only some lines can compile go in `common/src/test_<lines>`, named like the shim folders); every build of a line `settings.gradle` turns them on for (so far 1.20.1) runs them too. No game runs: Minecraft's classes are on the classpath and its registries hold vanilla's content (`TestGame`), nothing more. A test class sits in the package of the class it tests.
+`gradlew :mc1_20_1:forge:test` (on the other versions the Fabric project's `test`) runs the JUnit 5 tests in `common/src/test` (those only some versions can compile go in `common/src/test_<lines>`, named like the shim folders); a build of that project runs them too. No game runs: Minecraft's classes are on the classpath and its registries hold vanilla's content (`TestGame`), nothing more. A test class sits in the package of the class it tests.
 
 ### Dev check
 
