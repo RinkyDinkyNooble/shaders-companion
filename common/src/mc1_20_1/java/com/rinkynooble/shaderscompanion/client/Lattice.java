@@ -9,7 +9,6 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.function.IntSupplier;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -91,7 +90,8 @@ public final class Lattice {
     private static final int COLUMNS = 16;
     private static final long COLUMN_NANOS = 10_000_000_000L;
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.LATTICE);
+    private static final Feature feature = new Feature("World-Space Ambient Occlusion (the lattice)", Config.LATTICE, new TextureDemand(CompanionTexture.LATTICE),
+            Lattice::unlink);
     private static final TextureDemand fieldDemand = new TextureDemand(CompanionTexture.LATTICE_FIELD);
     private static int cellsTexture;
     private static int shapeTexture;
@@ -115,8 +115,6 @@ public final class Lattice {
     private static int[] offsets;
     private static int refreshCursor;
     private static ClientLevel level;
-    private static boolean idle;
-    private static boolean failed;
     /** Set when Minecraft's block models were baked again (the detail follows the models). */
     private static volatile boolean modelsChanged;
     /**
@@ -178,8 +176,6 @@ public final class Lattice {
     private static final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
     // For the status line
-    /** Why there is no lattice now; null while it is kept. */
-    private static String off = "not started";
     private static int builtLastFrame;
     private static int uploadedLastFrame;
     private static long nanosLastFrame;
@@ -257,7 +253,7 @@ public final class Lattice {
 
     /** Whether the window holds this section as the world has it now. */
     static boolean holds(int x, int y, int z) {
-        if (slotSection == null || level == null) {
+        if (level == null) {
             return false;
         }
         int slot = slot(x, y, z);
@@ -266,7 +262,7 @@ public final class Lattice {
 
     /** The lattice is kept this frame (its info names the window). */
     static boolean kept() {
-        return level != null && !idle && !failed && cellsTexture != 0 && infoX != Integer.MIN_VALUE;
+        return feature.linked();
     }
 
     static int width() {
@@ -359,40 +355,14 @@ public final class Lattice {
         modelsChanged = true;
     }
 
-    /** Lets the world go (it is unloading); the next frame starts the window over. */
-    public static void forgetWorld() {
-        level = null;
-    }
-
     /** Called from the frame hook before the world is rendered. */
     public static void update(Camera camera) {
-        if (failed) {
-            return;
-        }
-        try {
-            updateUnguarded(Minecraft.getInstance(), camera);
-        } catch (Throwable t) {
-            failed = true;
-            off = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped building the lattice after an error", t);
-        }
+        feature.frame(() -> work(Minecraft.getInstance(), camera));
     }
 
-    private static void updateUnguarded(Minecraft mc, Camera camera) {
+    private static void work(Minecraft mc, Camera camera) {
         builtLastFrame = 0;
         uploadedLastFrame = 0;
-        nanosLastFrame = 0;
-        if (mc.level == null || !Config.ENABLED.get() || !Config.LATTICE.get() || !IrisApi.getInstance().isShaderPackInUse()) {
-            demand.reset();
-            unlink();
-            off = mc.level == null ? "no world loaded" : !Config.ENABLED.get() || !Config.LATTICE.get() ? "turned off" : "no shader pack in use";
-            return;
-        }
-        if (!demand.update()) {
-            idle = true;
-            off = "the shader pack doesn't read it";
-            return;
-        }
         long start = System.nanoTime();
         int blockX = Mth.floor(camera.getPosition().x);
         int blockY = Mth.floor(camera.getPosition().y);
@@ -406,11 +376,7 @@ public final class Lattice {
             int wantedSize = Config.LATTICE_SIZE.get();
             if (level != mc.level || wantedSize != size) {
                 start(mc.level, wantedSize);
-            } else if (idle) {
-                // Not kept while unread: read everything again
-                Arrays.fill(slotDirty, true);
             }
-            idle = false;
             if (modelsChanged) {
                 modelsChanged = false;
                 Arrays.fill(stateKnown, false);
@@ -472,6 +438,7 @@ public final class Lattice {
                 fieldCentreY = centreY;
                 fieldCentreZ = centreZ;
                 writeInfo(MAGIC, minX, minY, minZ);
+                feature.link();
             }
             if (field) {
                 LatticeField.update(centreX, centreY, centreZ, cameraX, cameraY, cameraZ);
@@ -489,12 +456,11 @@ public final class Lattice {
                 fillStart = 0;
             }
         }
-        off = null;
     }
 
     static String status() {
-        if (off != null || level == null) {
-            return off != null ? off : "no world loaded";
+        if (feature.off() != null) {
+            return feature.off();
         }
         return String.format("%d x %d x %d blocks, %d of %d sections%s; built %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block states; %d MB",
                 size, HEIGHT, size, filled, offsets.length / 3, waiting > 0 ? " (" + waiting + " waiting)" : "", builtLastFrame, nanosLastFrame / 1.0e6,
@@ -594,10 +560,8 @@ public final class Lattice {
      * atlas, so a later start creates and fills them again.
      */
     private static void unlink() {
-        if (level != null) {
-            level = null;
-            writeInfo(0, 0, 0, 0);
-        }
+        level = null;
+        writeInfo(0, 0, 0, 0);
         if (cellsTexture != 0) {
             Gl.deleteTexture(cellsTexture);
             Gl.deleteTexture(shapeTexture);
@@ -1035,7 +999,7 @@ public final class Lattice {
         int kinds = 0;
         try {
             kinds = StateColors.faces(Minecraft.getInstance(), state, faces, 0);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             // A model or tint provider that needs more than is at hand: grey
             Arrays.fill(faces, state.canOcclude() ? 0xFF808080 : 0x55808080);
         }
@@ -1080,7 +1044,7 @@ public final class Lattice {
             shape = cells(state.getShape(level, blockPos, CollisionContext.empty()));
             collides = !state.getCollisionShape(level, blockPos, CollisionContext.empty()).isEmpty();
             detail = LatticeDetail.describe(state, level, blockPos, collides);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             // A modded block that needs more of the world than is at hand: a full block if it hides its neighbours
             shape = state.canOcclude() ? -1L : 0L;
             collides = shape != 0;
@@ -1089,7 +1053,7 @@ public final class Lattice {
         int emission;
         try {
             emission = Mth.clamp(state.getLightEmission(level, blockPos), 0, 15);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             emission = Mth.clamp(state.getLightEmission(), 0, 15);
         }
         FluidState fluid = state.getFluidState();

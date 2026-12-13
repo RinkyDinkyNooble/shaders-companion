@@ -1,9 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -39,52 +37,31 @@ public final class RainCover {
     private static final int ENTERING_PER_FRAME = 128;
     private static final long NO_CHUNK = Long.MIN_VALUE;
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.RAIN);
+    private static final Feature feature = new Feature("Rain Shelter Mapping", null, new TextureDemand(CompanionTexture.RAIN), RainCover::unlink);
     private static final float[] texels = new float[SIZE * SIZE];
     /** The chunk each 16 x 16 slot of the texture holds. */
     private static final long[] slotChunk = new long[SLOTS];
     private static FloatBuffer upload;
     private static ClientLevel level;
     private static int cursor;
-    private static boolean failed;
     /** Chunks uploaded in the last frame (for the status line). */
-    static int uploaded;
-    static String status = "not started";
+    private static int uploaded;
 
     private RainCover() {
     }
 
     /** Called from the frame hook before the world is rendered. */
     public static void update(Camera camera) {
-        if (failed) {
-            return;
-        }
-        try {
-            updateUnguarded(Minecraft.getInstance(), camera);
-        } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped writing the rain cover after an error", t);
-        }
+        feature.frame(() -> work(Minecraft.getInstance(), camera));
     }
 
-    /** Lets the world go (it is unloading); the next frame starts the window over. */
-    public static void forgetWorld() {
-        level = null;
+    static String status() {
+        return feature.off() != null ? feature.off()
+                : String.format("%d x %d blocks around the camera, %d chunks uploaded last frame", SIZE, SIZE, uploaded);
     }
 
-    private static void updateUnguarded(Minecraft mc, Camera camera) {
+    private static void work(Minecraft mc, Camera camera) {
         uploaded = 0;
-        if (mc.level == null || !Config.ENABLED.get() || !IrisApi.getInstance().isShaderPackInUse()) {
-            demand.reset();
-            unlink();
-            status = mc.level == null ? "no world loaded" : !Config.ENABLED.get() ? "turned off" : "no shader pack in use";
-            return;
-        }
-        if (!demand.update()) {
-            status = "the shader pack doesn't read it";
-            return;
-        }
         try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.RAIN_COVER.glId())) {
             if (level != mc.level) {
                 start(mc.level);
@@ -107,7 +84,6 @@ public final class RainCover {
                 cursor = (cursor + 1) % SLOTS;
                 read(slot, minX + Math.floorMod(slot % CHUNKS - minX, CHUNKS), minZ + Math.floorMod(slot / CHUNKS - minZ, CHUNKS));
             }
-            status = String.format("%d x %d blocks around the camera, %d chunks uploaded last frame", SIZE, SIZE, uploaded);
         }
     }
 
@@ -126,29 +102,21 @@ public final class RainCover {
         } finally {
             MemoryUtil.memFree(all);
         }
-        writeHeader(CubeTextures.MAGIC);
-    }
-
-    /** Marks the texture unusable (the pack falls back), so a later start fills it again. */
-    private static void unlink() {
-        if (level == null) {
-            return;
-        }
-        level = null;
-        try (PixelTransfer transfer = PixelTransfer.bind2D(CubeTextures.RAIN_COVER.glId())) {
-            writeHeader(0.0F);
-        }
-    }
-
-    /** The row above the window: magic, protocol and window size (the texture must be bound). */
-    private static void writeHeader(float magic) {
+        // The row above the window: magic, protocol and window size
         FloatBuffer header = MemoryUtil.memAllocFloat(3);
         try {
-            header.put(magic).put(PROTOCOL).put(SIZE).flip();
+            header.put(CubeTextures.MAGIC).put(PROTOCOL).put(SIZE).flip();
             GL11C.glTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, SIZE, 3, 1, GL11C.GL_RED, GL11C.GL_FLOAT, header);
         } finally {
             MemoryUtil.memFree(header);
         }
+        feature.link();
+    }
+
+    /** One texel of 0 again: the pack sees the wrong size and no magic, and a later start fills the window from scratch. */
+    private static void unlink() {
+        level = null;
+        CubeTextures.RAIN_COVER.allocate(1, 1);
     }
 
     /** Reads a chunk's rain heights into its slot and uploads the slot if anything changed (the texture is bound). */

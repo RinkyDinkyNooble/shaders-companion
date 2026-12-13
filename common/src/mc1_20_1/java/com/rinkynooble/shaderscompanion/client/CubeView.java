@@ -13,7 +13,6 @@ import me.jellysquid.mods.sodium.client.render.chunk.RenderSection;
 import me.jellysquid.mods.sodium.client.render.chunk.RenderSectionManager;
 import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegion;
 import me.jellysquid.mods.sodium.client.render.chunk.region.RenderRegionManager;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
@@ -38,8 +37,6 @@ public final class CubeView {
     /** CPU time per frame for drawing entities and block entities into the cube, nearest first. */
     private static final long ENTITY_BUDGET_NANOS = 1_000_000L;
     private static final long BLOCK_ENTITY_BUDGET_NANOS = 500_000L;
-    private static final int DREW_CUBE = 1;
-    private static final int DREW_MIRROR = 2;
 
     static {
         for (int i = 0; i < 6; i++) {
@@ -50,7 +47,6 @@ public final class CubeView {
     }
 
     // Status for the debug overlay and the status command.
-    static String status = "waiting for the first frame";
     static int faceSize;
     static int frameCounter;
     static long cpuNanos;
@@ -63,19 +59,18 @@ public final class CubeView {
     static int blockEntitiesDrawn;
     static int entitiesReused;
     static boolean mirrorPlayerDrawn;
-    static boolean hookCalled;
+    private static boolean hookCalled;
 
-    private static boolean failed;
-    private static boolean linked;
+    /** The cube and what the mirror view shares with it: an error here takes both away, one in {@link MirrorView}'s own work only that. */
+    private static final Feature feature = new Feature("Surround Reflections", CubeView::unlink);
+    private static final TextureDemand demand = new TextureDemand(CompanionTexture.CUBE);
+    /** Whether the cube's info says there is one. */
+    private static boolean cubeLinked;
     private static int nextFace;
     private static final double[][] faceOrigin = new double[6][3];
     private static final int[] faceFrame = {-1, -1, -1, -1, -1, -1};
     private static float lastFar;
     private static float lastMaxDistance;
-    /** Whether the pack reads the cube, the mirror view, and the mirror view's surfaces behind water and glass. */
-    private static final TextureDemand cubeDemand = new TextureDemand(CompanionTexture.CUBE, true);
-    private static final TextureDemand mirrorDemand = new TextureDemand(CompanionTexture.MIRROR, true);
-    private static final TextureDemand behindDemand = new TextureDemand(CompanionTexture.MIRROR_BEHIND, true);
     /** Mobs and block entities, collected after the world is drawn for the next frame's views. */
     private static final EntityCapture entities = new EntityCapture();
     /** The camera those vertices are relative to, and the frame hook's count when they were collected. */
@@ -87,10 +82,9 @@ public final class CubeView {
     private static long hookFrame;
     /** Set while this frame drew views, so entities are collected after it for the next one. */
     private static boolean collectAfterFrame;
-    private static boolean cubeWanted;
 
     private static final ViewTarget cubeTarget = new ViewTarget("cube", CubeTextures.ALBEDO, CubeTextures.DATA, CubeTextures.DISTANCE, CubeTextures.PREVIEW);
-    private static FloatBuffer infoBuffer;
+    private static final FloatBuffer infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.INFO_WIDTH * 4);
 
     private CubeView() {
     }
@@ -106,39 +100,24 @@ public final class CubeView {
         collectAfterFrame = false;
         // Whether the pack reads the views, for the far store's next frame (set again below while it does)
         FarViews.viewsRead(false);
-        int drew = 0;
-        // After an error nothing is drawn: the views are marked gone below, so the pack stops reading them
-        if (!failed) {
-            try {
-                drew = renderFrameUnguarded(camera, partialTick, view);
-                boolean mirrorDrawn = (drew & DREW_MIRROR) != 0;
-                MirrorView.shrinkUnused(mirrorDrawn, mirrorDrawn && behindDemand.wanted());
-            } catch (Throwable t) {
-                failed = true;
-                status = "stopped after an error: " + t;
-                ShadersCompanion.LOGGER.error("Shaders Companion stopped drawing after an error", t);
-            }
+        String off = Feature.offForAll();
+        if (off != null) {
+            demand.reset();
+            MirrorView.resetDemand();
+            feature.stop(off);
+            return;
         }
-        boolean cubeGone = (drew & DREW_CUBE) == 0;
-        boolean mirrorGone = (drew & DREW_MIRROR) == 0;
-        if (cubeGone && linked || mirrorGone && MirrorView.linked()) {
-            // Marking a view as gone writes its info texture: with the GL state saved, like the drawing
-            GlState saved = GlState.capture();
-            try {
-                if (cubeGone) {
-                    unlink();
-                }
-                if (mirrorGone) {
-                    MirrorView.unlink();
-                }
-            } finally {
-                saved.restore();
-            }
-        } else if (mirrorGone) {
-            MirrorView.unlink();
+        // A pack that doesn't read the cube (or the mirror view) never asks for its textures: it isn't drawn then
+        boolean cube = demand.update();
+        boolean mirror = MirrorView.updateDemand();
+        if (!cube && !mirror) {
+            feature.stop("the shader pack doesn't read the cube");
+            return;
         }
-        collectAfterFrame = drew != 0 && !failed;
-        cubeWanted = (drew & DREW_CUBE) != 0;
+        if (!cube) {
+            unlinkCube();
+        }
+        feature.run(() -> drawViews(Minecraft.getInstance(), camera, partialTick, view, cube, mirror));
     }
 
     /**
@@ -147,101 +126,64 @@ public final class CubeView {
      * animation state as they are without this mod.
      */
     public static void collectEntitiesAfterFrame(Camera camera, float partialTick) {
-        if (!collectAfterFrame || failed) {
-            collectNanos = 0L;
-            return;
-        }
-        collectAfterFrame = false;
-        Minecraft mc = Minecraft.getInstance();
-        GlState saved = null;
         long start = System.nanoTime();
-        try {
-            SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
-            RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
-            if (mc.level == null || sections == null) {
-                return;
-            }
-            saved = GlState.capture();
-            // The faces the next frame draws, and this frame's whole mirror view (the next one's is close to it, and
-            // its drawn part may be larger)
-            int faces = cubeWanted ? Config.FACES_PER_FRAME.get() : 0;
-            BoxTest seen = MirrorView.active() ? MirrorView.seenWhole() : BoxTest.NONE;
-            for (int i = 0; i < faces; i++) {
-                int face = (nextFace + i) % 6;
-                seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
-            }
-            collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
-            entityCamera = camera.getPosition();
-            entityHookFrame = hookFrame;
-            entityLevel = mc.level;
-        } catch (Throwable t) {
-            failed = true;
-            status = "stopped after an error: " + t;
-            ShadersCompanion.LOGGER.error("Shaders Companion stopped drawing after an error", t);
-        } finally {
-            if (saved != null) {
-                saved.restore();
-            }
-            collectNanos = System.nanoTime() - start;
+        if (collectAfterFrame) {
+            feature.run(() -> collectForNextFrame(Minecraft.getInstance(), camera, partialTick));
         }
+        collectNanos = System.nanoTime() - start;
     }
 
-    /**
-     * Draws this frame's faces and mirror view. Returns DREW_CUBE when the cube's info was written (otherwise the pack
-     * must not use the cube) and DREW_MIRROR when the mirror view's was.
-     */
-    private static int renderFrameUnguarded(Camera camera, float partialTick, Matrix4f view) throws IllegalAccessException {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || !Config.ENABLED.get()) {
-            status = mc.level == null ? "no world loaded" : "turned off (/shaderscompanion on, or enabled in the config)";
-            return 0;
+    private static void collectForNextFrame(Minecraft mc, Camera camera, float partialTick) throws IllegalAccessException {
+        SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
+        RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
+        if (mc.level == null || sections == null) {
+            return;
         }
-        if (!IrisApi.getInstance().isShaderPackInUse()) {
-            status = "no shader pack in use";
-            cubeDemand.reset();
-            mirrorDemand.reset();
-            behindDemand.reset();
-            MirrorView.resetPlaneDemand();
-            return 0;
+        // The faces the next frame draws, and this frame's whole mirror view (the next one's is close to it, and
+        // its drawn part may be larger)
+        int faces = cubeLinked ? Config.FACES_PER_FRAME.get() : 0;
+        BoxTest seen = MirrorView.active() ? MirrorView.seenWhole() : BoxTest.NONE;
+        for (int i = 0; i < faces; i++) {
+            int face = (nextFace + i) % 6;
+            seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
         }
-        // A pack that doesn't read the cube (or the mirror view) never asks for its textures: it isn't drawn then
-        boolean wantCube = cubeDemand.update();
-        boolean mirrorRead = mirrorDemand.update();
-        behindDemand.update();
-        int mirrorPlanes = MirrorView.updatePlaneDemand();
-        boolean wantMirror = mirrorRead && Config.MIRROR.get();
-        MirrorView.status = !Config.MIRROR.get() ? "turned off in the config"
-                : !mirrorRead ? "the shader pack doesn't read the mirror view" : MirrorView.status;
-        if (!wantCube && !wantMirror) {
-            status = "the shader pack doesn't read the cube";
-            return 0;
+        GlState saved = GlState.capture();
+        try {
+            collectEntities(mc, camera, partialTick, seen, SodiumAccess.regions(sections));
+        } finally {
+            saved.restore();
         }
+        entityCamera = camera.getPosition();
+        entityHookFrame = hookFrame;
+        entityLevel = mc.level;
+    }
+
+    /** Draws this frame's faces and mirror view, as far as the pack reads them, and writes their infos. */
+    private static void drawViews(Minecraft mc, Camera camera, float partialTick, Matrix4f view, boolean cube, boolean mirrorWanted) throws IllegalAccessException {
         FarViews.viewsRead(true);
         SodiumWorldRenderer worldRenderer = SodiumWorldRenderer.instanceNullable();
         RenderSectionManager sections = worldRenderer == null ? null : SodiumAccess.sectionManager(worldRenderer);
-        if (sections == null) {
-            status = "Embeddium has no world renderer yet";
-            return 0;
-        }
-        String formatProblem = ViewRenderer.checkVertexType(SodiumAccess.vertexType(sections));
-        if (formatProblem != null) {
-            status = formatProblem;
-            return 0;
+        String problem = sections == null ? "Embeddium has no world renderer yet" : ViewRenderer.checkVertexType(SodiumAccess.vertexType(sections));
+        if (problem != null) {
+            feature.stop(problem);
+            return;
         }
 
-        GlState saved = null;
+        long start = System.nanoTime();
+        GlState saved = GlState.capture();
         try {
             Vec3 cameraPos = camera.getPosition();
             int size = Config.FACE_SIZE.get();
-            saved = GlState.capture();
-            long start = System.nanoTime();
-            ensureResources(size);
+            ViewRenderer.ensureResources();
+            if (cube) {
+                ensureCube(size);
+            }
             GpuTimer.begin();
 
             float maxDistance = Config.MAX_DISTANCE.get() > 0 ? Config.MAX_DISTANCE.get() : mc.options.getEffectiveRenderDistance() * 16.0F;
             RenderRegionManager regions = SodiumAccess.regions(sections);
             requestBuilds(sections, regions, cameraPos, maxDistance);
-            int faces = wantCube ? Config.FACES_PER_FRAME.get() : 0;
+            int faces = cube ? Config.FACES_PER_FRAME.get() : 0;
 
             // The far terrain in the views reaches the far range (FarViews); the far plane is far enough for the range's
             // corners and for the full build height straight up or down
@@ -249,8 +191,7 @@ public final class CubeView {
             float far = Math.max(maxDistance, farRange) * 1.75F + 512.0F;
             lastFar = far;
             lastMaxDistance = maxDistance;
-            boolean mirror = wantMirror && MirrorView.update(mc, camera, view, new Matrix4f(RenderSystem.getProjectionMatrix()), NEAR, far, maxDistance,
-                    mirrorPlanes);
+            boolean mirror = mirrorWanted && MirrorView.update(mc, camera, view, new Matrix4f(RenderSystem.getProjectionMatrix()), NEAR, far, maxDistance);
             long entityStart = System.nanoTime();
             collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);
             // The mobs and block entities collected after the last frame, when that was the frame before this one
@@ -264,11 +205,13 @@ public final class CubeView {
             ViewRenderer.setEntityOffset((float) (entityCamera.x - cameraPos.x), (float) (entityCamera.y - cameraPos.y), (float) (entityCamera.z - cameraPos.z));
             playerNanos = System.nanoTime() - entityStart;
 
-            cubeTarget.bind();
             ViewRenderer.beginFrame(NEAR, far);
             boolean farViews = FarViews.beginFrame(faces + (mirror ? MirrorView.activePlanes() : 0));
             long mirrorStart;
             try {
+                if (cube) {
+                    cubeTarget.bind();
+                }
                 for (int i = 0; i < faces; i++) {
                     int face = nextFace;
                     nextFace = (nextFace + 1) % 6;
@@ -280,7 +223,7 @@ public final class CubeView {
                 }
                 mirrorStart = System.nanoTime();
                 if (mirror) {
-                    MirrorView.draw(cameraPos, regions, behindDemand.wanted(), farViews);
+                    MirrorView.draw(cameraPos, regions, farViews);
                 }
             } finally {
                 if (farViews) {
@@ -288,63 +231,33 @@ public final class CubeView {
                 }
             }
             mirrorNanos = System.nanoTime() - mirrorStart;
-            GpuTimer.end();
-            cpuNanos = System.nanoTime() - start;
             frameCounter++;
-            int drew = 0;
             // The far terrain's range in the views' info (0 when they hold none this frame)
             float farInfoRange = FarViews.drewThisFrame() ? (float) farRange : 0.0F;
-            if (wantCube) {
+            if (cube) {
                 writeInfo(cameraPos, farInfoRange);
-                linked = true;
-                drew |= DREW_CUBE;
+                cubeLinked = true;
             }
-            if (wantMirror) {
+            if (mirrorWanted) {
                 MirrorView.writeInfo(frameCounter, NEAR, far, maxDistance, farInfoRange);
-                drew |= DREW_MIRROR;
             }
-            status = wantCube ? "drawing" : "drawing the mirror view only";
-            return drew;
-        } catch (Throwable t) {
-            GpuTimer.end();
-            throw t;
+            feature.link();
+            collectAfterFrame = true;
         } finally {
-            if (saved != null) {
-                saved.restore();
-            }
+            GpuTimer.end();
+            saved.restore();
+            cpuNanos = System.nanoTime() - start;
         }
+    }
+
+    /** For the debug overlay and the status command. */
+    static String status() {
+        return !hookCalled ? "frame hook not running (another mod may block it)" : feature.off() != null ? feature.off()
+                : cubeLinked ? "drawing" : "drawing the mirror view only";
     }
 
     static float lastMaxDistance() {
         return lastMaxDistance;
-    }
-
-    /** The current face size in pixels (0 before the first frame). */
-    public static int faceSizeForChecks() {
-        return faceSize;
-    }
-
-    /** The latest GPU time of the mod's drawing in nanoseconds (-1 before the first), for the dev run's timings. */
-    public static long gpuNanosForChecks() {
-        return GpuTimer.nanos;
-    }
-
-    /** The CPU time of the entities of the latest frame in nanoseconds, for the dev run's timings. */
-    public static long entityNanosForChecks() {
-        return playerNanos + collectNanos;
-    }
-
-    /**
-     * Lets go of everything that refers to the world being unloaded (its entities, block entities and the world
-     * itself), so it isn't kept while the game is in its menus.
-     */
-    public static void forgetWorld() {
-        entities.forget();
-        playerEntities.forget();
-        ViewRenderer.clearEntities();
-        ViewRenderer.clearPlayer();
-        entityLevel = null;
-        MirrorPlaneSearch.checkLevel(null);
     }
 
     /** The entity captures' render types with vertex memory, and that memory, for the status line. */
@@ -358,18 +271,24 @@ public final class CubeView {
         return frameCounter;
     }
 
-    /**
-     * Marks the cube unusable after a frame without drawing (turned off, no world, an error): the info texture's face
-     * size goes to 0, which packs read as "not linked", and every face counts as never drawn until it is redrawn.
-     */
+    /** Neither view is there any more, and everything that refers to the world goes (its entities and block entities). */
     private static void unlink() {
-        if (!linked) {
+        unlinkCube();
+        MirrorView.stopWithCube();
+        entities.forget();
+        playerEntities.forget();
+        ViewRenderer.clearEntities();
+        ViewRenderer.clearPlayer();
+        entityLevel = null;
+        collectAfterFrame = false;
+    }
+
+    /** Marks the cube unusable: the info texture's face size goes to 0, which packs read as "not linked"; its memory goes. */
+    private static void unlinkCube() {
+        if (!cubeLinked && !cubeTarget.holdsMemory()) {
             return;
         }
-        linked = false;
-        for (int i = 0; i < 6; i++) {
-            faceFrame[i] = -1;
-        }
+        cubeLinked = false;
         infoBuffer.clear();
         infoBuffer.put(CubeTextures.MAGIC).put(CubeTextures.PROTOCOL).put(0.0F).put(0.0F);
         for (int i = 1; i < CubeTextures.INFO_WIDTH; i++) {
@@ -377,15 +296,12 @@ public final class CubeView {
         }
         infoBuffer.flip();
         CubeTextures.INFO.writeRow(infoBuffer, CubeTextures.INFO_WIDTH);
+        cubeTarget.shrink();
     }
 
-    private static void ensureResources(int size) {
-        ViewRenderer.ensureResources();
-        if (infoBuffer == null) {
-            infoBuffer = MemoryUtil.memAllocFloat(CubeTextures.INFO_WIDTH * 4);
-        }
+    /** The cube's textures at this face size; every face counts as never drawn after a change. */
+    private static void ensureCube(int size) {
         if (cubeTarget.ensureSize(size * 3, size * 2)) {
-            CubeTextures.INFO.allocate(CubeTextures.INFO_WIDTH, 1);
             faceSize = size;
             for (int i = 0; i < 6; i++) {
                 faceFrame[i] = -1;

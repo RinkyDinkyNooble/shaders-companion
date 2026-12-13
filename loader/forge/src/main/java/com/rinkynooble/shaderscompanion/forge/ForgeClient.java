@@ -4,9 +4,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.Clouds;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.Fluids;
+import com.rinkynooble.shaderscompanion.client.Feature;
 import com.rinkynooble.shaderscompanion.client.Fog;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -27,6 +29,7 @@ final class ForgeClient {
     }
 
     static void init(IEventBus modBus) {
+        Feature.chat = line -> Minecraft.getInstance().gui.getChat().addMessage(Component.literal(line));
         modBus.addListener(ForgeClient::onClientSetup);
         modBus.addListener(ForgeClient::onRegisterOverlays);
         modBus.addListener(ForgeClient::onModelsBaked);
@@ -68,11 +71,6 @@ final class ForgeClient {
 
     private static void onLevelUnload(LevelEvent.Unload event) {
         ClientInit.levelUnloaded(event.getLevel());
-        if (event.getLevel().isClientSide()) {
-            Fluids.forgetWorld();
-            Clouds.forgetWorld();
-            Fog.forgetWorld();
-        }
     }
 
     private static void onChunkLoad(ChunkEvent.Load event) {

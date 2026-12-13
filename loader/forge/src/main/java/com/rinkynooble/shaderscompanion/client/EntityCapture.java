@@ -128,8 +128,7 @@ final class EntityCapture implements MultiBufferSource {
             return;
         }
         Vec3 origin = camera.getPosition();
-        AABB box = entity.getBoundingBoxForCulling().move(-origin.x, -origin.y, -origin.z).inflate(0.5);
-        if (!mirrorSeen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
+        if (!this.visible(entity, origin, mirrorSeen)) {
             return;
         }
         this.candidates.clear();
@@ -170,8 +169,7 @@ final class EntityCapture implements MultiBufferSource {
             if (x * x + y * y + z * z > maxDistanceSq) {
                 continue;
             }
-            AABB box = entity.getBoundingBoxForCulling().move(-origin.x, -origin.y, -origin.z).inflate(0.5);
-            if (seen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
+            if (this.visible(entity, origin, seen)) {
                 this.candidates.add(entity);
             }
         }
@@ -180,6 +178,17 @@ final class EntityCapture implements MultiBufferSource {
         }
         this.candidates.sort((a, b) -> Double.compare(a.distanceToSqr(origin), b.distanceToSqr(origin)));
         this.drawCandidates(dispatcher, origin, partialTick, maxCount, budgetNanos);
+    }
+
+    /** Whether a view can see the entity; a modded one that can't say how large it is counts as one that can't be drawn. */
+    private boolean visible(Entity entity, Vec3 origin, BoxTest seen) {
+        try {
+            AABB box = entity.getBoundingBoxForCulling().move(-origin.x, -origin.y, -origin.z).inflate(0.5);
+            return seen.visible(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        } catch (RuntimeException | LinkageError e) {
+            this.countFailure(entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), e);
+            return false;
+        }
     }
 
     /**
@@ -436,6 +445,10 @@ final class EntityCapture implements MultiBufferSource {
      */
     private void fail(int[] marks, Object type, String name, Throwable t) {
         this.rollBack(marks);
+        this.countFailure(type, name, t);
+    }
+
+    private void countFailure(Object type, String name, Throwable t) {
         int failed = this.failures.merge(type, 1, Integer::sum);
         if (failed == 1 || failed == MAX_FAILURES) {
             ShadersCompanion.LOGGER.warn("Shaders Companion: drawing {} into the cube failed{}", name,

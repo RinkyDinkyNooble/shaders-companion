@@ -117,7 +117,7 @@ final class LatticeDetail {
             if (quads == null) {
                 quads = boxQuads(state.getShape(level, pos, CollisionContext.empty()));
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             return state.canOcclude() ? FULL | FIELD_EXACT : NONE;
         }
         if (quads.length == 0) {
@@ -170,7 +170,7 @@ final class LatticeDetail {
         ModelData data;
         try {
             data = model.getModelData(level, pos, state, ModelData.EMPTY);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             data = ModelData.EMPTY;
         }
         random.setSeed(42L);

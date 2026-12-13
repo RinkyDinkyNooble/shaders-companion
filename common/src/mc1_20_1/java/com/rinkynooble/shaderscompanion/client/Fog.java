@@ -14,7 +14,6 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntSupplier;
-import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -66,9 +65,7 @@ public final class Fog {
         return thread;
     });
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG, true);
-    private static boolean failed;
-    private static boolean linked;
+    private static final Feature feature = new Feature("World-Space Fog", Config.FOG, new TextureDemand(CompanionTexture.FOG), Fog::unlink);
     private static ClientLevel level;
     private static FogConfig.Profile profile;
     private static int configVersion = -1;
@@ -85,8 +82,6 @@ public final class Fog {
     private static double rainZ;
     private static final float[] info = new float[INFO_WIDTH * INFO_HEIGHT * 4];
     private static FloatBuffer infoBuffer;
-    /** Why the mod keeps no fog now; null while it does. */
-    private static String off = "not started";
     private static double millisAverage;
 
     private Fog() {
@@ -129,39 +124,20 @@ public final class Fog {
 
     /** Each frame before the world is drawn, after the lattice (render thread). */
     public static void frame(Camera camera, float partialTick) {
-        if (failed) {
-            return;
-        }
         long start = System.nanoTime();
-        try {
-            frameUnguarded(Minecraft.getInstance(), camera, partialTick);
-        } catch (Throwable t) {
-            fail(t);
-        }
+        feature.frame(() -> work(Minecraft.getInstance(), camera, partialTick));
         millisAverage += ((System.nanoTime() - start) / 1.0e6 - millisAverage) * 0.02;
     }
 
-    private static void frameUnguarded(Minecraft mc, Camera camera, float partialTick) {
-        if (mc.level == null || !Config.ENABLED.get() || !Config.FOG.get() || !IrisApi.getInstance().isShaderPackInUse()) {
-            demand.reset();
-            unlink();
-            off = mc.level == null ? "no world loaded" : !Config.ENABLED.get() ? "turned off (the mod is off)"
-                    : !Config.FOG.get() ? "turned off in the config (fog)" : "no shader pack in use";
-            return;
-        }
-        if (!demand.update()) {
-            unlink();
-            off = "the shader pack doesn't read it (its own fog)";
-            return;
-        }
+    private static void work(Minecraft mc, Camera camera, float partialTick) {
         String dimension = mc.level.dimension().location().toString();
         FogConfig.Profile p = FogConfig.profile(dimension);
-        if (!linked || level != mc.level || configVersion != FogConfig.version()) {
+        if (!feature.linked() || level != mc.level || configVersion != FogConfig.version()) {
             if (level != mc.level) {
                 wetness = Double.NaN;
                 FogFlow.reset();
             }
-            linked = true;
+            feature.link();
             level = mc.level;
             profile = p;
             configVersion = FogConfig.version();
@@ -173,7 +149,6 @@ public final class Fog {
         }
         if (p == null) {
             writeInfo(0.0F, null, null, partialTick);
-            off = "no profile for " + dimension + " in " + FogConfig.FILE + ": the shader pack's own fog";
             return;
         }
         Vec3 at = camera.getPosition();
@@ -183,12 +158,17 @@ public final class Fog {
         double seconds = WorldClock.seconds();
         FogFlow.frame(mc.level, at, p.wind(1.0, 0.0), seconds, mc.isPaused(), partialTick);
         writeInfo(FogGround.filled() ? MAGIC : 0.0F, p, camera, partialTick);
-        off = null;
     }
 
     /** For the debug overlay, the status command and the dev checks. */
     public static String status() {
-        return off != null ? off : level == null ? "no world loaded" : String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
+        if (feature.off() != null) {
+            return feature.off();
+        }
+        if (profile == null) {
+            return "no profile for " + level.dimension().location() + " in " + FogConfig.FILE + ": the shader pack's own fog";
+        }
+        return String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
                 level.dimension().location(), hour(profile.hours, time) * 100.0F, amount(profile.hours) * 100.0F, rain, thunder, wetness * 100.0,
                 profile.styles.isEmpty() ? "none" : String.join(", ", profile.styles.stream().map(FogConfig.Style::name).toList()),
                 FogGround.status(), Lattice.kept() ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
@@ -379,29 +359,26 @@ public final class Fog {
         return value - period * Math.floor(value / period);
     }
 
-    /** No longer read (or no world, no pack): the info says so, and the next link starts over. */
+    /** The info says the fog isn't kept; its textures go, and the next frame with work starts over. */
     private static void unlink() {
-        if (linked) {
-            linked = false;
-            level = null;
-            FogGround.stop();
-            FogGround.release();
-            FogNear.release();
-            FogFlow.release();
-            writeInfo(0.0F, null, null, 0.0F);
-        }
+        level = null;
+        writeInfo(0.0F, null, null, 0.0F);
+        FogGround.stop();
+        FogGround.release();
+        FogNear.release();
+        FogFlow.release();
     }
 
     /** An explosion the client hears of: it blows the fog apart. Ignored off the main thread. */
     public static void explosion(double x, double y, double z, float power) {
-        if (linked && !failed && Minecraft.getInstance().isSameThread()) {
+        if (Minecraft.getInstance().isSameThread() && feature.linked()) {
             FogFlow.blast(x, y, z, power);
         }
     }
 
     /** One of the game's explosion particles, {@code puff} a small one: an explosion of its own where none is known. */
     public static void explosionParticle(double x, double y, double z, boolean puff) {
-        if (linked && !failed && Minecraft.getInstance().isSameThread()) {
+        if (Minecraft.getInstance().isSameThread() && feature.linked()) {
             FogFlow.blastParticle(x, y, z, puff);
         }
     }
@@ -413,39 +390,18 @@ public final class Fog {
                 : "Air movement shown once the shader pack reads it (ABZA Shader: Fluid Fog Dynamics)";
     }
 
-    /** The world is unloading. */
-    public static void forgetWorld() {
-        unlink();
-    }
-
     /** The end of each client tick: the land read, the config checked for changes. */
     public static void clientTick() {
-        if (failed) {
-            return;
-        }
-        try {
-            if (++ticks % 40 == 0 && FogConfig.changedOnDisk()) {
-                FogConfig.load();
-            }
-            Minecraft mc = Minecraft.getInstance();
-            if (linked && profile != null && mc.level != null && mc.level == level) {
-                FogGround.tick();
-            }
-        } catch (Throwable t) {
-            fail(t);
-        }
+        feature.run(Fog::tick);
     }
 
-    /** Stops the fog for the session after an error; the info says so, and the pack draws its own. */
-    private static void fail(Throwable t) {
-        failed = true;
-        off = "stopped after an error: " + t;
-        ShadersCompanion.LOGGER.error("Shaders Companion stopped the fog after an error", t);
-        try {
-            FogGround.stop();
-            writeInfo(0.0F, null, null, 0.0F);
-        } catch (Throwable ignored) {
-            // The info keeps what it had
+    private static void tick() {
+        if (++ticks % 40 == 0 && FogConfig.changedOnDisk()) {
+            FogConfig.load();
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (feature.linked() && profile != null && mc.level != null && mc.level == level) {
+            FogGround.tick();
         }
     }
 
@@ -455,7 +411,7 @@ public final class Fog {
         lines.add("Fog: " + status());
         lines.add("Config: " + FogConfig.FILE + ", profiles: " + (FogConfig.profiles().isEmpty() ? "none" : String.join(", ", FogConfig.profiles().keySet()))
                 + (FogConfig.problems().isEmpty() ? "" : "; " + FogConfig.problems().size() + " problems, the first: " + FogConfig.problems().get(0)));
-        if (linked && profile != null) {
+        if (feature.linked() && profile != null) {
             lines.add("Here: " + here());
         }
         return lines;

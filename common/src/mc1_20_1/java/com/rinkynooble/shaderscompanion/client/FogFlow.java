@@ -68,7 +68,7 @@ final class FogFlow {
     private static final int PROJECT = 4;
     private static final int VIEW = 5;
 
-    private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW, true);
+    private static final TextureDemand demand = new TextureDemand(CompanionTexture.FOG_FLOW);
     private static boolean checked;
     private static boolean available;
     private static String problem;
