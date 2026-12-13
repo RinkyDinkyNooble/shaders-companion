@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
+import com.rinkynooble.shaderscompanion.server.ShareConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -69,6 +70,8 @@ public final class ClientInit {
         com.rinkynooble.shaderscompanion.MixinReport.flush();
         Minecraft mc = Minecraft.getInstance();
         Config.SPEC.reloadIfChanged();
+        LiveSettings.tell(Config.SPEC::news);
+        LiveSettings.tell(ShareConfig.SPEC::news);
         LightLeaks.tick(mc);
         DoorLight.tick(mc);
         com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);

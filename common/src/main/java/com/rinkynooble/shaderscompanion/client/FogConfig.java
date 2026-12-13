@@ -69,8 +69,9 @@ record FogConfig(DimensionSettings<FogConfig.Profile> dimensions, List<FogConfig
     }
 
     record Style(String name, List<Layer> layers) {
-        private static Style read(String name, JsonEntry entry) {
-            List<Layer> layers = entry.list("layers", "layer", List.of(), Layer::read);
+        /** {@code builtIn}: the mod's own style of that name, or null. */
+        private static Style read(String name, JsonEntry entry, Style builtIn) {
+            List<Layer> layers = entry.list("layers", "layer", builtIn == null ? List.of() : builtIn.layers, Layer::read);
             if (layers.size() > MAX_LAYERS) {
                 entry.problem("a style has at most " + MAX_LAYERS + " layers; the others are left out");
                 layers = layers.subList(0, MAX_LAYERS);
@@ -211,13 +212,13 @@ record FogConfig(DimensionSettings<FogConfig.Profile> dimensions, List<FogConfig
 
     static FogConfig read(JsonEntry builtIn, JsonEntry own) {
         Map<String, Style> styles = new LinkedHashMap<>();
-        builtIn.group("styles").groups(false, (name, entry) -> styles.put(name, Style.read(name, entry)));
+        builtIn.group("styles").groups(false, (name, entry) -> styles.put(name, Style.read(name, entry, null)));
         JsonEntry changed = own.group("styles");
         changed.groups(false, (name, entry) -> {
             if (name.equals(NONE.name)) {
                 changed.problem("a style can't be called " + name + " (it stands for no fog); left out");
             } else {
-                styles.put(name, Style.read(name, entry));
+                styles.put(name, Style.read(name, entry, styles.get(name)));
             }
         });
         styles.put(NONE.name, NONE);

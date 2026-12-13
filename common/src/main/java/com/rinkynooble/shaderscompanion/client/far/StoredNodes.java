@@ -1,12 +1,16 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,9 +27,11 @@ import java.util.zip.DataFormatException;
  * is filled from the stored copy when it is written. The unread ones are tried again from time to time, and the owner
  * told once they can be read ({@link Owner#readableAgain}).</li>
  * <li>Nodes that can't be written keep waiting here and are tried again, first after 10 seconds, then after twice as
- * long each time, at most 5 minutes. The player is told once when it goes on failing, and once when it works again.</li>
- * <li>While nothing can be written, and in a store without a disk, the waiting nodes take at most
- * {@link #memoryBytes}; past it the finest level goes first, the ones stored longest ago first.</li>
+ * long each time, at most 5 minutes: those of the one region file that fails ({@link #held}), while the others are
+ * written as ever, or all of them when the journal or the ids can't be written. The player is told once when it goes on
+ * failing, and once when it works again.</li>
+ * <li>The nodes that can't be written, and all waiting ones in a store without a disk, take at most {@link #memoryBytes};
+ * past it the finest level goes first, the ones stored longest ago first.</li>
  * </ul>
  * Worker thread only.
  */
@@ -45,6 +51,9 @@ final class StoredNodes {
         /** A waiting node was given up for lack of memory. */
         void dropped(long key, EncodedNode node);
 
+        /** Something that couldn't be written can, or is about to be tried again. */
+        void writableAgain();
+
         /** A line for the chat. */
         void tell(String line);
 
@@ -56,7 +65,7 @@ final class StoredNodes {
     }
 
     /** When to try again: 10 seconds after a failure, twice as long after each further one, at most 5 minutes. */
-    private static final class Retry {
+    private static class Retry {
         private static final long FIRST = 10_000_000_000L;
         private static final long LONGEST = 300_000_000_000L;
         int failures;
@@ -72,6 +81,11 @@ final class StoredNodes {
         }
     }
 
+    /** A region file whose last write failed, and what its waiting nodes take. */
+    private static final class HeldFile extends Retry {
+        long bytes;
+    }
+
     /** The store's files, or null when it is kept in memory only. */
     final FarDisk disk;
     private final Owner owner;
@@ -81,7 +95,11 @@ final class StoredNodes {
     private long waitingBytes;
     /** The most they take while they can't be written. */
     long memoryBytes = 64L << 20;
+    /** The journal and the ids, which come before any node: while they fail nothing is written. */
     private final Retry writing = new Retry();
+    /** By {@link FarRegion#key}, the region files that couldn't be written the last time; and what waits for them together. */
+    private final Long2ObjectOpenHashMap<HeldFile> held = new Long2ObjectOpenHashMap<>();
+    private long heldBytes;
     private final Retry reading = new Retry();
     /** Stored nodes that couldn't be read. */
     private final LongLinkedOpenHashSet unread = new LongLinkedOpenHashSet();
@@ -124,19 +142,14 @@ final class StoredNodes {
         return waitingBytes == 0;
     }
 
-    /** Whether so much waits that it should be written now (not while writing fails: then when the next try is due). */
+    /** Whether so much waits that it should be written now (what failed isn't counted: it is written when its next try is due). */
     boolean batchFull(long now) {
-        return disk != null && waitingBytes >= BATCH_BYTES && writing.due(now);
+        return disk != null && waitingBytes - heldBytes >= BATCH_BYTES && writing.due(now);
     }
 
-    /** Whether the last write failed. */
+    /** Whether nothing can be written at the moment (not: whether a single region file can't). */
     boolean failing() {
         return writing.failures > 0;
-    }
-
-    /** Whether a write may be tried now. */
-    boolean writable(long now) {
-        return disk != null && writing.due(now);
     }
 
     /** Nanoseconds until unread nodes are tried again (Long.MAX_VALUE: there are none). */
@@ -144,9 +157,18 @@ final class StoredNodes {
         return unread.isEmpty() ? Long.MAX_VALUE : Math.max(0, reading.at - now);
     }
 
-    /** Nanoseconds until a write that failed is tried again (0: none did, or now). */
-    long nanosUntilWrite(long now) {
+    /** Nanoseconds until anything may be written again (0: now). */
+    long nanosUntilWritable(long now) {
         return writing.failures == 0 ? 0 : Math.max(0, writing.at - now);
+    }
+
+    /** Nanoseconds until some of what waits is to be written, or tried again (0: now; Long.MAX_VALUE: nothing waits). */
+    long nanosUntilWrite(long now) {
+        long wait = waitingBytes > heldBytes ? 0 : Long.MAX_VALUE;
+        for (HeldFile file : held.values()) {
+            wait = Math.min(wait, Math.max(0, file.at - now));
+        }
+        return Math.max(wait, nanosUntilWritable(now));
     }
 
     // Reading
@@ -280,22 +302,45 @@ final class StoredNodes {
         }
     }
 
-    /** Tries the nodes that couldn't be read again when it is time, and tells the owner about them once one can be. */
+    /**
+     * Tries the nodes that couldn't be read again when it is time: one of each region file, and when that works the owner
+     * is told about all of that file's.
+     */
     void retryReads(long now) {
         if (unread.isEmpty() || !reading.due(now)) {
             return;
         }
-        try {
-            disk.read(unread.firstLong());
-        } catch (IOException e) {
-            reading.failed(now);
-            return;
+        Long2BooleanOpenHashMap readable = new Long2BooleanOpenHashMap();
+        LongArrayList failed = new LongArrayList();
+        LongArrayList again = new LongArrayList();
+        for (long key : unread.toLongArray()) {
+            long file = FarRegion.keyOf(key);
+            if (!readable.containsKey(file)) {
+                readable.put(file, canRead(key));
+                if (!readable.get(file)) {
+                    failed.add(key);
+                }
+            }
+            if (readable.get(file)) {
+                unread.remove(key);
+                again.add(key);
+            }
         }
-        long[] keys = unread.toLongArray();
-        unread.clear();
-        for (long key : keys) {
-            // One that still can't be read comes back here through the owner's next look at it
-            owner.readableAgain(key);
+        // The next time another node of that file is tried: perhaps only this one's place on the disk is bad
+        failed.forEach(unread::addAndMoveToLast);
+        if (!failed.isEmpty()) {
+            reading.failed(now);
+        }
+        // One that still can't be read comes back here through the owner's next look at it
+        again.forEach(owner::readableAgain);
+    }
+
+    private boolean canRead(long key) {
+        try {
+            disk.read(key);
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 
@@ -347,11 +392,21 @@ final class StoredNodes {
         EncodedNode old = waiting.get(node.level).get(node.key);
         EncodedNode encoded = encode(node, node.changedOctants | (old != null ? old.octants() : 0));
         waiting.get(node.level).putAndMoveToLast(node.key, encoded);
-        waitingBytes += encoded.bytes() - (old != null ? old.bytes() : 0);
+        count(node.key, encoded.bytes() - (old != null ? old.bytes() : 0));
         node.dirty = false;
         node.stored = true;
         node.changedOctants = 0;
         return encoded.blob() == null;
+    }
+
+    /** A node waits that didn't, or takes more or less than before. */
+    private void count(long key, long bytes) {
+        waitingBytes += bytes;
+        HeldFile file = held.get(FarRegion.keyOf(key));
+        if (file != null) {
+            file.bytes += bytes;
+            heldBytes += bytes;
+        }
     }
 
     private EncodedNode encode(Node node, int octants) {
@@ -369,73 +424,126 @@ final class StoredNodes {
         if (node.dirty || disk == null && !waiting.get(node.level).containsKey(node.key)) {
             put(node);
         }
-        if (disk == null || writing.failures > 0) {
+        if (disk == null || writing.failures > 0 || heldBytes > 0) {
             dropPastMemory();
         }
     }
 
-    /** Gives up the waiting nodes past {@link #memoryBytes}: level by level from the finest, the ones stored longest ago first. */
+    /**
+     * Gives up waiting nodes past {@link #memoryBytes}: level by level from the finest, the ones stored longest ago first;
+     * only those of the files that can't be written while the others can.
+     */
     private void dropPastMemory() {
+        boolean any = disk == null || writing.failures > 0;
         for (Long2ObjectLinkedOpenHashMap<EncodedNode> level : waiting) {
-            while (waitingBytes > memoryBytes && !level.isEmpty()) {
-                long key = level.firstLongKey();
-                EncodedNode node = level.removeFirst();
-                waitingBytes -= node.bytes();
-                owner.dropped(key, node);
+            for (ObjectIterator<Long2ObjectMap.Entry<EncodedNode>> it = level.long2ObjectEntrySet().iterator(); waitingBytes > memoryBytes && it.hasNext(); ) {
+                Long2ObjectMap.Entry<EncodedNode> entry = it.next();
+                long key = entry.getLongKey();
+                EncodedNode node = entry.getValue();
+                if (any || held.containsKey(FarRegion.keyOf(key))) {
+                    it.remove();
+                    count(key, -node.bytes());
+                    owner.dropped(key, node);
+                }
             }
         }
     }
 
-    /** Writes what waits; returns whether nothing is left waiting. What fails keeps waiting for the next try. */
-    boolean write(long now) {
+    /**
+     * Writes what waits, but the nodes of a file that failed only when its next try is due, or when this is the {@code
+     * last} chance; what fails keeps waiting. Returns whether the store's files can be written at all: all but what still
+     * waits is in them then ({@link #unwrittenColumns}).
+     */
+    boolean write(long now, boolean last) {
         if (disk == null) {
             return false;
         }
+        if (nanosUntilWrite(now) > 0 && (!last || nothingWaits())) {
+            return !failing();
+        }
         long start = System.nanoTime();
-        int nodes = 0;
-        IOException failed = null;
         try {
-            // The journal first, with what this batch leaves unfinished if the game ends in the middle of it
-            if (!nothingWaits()) {
-                writeJournal(true);
-            }
-            // New ids before the nodes: a node never holds an id the files don't have
-            disk.writeIds();
-            for (int level = 0; level < Node.LEVELS; level++) {
-                for (LongArrayList region : byRegion(level)) {
-                    try {
-                        writeRegion(level, region);
-                        nodes += region.size();
-                    } catch (IOException e) {
-                        // The other files may still be written
-                        failed = failed == null ? e : failed;
-                    }
-                }
-            }
+            int nodes = writeNodes(now, last);
             if (nodes > 0) {
-                writeJournal(false);
+                long nanos = System.nanoTime() - start;
+                batches++;
+                batchNodes += nodes;
+                writeNanos += nanos;
+                batchMaxNanos = Math.max(batchMaxNanos, nanos);
             }
         } catch (IOException e) {
-            failed = e;
-        }
-        if (failed != null) {
-            writeFailed(now, failed);
+            writeFailed(writing, "its files", now, e);
             return false;
         }
-        if (told) {
-            owner.tell("Far terrain: its files can be written again");
-            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} can be written again", disk.folder);
-        }
+        boolean wasFailing = failing();
         writing.failures = 0;
-        told = false;
-        if (nodes > 0) {
-            long nanos = System.nanoTime() - start;
-            batches++;
-            batchNodes += nodes;
-            writeNanos += nanos;
-            batchMaxNanos = Math.max(batchMaxNanos, nanos);
+        if (held.isEmpty()) {
+            if (told) {
+                owner.tell("Far terrain: its files can be written again");
+                ShadersCompanion.LOGGER.info("Shaders Companion far store: {} can be written again", disk.folder);
+            }
+            told = false;
+            writeError = null;
+        }
+        if (wasFailing) {
+            owner.writableAgain();
         }
         return true;
+    }
+
+    /** Writes the waiting nodes, file by file, and returns how many. Throws when the journal or the ids can't be written. */
+    private int writeNodes(long now, boolean last) throws IOException {
+        // The journal first, with what this batch leaves unfinished if the game ends in the middle of it
+        writeJournal(true);
+        // New ids before the nodes: a node never holds an id the files don't have
+        disk.writeIds();
+        int nodes = 0;
+        for (int level = 0; level < Node.LEVELS; level++) {
+            for (Long2ObjectMap.Entry<LongArrayList> region : byRegion(level).long2ObjectEntrySet()) {
+                HeldFile before = held.get(region.getLongKey());
+                if (before != null && !last && !before.due(now)) {
+                    continue;
+                }
+                try {
+                    writeRegion(level, region.getValue(), before == null ? 0 : before.failures);
+                    nodes += region.getValue().size();
+                } catch (IOException e) {
+                    // The other files may still be written
+                    hold(region.getLongKey(), level, region.getValue(), now, e);
+                }
+            }
+        }
+        // One whose nodes were written, or all given up, isn't held back any more
+        if (held.values().removeIf(file -> file.bytes == 0 && (last || file.due(now)))) {
+            owner.writableAgain();
+        }
+        if (nodes > 0) {
+            writeJournal(false);
+        }
+        return nodes;
+    }
+
+    /** A region file can't be written: its nodes wait for its own next try. */
+    private void hold(long file, int level, LongArrayList keys, long now, IOException e) {
+        HeldFile failed = held.computeIfAbsent(file, k -> new HeldFile());
+        heldBytes -= failed.bytes;
+        failed.bytes = 0;
+        for (int i = 0; i < keys.size(); i++) {
+            failed.bytes += waiting.get(level).get(keys.getLong(i)).bytes();
+        }
+        heldBytes += failed.bytes;
+        writeFailed(failed, "some of its files", now, e);
+    }
+
+    /** The chunk columns whose level-0 nodes still wait, so that a game that ends now loses what changed there. */
+    LongOpenHashSet unwrittenColumns() {
+        LongOpenHashSet columns = new LongOpenHashSet();
+        for (long key : waiting.get(0).keySet()) {
+            for (int i = 0; i < 4; i++) {
+                columns.add(Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1)));
+            }
+        }
+        return columns;
     }
 
     /** Writes the journal, the nodes still waiting among the unfinished ones; without {@code always} only when those changed. */
@@ -453,48 +561,49 @@ final class StoredNodes {
         }
     }
 
-    private void writeFailed(long now, IOException e) {
-        writing.failed(now);
-        writeError = e.toString();
-        if (writing.failures == 1) {
+    private void writeFailed(Retry what, String files, long now, IOException e) {
+        what.failed(now);
+        if (writeError == null) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: writing to {} failed; what changed stays in memory and is written later", disk.folder, e);
-        } else if (writing.failures >= TELL_AFTER && !told) {
+        }
+        writeError = e.toString();
+        if (what.failures >= TELL_AFTER && !told) {
             told = true;
-            owner.tell("Far terrain: its files can't be written (" + e.getMessage() + "). It goes on in memory and tries again every few minutes");
+            owner.tell("Far terrain: " + files + " can't be written (" + e.getMessage() + "). It goes on in memory and tries again every few minutes");
         }
     }
 
-    /** The keys of the waiting nodes of a level, grouped by their region file. */
-    private Iterable<LongArrayList> byRegion(int level) {
+    /** The keys of the waiting nodes of a level, by their region file ({@link FarRegion#key}). */
+    private Long2ObjectLinkedOpenHashMap<LongArrayList> byRegion(int level) {
         Long2ObjectLinkedOpenHashMap<LongArrayList> regions = new Long2ObjectLinkedOpenHashMap<>();
-        for (long key : waiting.get(level).keySet().toLongArray()) {
+        for (long key : waiting.get(level).keySet()) {
             regions.computeIfAbsent(FarRegion.keyOf(key), k -> new LongArrayList()).add(key);
         }
-        return regions.values();
+        return regions;
     }
 
-    /** Writes one region file's nodes and takes them off the waiting ones. */
-    private void writeRegion(int level, LongArrayList keys) throws IOException {
+    /** Writes one region file's nodes, which failed this many times before, and takes them off the waiting ones. */
+    private void writeRegion(int level, LongArrayList keys, int failures) throws IOException {
         Long2ObjectLinkedOpenHashMap<EncodedNode> from = waiting.get(level);
         EncodedNode[] nodes = new EncodedNode[keys.size()];
         for (int i = 0; i < nodes.length; i++) {
             long key = keys.getLong(i);
             EncodedNode node = from.get(key);
-            nodes[i] = node.partial() ? completed(key, node) : node;
+            nodes[i] = node.partial() ? completed(key, node, failures) : node;
         }
         disk.write(keys, nodes);
         for (int i = 0; i < nodes.length; i++) {
-            waitingBytes -= from.remove(keys.getLong(i)).bytes();
+            count(keys.getLong(i), -from.remove(keys.getLong(i)).bytes());
         }
     }
 
     /** A partial node with what it doesn't know filled from the copy it is about to replace. */
-    private EncodedNode completed(long key, EncodedNode encoded) throws IOException {
+    private EncodedNode completed(long key, EncodedNode encoded, int failures) throws IOException {
         EncodedNode older;
         try {
             older = disk.read(key);
         } catch (IOException e) {
-            if (writing.failures < TELL_AFTER) {
+            if (failures < TELL_AFTER) {
                 throw e;
             }
             // It stays unreadable: written without it, so it doesn't keep its whole file from being written
@@ -509,20 +618,12 @@ final class StoredNodes {
         return encode(node, encoded.octants());
     }
 
-    /** Writes what waits, whenever the next try is due, and closes the files. */
-    void close(long now) {
-        if (disk == null) {
-            return;
-        }
-        if (!write(now)) {
-            int lost = 0;
-            for (Long2ObjectLinkedOpenHashMap<EncodedNode> level : waiting) {
-                lost += level.size();
-            }
+    /** The store closes, after its last {@link #write}. */
+    void closing() {
+        if (disk != null && !nothingWaits()) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} changed nodes couldn't be written to {} before it closed ({}); they are built again from what is loaded there",
-                    lost, disk.folder, writeError);
+                    waitingNodes(), disk.folder, writeError);
         }
-        disk.close();
     }
 
     /** Memory of the waiting nodes. */

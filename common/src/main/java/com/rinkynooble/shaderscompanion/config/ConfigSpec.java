@@ -1,13 +1,10 @@
 package com.rinkynooble.shaderscompanion.config;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.platform.FileSwap;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -26,31 +23,33 @@ import java.util.function.Supplier;
  * A settings file in TOML, written, read and corrected the way Forge's (1.20.1) and NeoForge's config files are, so a
  * file either of them wrote carries over as it is, with no config library on Fabric: the same keys, comments, range
  * lines and sections, the values in the file's own order (a key the file lacks goes last in its section), the system's
- * line ends. Built like Forge's ForgeConfigSpec ({@code builder.comment(...).define(...)}). As Forge does on loading:
- * a file that is missing is copied from the loader's defaultconfigs folder or written with the defaults; a value that
- * is missing takes its default, a number out of its range the nearest end of it, a list the entries that are valid
- * (its default if none is), any other value that isn't valid its default; a key the spec doesn't know is dropped, and
- * a comment that isn't the spec's is replaced; then the file is written again. A file that can't be read is kept as
- * .bak and written with the defaults. The file is read again when it changes on disk ({@link #reloadIfChanged}, called
- * about once a second).
+ * line ends. Built like Forge's ForgeConfigSpec ({@code builder.comment(...).define(...)}).
+ * <p>
+ * Much as Forge does on loading: a file that is missing is copied from the loader's defaultconfigs folder or written with
+ * the defaults; a number out of its range takes the nearest end of it, a list the entries that are valid; a key the spec
+ * doesn't know is dropped, and a comment that isn't the spec's is replaced; then the file is written again. The file is
+ * read again when it changes on disk ({@link #reloadIfChanged}). Unlike Forge, a mistake in it never changes another
+ * setting: what the file lacks, or has in a form that isn't valid, stays as it was (at the start the default), and a file
+ * that can't be read at all changes nothing, is left as it is, and what is wrong with it is told ({@link #news}).
  */
 public final class ConfigSpec {
-    /** A changed file is read once it is this old, in milliseconds. */
-    private static final long SETTLED_MILLIS = 500L;
     private final List<ConfigValue<?>> values;
     /** Section comments by section name (in the order the sections were pushed). */
     private final Map<String, List<String>> sectionComments;
     /** The order the values are written in: the file's order as it was last read, then the values it lacked. */
     private List<ConfigValue<?>> order;
-    private Path file;
-    /** The file's time when it was last read or written here: another one means it changed since. */
-    private long loadedModified = Long.MIN_VALUE;
-    private long lastCheck;
+    private final String whileUnread;
+    private WatchedFile file;
+    private volatile boolean known;
     private boolean writeFailed;
+    /** Why the file can't be read, or null when it was. */
+    private String broken;
+    private String news;
 
-    private ConfigSpec(List<ConfigValue<?>> values, Map<String, List<String>> sectionComments) {
+    private ConfigSpec(List<ConfigValue<?>> values, Map<String, List<String>> sectionComments, String whileUnread) {
         this.values = List.copyOf(values);
         this.sectionComments = sectionComments;
+        this.whileUnread = whileUnread;
         this.order = this.values;
         for (ConfigValue<?> value : this.values) {
             value.spec = this;
@@ -63,107 +62,133 @@ public final class ConfigSpec {
     }
 
     /**
-     * Reads the file, first copied from defaults (if that exists) when it is missing; written with the defaults when
-     * there is neither, and corrected when a value or comment isn't right.
+     * At the start: reads the file, first copied from defaults (if that exists) when it is missing; written with the
+     * defaults when there is neither, and corrected when a value or comment isn't right.
      */
     public synchronized void load(Path path, Path defaults) {
-        file = path;
-        if (!Files.exists(file) && defaults != null && Files.isRegularFile(defaults)) {
+        file = new WatchedFile(path);
+        known = false;
+        broken = null;
+        values.forEach(ConfigValue::reset);
+        if (!file.exists() && defaults != null && Files.isRegularFile(defaults)) {
             try {
-                Files.createDirectories(file.toAbsolutePath().getParent());
-                Files.copy(defaults, file);
-                ShadersCompanion.LOGGER.info("Shaders Companion: {} copied from {}", file.getFileName(), defaults);
+                Files.createDirectories(path.toAbsolutePath().getParent());
+                Files.copy(defaults, path);
+                ShadersCompanion.LOGGER.info("Shaders Companion: {} copied from {}", file.name(), defaults);
             } catch (IOException e) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion: copying {} to {} failed", defaults, file, e);
+                ShadersCompanion.LOGGER.warn("Shaders Companion: copying {} to {} failed", defaults, path, e);
             }
         }
         read();
     }
 
-    /** Reads the file again when it changed on disk since it was last read or written (at most once a second). */
-    public void reloadIfChanged() {
-        long now = System.currentTimeMillis();
-        if (file == null || now - lastCheck < 1000L) {
-            return;
+    /** Reads the file again when it changed on disk since it was last read or written, or couldn't be opened then (looks once a second at most). */
+    public synchronized void reloadIfChanged() {
+        if (file != null && file.changed()) {
+            readAgain();
         }
-        lastCheck = now;
-        reloadIfChanged(now);
     }
 
-    /** As {@link #reloadIfChanged()}, at once; whether it was read. A file written a moment ago waits, as an editor may still be writing it. */
+    /** As {@link #reloadIfChanged()}, at once; whether it was read. */
     synchronized boolean reloadIfChanged(long now) {
-        long modified = modified();
-        if (modified == Long.MIN_VALUE || modified == loadedModified || now >= modified && now - modified < SETTLED_MILLIS) {
-            return false;
-        }
-        ShadersCompanion.LOGGER.info("Shaders Companion: {} changed, reading it again", file.getFileName());
-        read();
-        return true;
+        return file.changed(now) && readAgain();
     }
 
-    /** The file's time on disk; Long.MIN_VALUE when there is none. */
-    private long modified() {
-        try {
-            return Files.isRegularFile(file) ? Files.getLastModifiedTime(file).toMillis() : Long.MIN_VALUE;
-        } catch (IOException e) {
-            return Long.MIN_VALUE;
-        }
+    private boolean readAgain() {
+        // One that is gone is written again at the next start
+        return file.exists() && read();
     }
 
-    /** Writes every value to the file. */
+    /**
+     * Whether the values are the ones the file holds (or those it was written with): not while it could never be read
+     * since the start, when they are only the defaults.
+     */
+    public boolean known() {
+        return known;
+    }
+
+    /** Why the file can't be read, with the line and column when its text is the reason; null when it was read. */
+    public synchronized String broken() {
+        return broken;
+    }
+
+    /** What to tell the player about the file, once; null when there is nothing new. */
+    public synchronized String news() {
+        String said = news;
+        news = null;
+        return said;
+    }
+
+    /** Writes every value to the file. One that can't be read is left alone: it holds what the player wrote, with a mistake in it. */
     public synchronized void save() {
         if (file == null) {
             return;
         }
+        if (broken != null) {
+            news = broken + ". What is changed in the game isn't saved until it can.";
+            return;
+        }
         try {
-            FileSwap.replace(file, write().getBytes(StandardCharsets.UTF_8));
-            loadedModified = modified();
+            file.write(write());
             writeFailed = false;
         } catch (IOException e) {
             // A read-only file, most likely: the settings hold until the game stops, the file keeps what it had
             if (!writeFailed) {
                 writeFailed = true;
-                ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); changes made in the game last until it is closed", file, e.toString());
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); changes made in the game last until it is closed", file.path, e.toString());
             }
         }
     }
 
-    private void read() {
-        // Taken before the file is read, and kept if correcting it fails: it isn't read again until it changes
-        loadedModified = modified();
-        Toml.Document parsed = Toml.Document.EMPTY;
-        boolean exists = Files.isRegularFile(file);
-        if (exists) {
-            try {
-                parsed = Toml.parse(Files.readString(file, StandardCharsets.UTF_8));
-            } catch (IOException | RuntimeException e) {
-                ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be read ({}); its settings are back to their defaults", file.getFileName(), e.toString());
-                try {
-                    Files.copy(file, file.resolveSibling(file.getFileName() + ".bak"), StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException ignored) {
-                    // Overwritten below anyway
-                }
-                parsed = Toml.Document.EMPTY;
-            }
+    /** Reads the file and takes its values; whether it could be read. */
+    private boolean read() {
+        Toml.Document parsed;
+        boolean exists;
+        try {
+            String text = file.read();
+            exists = text != null;
+            parsed = exists ? Toml.parse(text) : Toml.Document.EMPTY;
+        } catch (IOException | IllegalArgumentException e) {
+            cannotRead(file.name() + " can't be read: " + WatchedFile.reason(e));
+            return false;
         }
+        if (known || broken != null) {
+            ShadersCompanion.LOGGER.info("Shaders Companion: {} changed and was read again", file.name());
+        }
+        broken = null;
+        news = null;
+        take(parsed, exists);
+        known = true;
+        return true;
+    }
+
+    /** Nothing changes; told once for each time the player saves it, not each time it is tried again. */
+    private void cannotRead(String why) {
+        if (!file.triedAgain() || !why.equals(broken)) {
+            broken = why;
+            news = why + ". " + (known ? "The settings read before stay" : whileUnread) + " until it can.";
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {}", news);
+        }
+    }
+
+    /** Takes the values of the file ({@code exists}: there is one), and writes it again when something in it isn't right. */
+    private void take(Toml.Document parsed, boolean exists) {
         boolean corrected = !exists;
-        Set<String> known = new HashSet<>();
+        Set<String> names = new HashSet<>();
         for (ConfigValue<?> value : values) {
-            known.add(value.path);
+            names.add(value.path);
             Object raw = parsed.values().get(value.path);
             if (raw == null) {
                 if (exists) {
-                    ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was missing; it is now {}", value.path, file.getFileName(),
-                            Toml.value(value.defaultValue));
+                    ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was missing; it is now {}", value.path, file.name(), Toml.value(value.get()));
                 }
-                value.reset();
                 corrected = true;
             } else if (value.test(raw)) {
                 value.read(raw);
             } else {
                 value.correct(raw);
-                ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was not valid ({}); it is now {}", value.path, file.getFileName(),
-                        Toml.value(raw), Toml.value(value.get()));
+                ShadersCompanion.LOGGER.warn("Shaders Companion: {} in {} was not valid ({}); it is now {}", value.path, file.name(), Toml.value(raw),
+                        Toml.value(value.get()));
                 corrected = true;
             }
             if (exists && !value.comment.equals(parsed.comments().get(value.path))) {
@@ -177,7 +202,7 @@ public final class ConfigSpec {
             }
         }
         for (String key : parsed.values().keySet()) {
-            if (!known.contains(key)) {
+            if (!names.contains(key)) {
                 corrected = true;
             }
         }
@@ -303,8 +328,9 @@ public final class ConfigSpec {
             return add(new ListValue<>(key(String.join(".", names)), List.copyOf(defaultValue.get()), elementValidator));
         }
 
-        public ConfigSpec build() {
-            return new ConfigSpec(values, sectionComments);
+        /** {@code whileUnread}: what holds while the file could never be read since the start ("The defaults are used"), for the player. */
+        public ConfigSpec build(String whileUnread) {
+            return new ConfigSpec(values, sectionComments, whileUnread);
         }
     }
 
@@ -340,9 +366,8 @@ public final class ConfigSpec {
             value = converter.apply(raw);
         }
 
-        /** Takes the corrected form of a value read from the file that isn't valid (by default the default). */
+        /** Takes what can be made of a value read from the file that isn't valid; by default nothing, and the value stays. */
         void correct(Object raw) {
-            value = defaultValue;
         }
 
         void reset() {
@@ -404,13 +429,11 @@ public final class ConfigSpec {
             this.max = max;
         }
 
-        /** A number out of the range becomes the nearest end of it; anything else the default. */
+        /** A number out of the range becomes the nearest end of it. */
         @Override
         void correct(Object raw) {
             if (raw instanceof Number n) {
                 set(n.doubleValue() < min ? min : max);
-            } else {
-                super.correct(raw);
             }
         }
 
@@ -419,7 +442,7 @@ public final class ConfigSpec {
         }
     }
 
-    /** A list: valid when every entry is; corrected to its valid entries, or to the default when none is (as Forge has it). */
+    /** A list: valid when every entry is; corrected to its valid entries, if it has any. */
     public static final class ListValue<T> extends ConfigValue<List<? extends T>> {
         private final Predicate<Object> elementValidator;
 
@@ -438,10 +461,8 @@ public final class ConfigSpec {
                 valid.removeIf(elementValidator.negate());
                 if (!valid.isEmpty()) {
                     set((List<? extends T>) List.copyOf(valid));
-                    return;
                 }
             }
-            super.correct(raw);
         }
     }
 }

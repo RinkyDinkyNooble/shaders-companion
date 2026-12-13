@@ -36,8 +36,8 @@ import net.minecraft.world.phys.Vec3;
  * dir>/shaderscompanion/lod/<world>/<dimension>/} ({@link #home}, {@link FarFolders}, {@link FarDisk}). A world or
  * dimension change, leaving the world or turning the setting off closes it (every change written), and the game's end
  * waits for that. In singleplayer, {@code /shaderscompanion lod import} adds the chunks the world has saved
- * ({@link FarImport}), and with {@code farAutoImport} the store reads them by itself: on joining the ones new or changed
- * since it last read them, then each one the integrated server saves ({@link #chunkSaved}).
+ * ({@link FarImport}), and with {@code farAutoImport} the store reads the ones within the far range by itself: those new
+ * or changed since it last read them, then each one the integrated server saves ({@link #chunkSaved}).
  * <p>
  * The far terrain drawn from it is {@link FarTerrain}'s (its frame part runs from {@link #frame}).
  */
@@ -62,6 +62,10 @@ public final class FarStore {
      */
     private static volatile net.minecraft.resources.ResourceKey<Level> autoDimension;
     private static volatile int autoGeneration;
+    /** Where the auto import last looked for saved chunks, and how far around (main thread, in chunks). */
+    private static int autoCenterX;
+    private static int autoCenterZ;
+    private static int autoRadius;
 
     /** The running store's folder (null: in memory only), and the id its server gave its world, if any (main thread). */
     private static Path startedFolder;
@@ -138,6 +142,7 @@ public final class FarStore {
             Vec3 eye = ClientCalls.position(camera);
             capture.frame(Mth.floor(eye.x) >> 4, Mth.floor(eye.y) >> 4, Mth.floor(eye.z) >> 4,
                     worker.queued() < MAX_QUEUED ? Config.FAR_STORE_BUDGET.get() * 1000L : 0);
+            followAutoImport(Mth.floor(eye.x) >> 4, Mth.floor(eye.z) >> 4);
             FarTerrain.frame(mc, camera);
             chat(mc);
         } catch (Throwable t) {
@@ -256,8 +261,8 @@ public final class FarStore {
 
     /**
      * The auto import (singleplayer, farAutoImport): the world's saved chunks within the far range that are new or
-     * changed since the store last read them, then every complete chunk the integrated server saves in this dimension
-     * ({@link #chunkSaved}); read on the worker while little else waits (FarWorker).
+     * changed since the store last read them, then every complete chunk the integrated server saves there ({@link
+     * #chunkSaved}); read on the worker while little else waits ({@link FarImport}).
      */
     private static void startAutoImport(Minecraft mc, ClientLevel level, int cx, int cz, int gen) {
         autoDimension = null;
@@ -270,21 +275,43 @@ public final class FarStore {
             return;
         }
         SavedChunks saved = new SavedChunks(serverLevel);
-        int radius = FarTerrain.farRange() / 16 + 1;
+        int radius = importRadius();
         Path folder = startedFolder;
+        autoCenterX = cx;
+        autoCenterZ = cz;
+        autoRadius = radius;
         autoGeneration = gen;
         autoDimension = level.dimension();
         worker.post(w -> w.startAutoImport(new FarImport(saved, importRoom(folder), cx, cz, radius, gen, true)));
     }
 
+    /** The far range in chunks. */
+    private static int importRadius() {
+        return FarTerrain.farRange() / 16 + 1;
+    }
+
+    /** Each frame: has the auto import look around the camera again once it has moved far enough, or the far range changed. */
+    private static void followAutoImport(int cx, int cz) {
+        int radius = importRadius();
+        if (autoDimension == null || radius == autoRadius && Math.max(Math.abs(cx - autoCenterX), Math.abs(cz - autoCenterZ)) < FarImport.margin(radius)) {
+            return;
+        }
+        autoCenterX = cx;
+        autoCenterZ = cz;
+        autoRadius = radius;
+        int gen = generation;
+        worker.post(w -> w.moveAutoImport(cx, cz, radius, gen));
+    }
+
     /** The room the world's saved chunks may take in its store: farStoreDiskMb with the world's other dimensions (worker thread). */
     private static DiskRoom importRoom(Path folder) {
-        return new DiskRoom(folder, Config.FAR_STORE_DISK_MB.get() * 1048576L, FarFolders.worldBytesElsewhere(folder), "this world's far terrain has reached farStoreDiskMb");
+        return new DiskRoom(folder, () -> Config.FAR_STORE_DISK_MB.get() * 1048576L, FarFolders.worldBytesElsewhere(folder), "this world's far terrain has reached farStoreDiskMb");
     }
 
     /**
      * The integrated server is saving a chunk (its thread, {@code ChunkDataEvent.Save}): a complete chunk of the
-     * dimension the auto import runs for goes to the worker, which reads it through the server's chunk storage later.
+     * dimension the auto import runs for goes to the worker, which reads it through the server's chunk storage later if it
+     * lies near enough.
      */
     public static void chunkSaved(ServerLevel level, net.minecraft.world.level.chunk.ChunkAccess chunk) {
         net.minecraft.resources.ResourceKey<Level> dimension = autoDimension;
@@ -337,7 +364,7 @@ public final class FarStore {
             return;
         }
         Path lodRoot = FarFolders.lodRoot(Minecraft.getInstance().gameDirectory.toPath());
-        long cap = Config.FAR_SERVER_DISK_MB.get() * 1048576L;
+        LongSupplier cap = () -> Config.FAR_SERVER_DISK_MB.get() * 1048576L;
         int gen = generation;
         w.post(x -> {
             if (x.store() == null || x.store().generation != gen) {

@@ -1,5 +1,9 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
 
 /** For the tests of the fog's and the clouds' settings: reading a file's text, and settings as text to compare. */
 final class SettingsText {
@@ -22,6 +27,19 @@ final class SettingsText {
         Files.writeString(folder.resolve(settings.fileName()), text);
         settings.load(folder);
         return settings.get();
+    }
+
+    /**
+     * Edits the file a test build wrote and reads it twice: written again in this version's format, and as it is (it
+     * holds every setting, so this version reads the same out of it). Returns both, the one written again first.
+     */
+    static <T> List<T> readOld(JsonSettings<T> settings, Path folder, String name, int format, Consumer<JsonObject> edit) throws IOException {
+        JsonObject file = JsonParser.parseString(shipped(name + "-old")).getAsJsonObject();
+        edit.accept(file);
+        T upgraded = read(settings, folder, file.toString());
+        assertEquals(List.of(), settings.problems());
+        file.addProperty("format", format);
+        return List.of(upgraded, read(settings, folder, file.toString()));
     }
 
     /** One of the jar's texts: settings/<name>.json. */

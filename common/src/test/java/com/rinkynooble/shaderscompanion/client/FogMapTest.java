@@ -78,6 +78,16 @@ class FogMapTest {
         assertEquals(1.0F, this.map.valuesAt(200, 200)[FogMap.STYLES], "land nobody knows has the dimension's");
     }
 
+    /** The settings change while a map waits to be made with the ones before, and the next chunk read has a new biome. */
+    @Test
+    void aBiomeMetAfterTheSettingsChangedCountsAsUnknown() {
+        this.land.biome[FogLand.cell(30, 20)] = 3;
+        this.make(false);
+        float[] there = this.map.valuesAt(30, 20);
+        assertEquals(88.0F, there[1], 0.5F, "its land is known");
+        assertTrue(there[FogMap.STYLES] > 0.0F, "a part has the unknown's style");
+    }
+
     @Test
     void otherSettingsAreEasedIn() {
         this.make(false);

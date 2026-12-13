@@ -157,7 +157,7 @@ final class FogMap {
                     if (land.chunk[cell] != FogLand.key(x, z)) {
                         continue;
                     }
-                    Climate climate = this.look.climates().get(land.biome[cell]);
+                    Climate climate = this.look.of(land.biome[cell]);
                     falls[i] = land.falls[cell];
                     this.known[i] = 1.0F;
                     this.ground[i] = land.ground[cell];

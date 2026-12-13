@@ -52,9 +52,24 @@ class TomlTest {
     @Test
     void anythingElseThrowsWithItsLine() {
         for (String bad : new String[]{"key", "key =", "key = maybe", "key = \"open", "key = 'open", "key = [1, 2", "[open", "= 1", "key = 1 2", "key = \"\\u00", "key = \"\\uzzzz\""}) {
-            assertThrows(RuntimeException.class, () -> Toml.parse("fine = 1\n" + bad), bad);
+            String message = assertThrows(IllegalArgumentException.class, () -> Toml.parse("fine = 1\n" + bad + "\nfine = 2"), bad).getMessage();
+            assertTrue(message.matches("line [23], column \\d+: .*"), bad + " -> " + message);
         }
-        String message = assertThrows(IllegalArgumentException.class, () -> Toml.parse("a = 1\nb = 2\nc = maybe")).getMessage();
-        assertTrue(message.contains("line 3"), message);
+    }
+
+    private static void says(String expected, String text) {
+        assertEquals(expected, assertThrows(IllegalArgumentException.class, () -> Toml.parse(text)).getMessage());
+    }
+
+    @Test
+    void aMistakeIsNamedWhereItIs() {
+        says("line 3, column 5: maybe isn't a value (a text needs quotes around it)", "a = 1\nb = 2\nc = maybe");
+        // A forgotten quote, with more quotes further on
+        says("line 2, column 15: the quotes around this text aren't closed", "[farShare]\r\n\tlist = [\"a\", \"b]\r\n\tnext = \"c\"\r\n");
+        says("line 1, column 8: a ] is missing at the end of this list", "list = [1, 2\n");
+        says("line 1, column 1: a ] is missing after this section's name", "[farShare\nlist = []\n");
+        says("line 1, column 9: a = is expected here, between enabled and its value", "enabled false");
+        says("line 1, column 10: a value is expected here", "enabled =\nnext = 1");
+        says("line 1, column 16: there is more on this line than a setting and its value", "enabled = true false");
     }
 }

@@ -12,7 +12,6 @@ import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,9 +46,6 @@ public final class JsonSettings<T> {
         T read(JsonEntry builtIn, JsonEntry own);
     }
 
-    private static final long NO_FILE = Long.MIN_VALUE;
-    /** A changed file is read once it is this old, in milliseconds: an editor may still be writing it. */
-    private static final long SETTLED_MILLIS = 500L;
     private static final Pattern PLACE = Pattern.compile("^(.*?) at line (\\d+) column (\\d+)", Pattern.DOTALL);
     /** The JSON reader's words for what players get wrong most. */
     private static final Map<String, String> PLAIN = Map.of(
@@ -65,15 +61,12 @@ public final class JsonSettings<T> {
     private final String fileName;
     private final int format;
     private final Reader<T> reader;
-    private Path file;
+    private WatchedFile file;
     private T settings;
     private int version;
     /** The file's own settings as they were last read. */
     private JsonObject own;
     private boolean everRead;
-    private long readAt = NO_FILE;
-    private long lastCheck;
-    private boolean missing;
     private String broken;
     private List<String> problems = List.of();
     private List<String> notHere = List.of();
@@ -121,7 +114,7 @@ public final class JsonSettings<T> {
 
     /** As {@link #load()}, with another config folder. */
     public void load(Path folder) {
-        this.file = folder.resolve(this.fileName);
+        this.file = new WatchedFile(folder.resolve(this.fileName));
         Path reference = folder.resolve("shaderscompanion").resolve(this.name + "-defaults.json");
         try {
             byte[] builtIn = this.resource("").getBytes(StandardCharsets.UTF_8);
@@ -137,53 +130,41 @@ public final class JsonSettings<T> {
     /** Reads the file now, whether it changed or not; returns what to say. */
     public String reload() {
         this.edited = true;
+        // Said again, though it may have been said before
+        this.broken = null;
         this.read();
         String said = this.news();
         return said != null ? said : this.fileName + " read: " + this.changes();
     }
 
-    /** Reads the file again when it changed on disk (looked at once a second at most). */
+    /** Reads the file again when it changed on disk, or couldn't be opened the last time (looks once a second at most). */
     public void reloadIfChanged() {
-        long now = System.currentTimeMillis();
-        if (now - this.lastCheck >= 1000L) {
-            this.lastCheck = now;
-            this.reloadIfChanged(now);
+        if (this.file.changed()) {
+            this.edited = true;
+            this.read();
         }
     }
 
-    /** As {@link #reloadIfChanged()}, at once; whether it was read. */
+    /** As {@link #reloadIfChanged()}, at once; whether it tried to read it. */
     boolean reloadIfChanged(long now) {
-        long modified = this.modified();
-        // Some editors replace a file by deleting it first: only one gone for two looks is gone
-        boolean gone = modified == NO_FILE;
-        boolean settled = gone ? this.missing : now < modified || now - modified >= SETTLED_MILLIS;
-        this.missing = gone;
-        if (modified == this.readAt || !settled) {
-            return false;
+        boolean changed = this.file.changed(now);
+        if (changed) {
+            this.edited = true;
+            this.read();
         }
-        this.edited = true;
-        this.read();
-        return true;
-    }
-
-    /** The file's time on disk. */
-    private long modified() {
-        try {
-            return Files.isRegularFile(this.file) ? Files.getLastModifiedTime(this.file).toMillis() : NO_FILE;
-        } catch (IOException e) {
-            return NO_FILE;
-        }
+        return changed;
     }
 
     private void read() {
-        this.readAt = this.modified();
         int was = this.version;
         String upgraded = null;
         try {
-            if (this.readAt == NO_FILE) {
+            String text = this.file.read();
+            if (text == null) {
                 this.writeNew();
+                text = this.file.read();
             }
-            JsonObject read = this.readAt == NO_FILE ? new JsonObject() : parse(Files.readString(this.file, StandardCharsets.UTF_8));
+            JsonObject read = text == null ? new JsonObject() : parse(text);
             int had = this.formatOf(read);
             if (had < this.format) {
                 read = this.inThisFormat(OldSettings.changes(read, parse(this.resource("-old"))));
@@ -196,18 +177,25 @@ public final class JsonSettings<T> {
             this.broken = null;
             this.everRead = true;
         } catch (IOException | RuntimeException e) {
-            this.broken = this.fileName + " can't be read: " + reason(e);
-            ShadersCompanion.LOGGER.warn("Shaders Companion: {}", this.broken);
-            if (this.settings == null) {
-                this.take(new JsonObject());
-            }
+            this.cannotRead(this.fileName + " can't be read: " + reason(e));
+            return;
         }
-        if (this.broken != null) {
-            this.news = this.broken + (this.everRead ? ". The settings read before stay until it can." : ". The built-in settings are used until it can.");
-        } else if (this.version != was && !this.problems.isEmpty()) {
+        if (this.version != was && !this.problems.isEmpty()) {
             this.news = this.wrong(this.problems);
         } else {
             this.news = upgraded;
+        }
+    }
+
+    /** What was read before stays. Told once for each time the player saves the file, not each time it is tried again. */
+    private void cannotRead(String why) {
+        if (this.settings == null) {
+            this.take(new JsonObject());
+        }
+        if (!this.file.triedAgain() || !why.equals(this.broken)) {
+            this.broken = why;
+            this.news = why + (this.everRead ? ". The settings read before stay until it can." : ". The built-in settings are used until it can.");
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {}", why);
         }
     }
 
@@ -288,13 +276,13 @@ public final class JsonSettings<T> {
 
     /** Writes the file again with what an old one changes, the old one kept beside it; returns what to tell the player. */
     private String upgrade(JsonObject changes, int had) {
-        Path kept = this.file.resolveSibling(this.fileName + ".bak");
+        Path kept = this.file.path.resolveSibling(this.fileName + ".bak");
         try {
-            Files.copy(this.file, kept, StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(this.file.path, kept, StandardCopyOption.REPLACE_EXISTING);
             String help = this.resource("-new").lines().takeWhile(line -> line.startsWith("//")).collect(Collectors.joining("\n", "", "\n"));
-            this.write(help + OldSettings.text(changes) + "\n");
+            this.file.write(help + OldSettings.text(changes) + "\n");
         } catch (IOException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: {} is of format {} and can't be written again in format {} ({}); it is read as it is", this.file, had, this.format,
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {} is of format {} and can't be written again in format {} ({}); it is read as it is", this.file.path, had, this.format,
                     e.toString());
             return null;
         }
@@ -305,15 +293,10 @@ public final class JsonSettings<T> {
 
     private void writeNew() {
         try {
-            this.write(this.resource("-new"));
+            this.file.write(this.resource("-new"));
         } catch (IOException e) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); the built-in settings are used", this.file, e.toString());
+            ShadersCompanion.LOGGER.warn("Shaders Companion: {} can't be written ({}); the built-in settings are used", this.file.path, e.toString());
         }
-    }
-
-    private void write(String text) throws IOException {
-        FileSwap.replace(this.file, text.getBytes(StandardCharsets.UTF_8));
-        this.readAt = this.modified();
     }
 
     /** {@code settings/<name><kind>.json} in the jar: "" the built-in settings, "-new" a new file, "-old" the last older format's. */
@@ -347,15 +330,12 @@ public final class JsonSettings<T> {
 
     /** Why a file can't be read, with the line and column when its text is the reason. */
     private static String reason(Exception e) {
-        if (e instanceof CharacterCodingException) {
-            return "it isn't saved as UTF-8 text";
-        }
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             Matcher place = PLACE.matcher(String.valueOf(cause.getMessage()));
             if (place.find() && !place.group(1).contains("Exception: ")) {
                 return "line " + place.group(2) + ", column " + place.group(3) + ": " + PLAIN.getOrDefault(place.group(1), place.group(1));
             }
         }
-        return e.toString();
+        return WatchedFile.reason(e);
     }
 }
