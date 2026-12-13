@@ -244,10 +244,11 @@ tasks.register('checkJar') {
                 throw new GradleException("${file.name} has no ${refmapName}: its mixins would do nothing in the real game. Build it again with clean (gradlew :mc1_20_1:forge:clean :mc1_20_1:forge:build).")
             }
             var refmap = zip.getInputStream(entry).getText('UTF-8')
-            // GameRenderer.renderLevel and LevelRenderer.renderLevel, the frame hook's method and call; RenderBuffers.bufferSource
-            for (name in ['m_109089_', 'm_109599_', 'm_110104_']) {
+            // GameRenderer.renderLevel and LevelRenderer.renderLevel, the frame hook's method and call; RenderBuffers.bufferSource;
+            // then what the views read of render types (RenderTypeTextures) and EntityRenderDispatcher's shadow switch
+            for (name in ['m_109089_', 'm_109599_', 'm_110104_', 'f_110511_', 'f_110576_', 'f_110133_', 'm_142706_', 'f_114368_']) {
                 if (!refmap.contains(name)) {
-                    throw new GradleException("${refmapName} in ${file.name} doesn't map ${name}: the frame hook would not attach in the real game.")
+                    throw new GradleException("${refmapName} in ${file.name} doesn't map ${name}: a patch would not attach in the real game, and the views would be missing or without mobs.")
                 }
             }
         } finally {
