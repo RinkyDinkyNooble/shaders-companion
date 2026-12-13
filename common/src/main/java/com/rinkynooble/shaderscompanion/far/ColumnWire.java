@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.far;
 
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -262,68 +263,7 @@ public final class ColumnWire {
                     throw new Rejected("bad section index " + index);
                 }
                 last = index;
-                int flags = buf.readUnsignedByte();
-                int blockMode = flags >> BLOCK_LIGHT_SHIFT & 3;
-                int skyMode = flags >> SKY_LIGHT_SHIFT & 3;
-                if ((flags & ~0x1F) != 0 || blockMode == LIGHT_COLUMN || skyMode == LIGHT_NONE) {
-                    throw new Rejected("bad section flags " + flags);
-                }
-                BlockState[] palette = null;
-                short[] indices = null;
-                if ((flags & STATES) != 0) {
-                    int[] ids = readPaletteIds(buf, 4096);
-                    palette = new BlockState[ids.length];
-                    boolean anyBlock = false;
-                    for (int i = 0; i < ids.length; i++) {
-                        BlockState state = Block.BLOCK_STATE_REGISTRY.byId(ids[i]);
-                        if (state == null) {
-                            throw new Rejected("unknown block state id " + ids[i]);
-                        }
-                        palette[i] = state;
-                        anyBlock |= !state.isAir();
-                    }
-                    indices = readIndices(buf, 4096, palette.length);
-                    if (!anyBlock) {
-                        // Air only: stored as an all-air section, as the import keeps one
-                        palette = null;
-                        indices = null;
-                    }
-                }
-                int[] biomeIds = readPaletteIds(buf, 64);
-                Object[] biomePalette = new Object[biomeIds.length];
-                for (int i = 0; i < biomeIds.length; i++) {
-                    Holder<Biome> biome = expect.biomes().byId(biomeIds[i]);
-                    if (biome == null) {
-                        throw new Rejected("unknown biome id " + biomeIds[i]);
-                    }
-                    biomePalette[i] = biome;
-                }
-                short[] biomeIndices = readIndices(buf, 64, biomePalette.length);
-                Object[] biomes = new Object[64];
-                for (int i = 0; i < 64; i++) {
-                    biomes[i] = biomePalette[biomeIndices[i]];
-                }
-                DataLayer block = switch (blockMode) {
-                    case LIGHT_UNIFORM -> new DataLayer(nibble(buf));
-                    case LIGHT_FULL -> new DataLayer(bytes(buf, 2048));
-                    default -> null;
-                };
-                DataLayer sky = null;
-                byte[] skyColumn = null;
-                int skyUniform = 0;
-                switch (skyMode) {
-                    case LIGHT_UNIFORM -> skyUniform = nibble(buf);
-                    case LIGHT_COLUMN -> {
-                        skyColumn = bytes(buf, 256);
-                        for (byte b : skyColumn) {
-                            if ((b & 0xF0) != 0) {
-                                throw new Rejected("bad sky light value");
-                            }
-                        }
-                    }
-                    default -> sky = new DataLayer(bytes(buf, 2048));
-                }
-                out.add(new CapturedSection(generation, chunkX, minSection + index, chunkZ, null, palette, indices, biomes, block, sky, skyColumn, skyUniform, false));
+                out.add(decodeSection(buf, chunkX, minSection + index, chunkZ, generation, expect.biomes()));
             }
             if (buf.isReadable()) {
                 throw new Rejected(buf.readableBytes() + " bytes left over");
@@ -335,6 +275,77 @@ public final class ColumnWire {
         } finally {
             buf.release();
         }
+    }
+
+    private static CapturedSection decodeSection(FriendlyByteBuf buf, int chunkX, int sectionY, int chunkZ, int generation, IdMap<Holder<Biome>> biomeIds) throws Rejected {
+        int flags = buf.readUnsignedByte();
+        int blockMode = flags >> BLOCK_LIGHT_SHIFT & 3;
+        int skyMode = flags >> SKY_LIGHT_SHIFT & 3;
+        if ((flags & ~0x1F) != 0 || blockMode == LIGHT_COLUMN || skyMode == LIGHT_NONE) {
+            throw new Rejected("bad section flags " + flags);
+        }
+        BlockState[] palette = null;
+        short[] indices = null;
+        if ((flags & STATES) != 0) {
+            palette = states(readPaletteIds(buf, 4096));
+            indices = readIndices(buf, 4096, palette.length);
+            if (Arrays.stream(palette).allMatch(BlockState::isAir)) {
+                // Air only: stored as an all-air section, as the import keeps one
+                palette = null;
+                indices = null;
+            }
+        }
+        Object[] biomes = decodeBiomes(buf, biomeIds);
+        DataLayer block = switch (blockMode) {
+            case LIGHT_UNIFORM -> new DataLayer(nibble(buf));
+            case LIGHT_FULL -> new DataLayer(bytes(buf, 2048));
+            default -> null;
+        };
+        DataLayer sky = null;
+        byte[] skyColumn = null;
+        int skyUniform = 0;
+        switch (skyMode) {
+            case LIGHT_UNIFORM -> skyUniform = nibble(buf);
+            case LIGHT_COLUMN -> {
+                skyColumn = bytes(buf, 256);
+                for (byte b : skyColumn) {
+                    if ((b & 0xF0) != 0) {
+                        throw new Rejected("bad sky light value");
+                    }
+                }
+            }
+            default -> sky = new DataLayer(bytes(buf, 2048));
+        }
+        return new CapturedSection(generation, chunkX, sectionY, chunkZ, null, palette, indices, biomes, block, sky, skyColumn, skyUniform, false);
+    }
+
+    private static BlockState[] states(int[] ids) throws Rejected {
+        BlockState[] palette = new BlockState[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            palette[i] = Block.BLOCK_STATE_REGISTRY.byId(ids[i]);
+            if (palette[i] == null) {
+                throw new Rejected("unknown block state id " + ids[i]);
+            }
+        }
+        return palette;
+    }
+
+    /** A section's 64 biomes (4 x 4 x 4 blocks each). */
+    private static Object[] decodeBiomes(FriendlyByteBuf buf, IdMap<Holder<Biome>> biomeIds) throws Rejected {
+        int[] ids = readPaletteIds(buf, 64);
+        Object[] palette = new Object[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            palette[i] = biomeIds.byId(ids[i]);
+            if (palette[i] == null) {
+                throw new Rejected("unknown biome id " + ids[i]);
+            }
+        }
+        short[] indices = readIndices(buf, 64, palette.length);
+        Object[] biomes = new Object[64];
+        for (int i = 0; i < 64; i++) {
+            biomes[i] = palette[indices[i]];
+        }
+        return biomes;
     }
 
     private static int nibble(FriendlyByteBuf buf) throws Rejected {

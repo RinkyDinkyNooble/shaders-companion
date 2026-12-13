@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,9 +12,9 @@ import net.minecraft.world.level.material.MapColor;
 
 /**
  * The {@code /shaderscompanion lod map} picture of one level of the far store, for checking the coarser levels by eye:
- * one pixel per voxel column, north up, coloured like a vanilla map by the top known voxel that isn't air (its map
- * colour, a stand-in for M2's colour table; see-through blocks such as glass are looked through), shaded by its height
- * against the pixel to the north, water by its depth, unknown columns dark grey. Built and written on the worker
+ * one pixel per voxel column, north up, coloured like a vanilla map by the top known voxel that isn't air (see-through
+ * blocks such as glass are looked through), shaded by its height against the pixel to the north, water by its depth,
+ * unknown columns dark grey. Built and written on the worker
  * thread, from the nodes in memory and, for the rest, from disk (read one node column at a time, not kept).
  */
 final class LodMap {
@@ -25,7 +24,46 @@ final class LodMap {
     /** A state with no map colour (glass, barriers): the map looks through it. */
     static final int SEE_THROUGH = -2;
 
-    private LodMap() {
+    private final FarNodes nodes;
+    private final int level;
+    /** The voxel at the north-west corner, and the picture's size in voxels. */
+    private final int minX;
+    private final int minZ;
+    private final int width;
+    private final int height;
+    /** The nodes of a column, the lowest in the build height first, and that one's y. */
+    private final Node[] column;
+    private final int lowestNode;
+    // Per pixel: the top voxel's y (in voxels; MIN_VALUE when nothing known was found) and id, the depth of water there in
+    // voxels, and whether anything is known
+    private final int[] top;
+    private final int[] topId;
+    private final int[] depth;
+    private final boolean[] known;
+    /** Map colours by id (the worker assigns no ids while this runs). */
+    private final int[] colours;
+    private int unknownPixels;
+    private int waterPixels;
+
+    /** The map of the blocks from (blockX, blockZ), widthX by widthZ of them (whole voxels). */
+    private LodMap(FarNodes nodes, int level, int blockX, int blockZ, int widthX, int widthZ) {
+        this.nodes = nodes;
+        this.level = level;
+        int voxel = 1 << level;
+        this.minX = Math.floorDiv(blockX, voxel);
+        this.minZ = Math.floorDiv(blockZ, voxel);
+        this.width = Math.max(1, Math.floorDiv(blockX + widthX - 1, voxel) - this.minX + 1);
+        this.height = Math.max(1, Math.floorDiv(blockZ + widthZ - 1, voxel) - this.minZ + 1);
+        int nodeBlocks = Node.SIZE << level;
+        this.lowestNode = Math.floorDiv(nodes.minY, nodeBlocks);
+        this.column = new Node[Math.floorDiv(nodes.maxY - 1, nodeBlocks) - this.lowestNode + 1];
+        this.top = new int[this.width * this.height];
+        this.topId = new int[this.width * this.height];
+        this.depth = new int[this.width * this.height];
+        this.known = new boolean[this.width * this.height];
+        Arrays.fill(this.top, Integer.MIN_VALUE);
+        this.colours = new int[nodes.states.size()];
+        Arrays.fill(this.colours, -1);
     }
 
     /**
@@ -33,112 +71,92 @@ final class LodMap {
      * returns a line for the chat.
      */
     static String write(FarNodes nodes, int level, int minX, int minZ, int widthX, int widthZ, Path file) throws IOException {
-        int voxel = 1 << level;
-        int vx0 = Math.floorDiv(minX, voxel);
-        int vz0 = Math.floorDiv(minZ, voxel);
-        int w = Math.max(1, Math.floorDiv(minX + widthX - 1, voxel) - vx0 + 1);
-        int h = Math.max(1, Math.floorDiv(minZ + widthZ - 1, voxel) - vz0 + 1);
-        int nodeBlocks = Node.SIZE << level;
-        int nodeY0 = Math.floorDiv(nodes.minY, nodeBlocks);
-        int nodeY1 = Math.floorDiv(nodes.maxY - 1, nodeBlocks);
-        // Per pixel: the top voxel's y (in voxels) and id, or MIN_VALUE when nothing known was found, and the depth of
-        // water there in voxels
-        int[] top = new int[w * h];
-        int[] topId = new int[w * h];
-        int[] depth = new int[w * h];
-        boolean[] known = new boolean[w * h];
-        Arrays.fill(top, Integer.MIN_VALUE);
-        // Map colours by id (the worker assigns no ids while this runs)
-        int[] colours = new int[nodes.states.size()];
-        Arrays.fill(colours, -1);
-        int nx0 = Math.floorDiv(vx0, Node.SIZE);
-        int nz0 = Math.floorDiv(vz0, Node.SIZE);
-        int nx1 = Math.floorDiv(vx0 + w - 1, Node.SIZE);
-        int nz1 = Math.floorDiv(vz0 + h - 1, Node.SIZE);
-        int columnsWithNodes = 0;
-        Node[] column = new Node[nodeY1 - nodeY0 + 1];
-        for (int nz = nz0; nz <= nz1; nz++) {
-            for (int nx = nx0; nx <= nx1; nx++) {
-                boolean any = false;
-                for (int ny = nodeY1; ny >= nodeY0; ny--) {
-                    column[ny - nodeY0] = nodes.read(level, nx, ny, nz);
-                }
-                for (int ny = nodeY1; ny >= nodeY0; ny--) {
-                    Node node = column[ny - nodeY0];
-                    if (node == null || node.known == 0) {
-                        continue;
-                    }
-                    any = true;
-                    for (int lz = 0; lz < Node.SIZE; lz++) {
-                        int pz = nz * Node.SIZE + lz - vz0;
-                        if (pz < 0 || pz >= h) {
-                            continue;
-                        }
-                        for (int lx = 0; lx < Node.SIZE; lx++) {
-                            int px = nx * Node.SIZE + lx - vx0;
-                            if (px < 0 || px >= w || top[px + w * pz] != Integer.MIN_VALUE) {
-                                continue;
-                            }
-                            for (int ly = Node.SIZE - 1; ly >= 0; ly--) {
-                                int id = node.state(Node.index(lx, ly, lz));
-                                if (id == StateIds.UNKNOWN) {
-                                    continue;
-                                }
-                                known[px + w * pz] = true;
-                                if (id == StateIds.AIR || colour(nodes, id, colours) == SEE_THROUGH) {
-                                    continue;
-                                }
-                                top[px + w * pz] = ny * Node.SIZE + ly;
-                                topId[px + w * pz] = id;
-                                if ((nodes.flags(id) & FarNodes.WATER) != 0) {
-                                    depth[px + w * pz] = waterDepth(nodes, column, nodeY0, lx, ny * Node.SIZE + ly, lz, level);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (any) {
-                    columnsWithNodes++;
-                }
-            }
-        }
-        int unknown = 0;
-        int water = 0;
-        int[] pixels = new int[w * h];
-        for (int pz = 0; pz < h; pz++) {
-            for (int px = 0; px < w; px++) {
-                int i = px + w * pz;
-                int rgb;
-                if (top[i] == Integer.MIN_VALUE) {
-                    rgb = known[i] ? EMPTY_COLOUR : UNKNOWN_COLOUR;
-                    if (!known[i]) {
-                        unknown++;
-                    }
-                } else if ((nodes.flags(topId[i]) & FarNodes.WATER) != 0) {
-                    water++;
-                    rgb = shadeWater(colour(nodes, topId[i], colours), depth[i] * voxel);
-                } else {
-                    rgb = shadeGround(colour(nodes, topId[i], colours), top[i], pz > 0 ? top[i - w] : Integer.MIN_VALUE);
-                }
-                pixels[i] = pixel(rgb);
-            }
-        }
+        LodMap map = new LodMap(nodes, level, minX, minZ, widthX, widthZ);
+        int columns = map.read();
+        int[] pixels = map.paint();
         Files.createDirectories(file.getParent());
-        ClientCalls.savePicture(pixels, w, file.toFile());
+        ClientCalls.savePicture(pixels, map.width, file.toFile());
         return String.format("level %d: %d x %d voxels of %d blocks from %d, %d (%d node columns stored): %d%% unknown, %d%% water",
-                level, w, h, voxel, minX, minZ, columnsWithNodes, Math.round(100.0 * unknown / (w * h)), Math.round(100.0 * water / (w * h)));
+                level, map.width, map.height, 1 << level, minX, minZ, columns, Math.round(100.0 * map.unknownPixels / pixels.length),
+                Math.round(100.0 * map.waterPixels / pixels.length));
+    }
+
+    /** Reads every node column under the picture, from the top down; how many have a node stored. */
+    private int read() {
+        int columns = 0;
+        for (int nz = Math.floorDiv(minZ, Node.SIZE); nz <= Math.floorDiv(minZ + height - 1, Node.SIZE); nz++) {
+            for (int nx = Math.floorDiv(minX, Node.SIZE); nx <= Math.floorDiv(minX + width - 1, Node.SIZE); nx++) {
+                for (int i = 0; i < column.length; i++) {
+                    column[i] = nodes.read(level, nx, lowestNode + i, nz);
+                }
+                boolean any = false;
+                for (int i = column.length - 1; i >= 0; i--) {
+                    if (column[i] != null && column[i].known != 0) {
+                        any = true;
+                        lookDown(column[i], nx, lowestNode + i, nz);
+                    }
+                }
+                columns += any ? 1 : 0;
+            }
+        }
+        return columns;
+    }
+
+    /** Looks down through a node for the top voxels of the pixels that have none yet. */
+    private void lookDown(Node node, int nx, int ny, int nz) {
+        for (int lz = 0; lz < Node.SIZE; lz++) {
+            int pz = nz * Node.SIZE + lz - minZ;
+            for (int lx = 0; lx < Node.SIZE; lx++) {
+                int px = nx * Node.SIZE + lx - minX;
+                int pixel = px + width * pz;
+                if (px < 0 || px >= width || pz < 0 || pz >= height || top[pixel] != Integer.MIN_VALUE) {
+                    continue;
+                }
+                for (int ly = Node.SIZE - 1; ly >= 0 && top[pixel] == Integer.MIN_VALUE; ly--) {
+                    int id = node.state(Node.index(lx, ly, lz));
+                    known[pixel] |= id != StateIds.UNKNOWN;
+                    if (id != StateIds.UNKNOWN && id != StateIds.AIR && colour(nodes, id, colours) != SEE_THROUGH) {
+                        top[pixel] = ny * Node.SIZE + ly;
+                        topId[pixel] = id;
+                        depth[pixel] = isWater(id) ? waterDepth(lx, top[pixel], lz) : 0;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isWater(int id) {
+        return (nodes.flags(id) & FarNodes.WATER) != 0;
+    }
+
+    /** The picture's pixels, counting the unknown ones and those of water. */
+    private int[] paint() {
+        int[] pixels = new int[top.length];
+        for (int i = 0; i < pixels.length; i++) {
+            int rgb;
+            if (top[i] == Integer.MIN_VALUE) {
+                rgb = known[i] ? EMPTY_COLOUR : UNKNOWN_COLOUR;
+                unknownPixels += known[i] ? 0 : 1;
+            } else if (isWater(topId[i])) {
+                rgb = shadeWater(colour(nodes, topId[i], colours), depth[i] << level);
+                waterPixels++;
+            } else {
+                rgb = shadeGround(colour(nodes, topId[i], colours), top[i], i >= width ? top[i - width] : Integer.MIN_VALUE);
+            }
+            pixels[i] = pixel(rgb);
+        }
+        return pixels;
     }
 
     /** Water voxels from the top one down (at most 64 blocks' worth) in one node column, in voxels. */
-    private static int waterDepth(FarNodes nodes, Node[] column, int nodeY0, int lx, int vy, int lz, int level) {
+    private int waterDepth(int lx, int vy, int lz) {
         int depth = 0;
         int limit = Math.max(2, 64 >> level);
         while (depth < limit) {
             int y = vy - depth;
-            int ny = Math.floorDiv(y, Node.SIZE) - nodeY0;
+            int ny = Math.floorDiv(y, Node.SIZE) - lowestNode;
             Node node = ny >= 0 && ny < column.length ? column[ny] : null;
-            if (node == null || (nodes.flags(node.state(Node.index(lx, Math.floorMod(y, Node.SIZE), lz))) & FarNodes.WATER) == 0) {
+            if (node == null || !isWater(node.state(Node.index(lx, Math.floorMod(y, Node.SIZE), lz)))) {
                 break;
             }
             depth++;
