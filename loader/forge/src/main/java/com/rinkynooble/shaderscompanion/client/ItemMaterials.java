@@ -1,12 +1,16 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.google.gson.JsonElement;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,7 +22,6 @@ import net.minecraft.world.item.ArmorMaterial;
 import net.minecraft.world.item.ArmorMaterials;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SolidBucketItem;
 import net.minecraft.world.item.Tier;
 import net.minecraft.world.item.TieredItem;
@@ -156,7 +159,7 @@ public final class ItemMaterials {
         if (tier == Tiers.NETHERITE) {
             return Materials.classNumber("dark_metal");
         }
-        return ingredientClass(tier.getRepairIngredient(), tagged);
+        return ingredientClass(tier::getRepairIngredient, tagged);
     }
 
     private static int armorClass(ArmorMaterial material, Reference2IntOpenHashMap<Item> tagged) {
@@ -175,23 +178,41 @@ public final class ItemMaterials {
         if (material == ArmorMaterials.NETHERITE) {
             return Materials.classNumber("dark_metal");
         }
-        return ingredientClass(material.getRepairIngredient(), tagged);
+        return ingredientClass(material::getRepairIngredient, tagged);
     }
 
-    /** A modded tier or armour material: the class its repair ingredient's ingot or gem tag names, when all agree. */
-    private static int ingredientClass(Ingredient ingredient, Reference2IntOpenHashMap<Item> tagged) {
-        if (ingredient == null) {
+    /**
+     * A modded tier or armour material: the class its repair ingredient's ingot or gem tag names, when all its items agree.
+     * The ingredient is read through its JSON form, never asked for its items: it keeps the first answer for good, and one
+     * asked before the game has its tags would turn down its own repair material from then on.
+     */
+    private static int ingredientClass(Supplier<Ingredient> repair, Reference2IntOpenHashMap<Item> tagged) {
+        if (tagged.isEmpty()) {
             return 0;
         }
-        int chosen = 0;
-        for (ItemStack stack : ingredient.getItems()) {
-            int material = tagged.getInt(stack.getItem());
-            if (material == 0 || chosen != 0 && material != chosen) {
-                return 0;
+        Ingredient ingredient = repair.get();
+        return ingredient == null ? 0 : agreed(ingredient.toJson(), tagged);
+    }
+
+    /** The one class of everything an ingredient's JSON names (an item, a tag or a list of them); 0 when they differ or one has none. */
+    private static int agreed(JsonElement json, Reference2IntOpenHashMap<Item> tagged) {
+        IntSet found = new IntOpenHashSet();
+        if (json.isJsonArray()) {
+            for (JsonElement element : json.getAsJsonArray()) {
+                found.add(agreed(element, tagged));
             }
-            chosen = material;
+        } else if (json.isJsonObject() && json.getAsJsonObject().has("tag")) {
+            for (Holder<Item> holder : BuiltInRegistries.ITEM.getTagOrEmpty(TagKey.create(Registries.ITEM, id(json, "tag")))) {
+                found.add(tagged.getInt(holder.value()));
+            }
+        } else if (json.isJsonObject() && json.getAsJsonObject().has("item")) {
+            found.add(tagged.getInt(BuiltInRegistries.ITEM.get(id(json, "item"))));
         }
-        return chosen;
+        return found.size() == 1 ? found.iterator().nextInt() : 0;
+    }
+
+    private static ResourceLocation id(JsonElement json, String key) {
+        return new ResourceLocation(json.getAsJsonObject().get(key).getAsString());
     }
 
     /** Items in the forge metal and gem tags, with the class each tag names (forge:ingots/iron -> iron ...). */
