@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -63,6 +64,21 @@ class GeometryRunsTest {
         assertEquals(0, runs.take(runs.size()));
         runs.clear();
         assertEquals(0, runs.take(runs.size()));
+    }
+
+    @Test
+    void aRunCanBeTakenWhereItIsFree() {
+        GeometryRuns runs = new GeometryRuns();
+        runs.grow(100);
+        runs.takeAt(40, 20);
+        assertEquals(2, runs.freeRuns());
+        assertThrows(IllegalArgumentException.class, () -> runs.takeAt(30, 11));
+        runs.takeAt(0, 40);
+        runs.takeAt(60, 40);
+        assertEquals(0, runs.freeRuns());
+        assertEquals(100, runs.used());
+        runs.giveBack(30, 50);
+        assertEquals(30, runs.take(50));
     }
 
     private static int longestFree(Run[] owner, int size) {

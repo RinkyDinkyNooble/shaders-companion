@@ -39,6 +39,24 @@ final class GeometryRuns {
         return -1;
     }
 
+    /** Takes units that are free, at this place. */
+    void takeAt(int start, int units) {
+        Map.Entry<Integer, Integer> run = free.floorEntry(start);
+        int before = start - run.getKey();
+        int after = run.getValue() - before - units;
+        if (after < 0) {
+            throw new IllegalArgumentException(units + " units at " + start + " aren't all free");
+        }
+        free.remove(run.getKey());
+        if (before > 0) {
+            free.put(run.getKey(), before);
+        }
+        if (after > 0) {
+            free.put(start + units, after);
+        }
+        used += units;
+    }
+
     void giveBack(int start, int units) {
         used -= units;
         join(start, units);

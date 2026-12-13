@@ -17,13 +17,12 @@ class MeshRoomTest {
     private static final class Node extends MeshRoom.Claim {
         final double place;
         final int size;
-        /** Its run in the buffer, or -1. */
-        int start = -1;
-        int length;
+        final long key;
 
-        Node(double place, int size) {
+        Node(double place, int size, long key) {
             this.place = place;
             this.size = size;
+            this.key = key;
         }
     }
 
@@ -31,7 +30,8 @@ class MeshRoomTest {
     private static final class World {
         final List<Node> nodes = new ArrayList<>();
         final MeshRoom<Node> room = new MeshRoom<>();
-        final GeometryRuns runs = new GeometryRuns();
+        final MeshPlaces places;
+        final MeshPlacesTest.Memory memory;
         final Deque<Node> queue = new ArrayDeque<>();
         final int limit;
         int refused;
@@ -41,11 +41,13 @@ class MeshRoomTest {
             for (int i = 0; i < count; i++) {
                 // Most nodes hold some hills, a few a whole town
                 int size = random.nextInt(20) == 0 ? 200 + random.nextInt(800) : 4 + random.nextInt(80);
-                nodes.add(new Node(random.nextDouble() * 4000, size));
+                nodes.add(new Node(random.nextDouble() * 4000, size, i));
                 total += size;
             }
-            runs.grow((int) (total / tooMuch));
-            limit = runs.size() / 8 * 7;
+            int units = (int) (total / tooMuch);
+            memory = new MeshPlacesTest.Memory(units, units, 8192, 8192);
+            places = new MeshPlaces(units, 8192);
+            limit = units / 8 * 7;
         }
 
         void cameraAt(double place) {
@@ -67,28 +69,20 @@ class MeshRoomTest {
 
         /** A node's mesh is ready, of its size and a bit more or less. */
         void meshed(Node node, int change) {
-            int units = node.size + change;
+            int units = Math.max(1, node.size + change);
             if (!room.take(node, units, this::letGo)) {
                 letGo(node);
                 return;
             }
-            // The new copy beside the old one, then the old one goes, as FarGpuBuffers does
-            int start = runs.take(units);
-            if (start < 0) {
-                refused++;
-                letGo(node);
-                return;
-            }
-            letGo(node);
-            node.start = start;
-            node.length = units;
+            refused += places.put(MeshPlacesTest.mesh(node.key, units), memory) == MeshPlaces.Result.DONE ? 0 : 1;
         }
 
         void letGo(Node node) {
-            if (node.start >= 0) {
-                runs.giveBack(node.start, node.length);
-                node.start = -1;
-            }
+            places.remove(node.key, memory);
+        }
+
+        boolean drawn(Node node) {
+            return places.of(node.key) != null;
         }
 
         /** No node without its mesh is nearer than one with it, but for those that wouldn't fit even without all farther ones. */
@@ -98,7 +92,7 @@ class MeshRoomTest {
             double farthest = order.stream().filter(n -> n.held).mapToDouble(n -> n.distance).max().orElse(0);
             long nearer = 0;
             for (Node node : order) {
-                assertEquals(node.held, node.start >= 0);
+                assertEquals(node.held, drawn(node));
                 if (node.held) {
                     nearer += node.units;
                 } else if (nearer + node.units <= limit) {
@@ -123,7 +117,7 @@ class MeshRoomTest {
         for (int i = 0; i < 5000; i++) {
             world.meshed(nearest.get(random.nextInt(200)), random.nextInt(9) - 4);
             for (Node node : nearest.subList(0, 200)) {
-                assertTrue(node.start >= 0, "a hole beside the camera after " + i + " changes");
+                assertTrue(world.drawn(node), "a hole beside the camera after " + i + " changes");
             }
         }
         assertEquals(0, world.refused);
@@ -141,6 +135,28 @@ class MeshRoomTest {
             world.assertNearestHaveRoom(32 + 1);
         }
         assertEquals(0, world.refused);
+    }
+
+    /** The least farGpuMb, 32 MB, with more land than fits and towns that take a hundredth of it each: no mesh finds the buffer in pieces. */
+    @Test
+    void aSmallBufferHasNoHolesNearTheCamera() {
+        for (int seed = 0; seed < 4; seed++) {
+            Random random = new Random(seed);
+            World world = new World(random, (int) (1.5 * (32 << 20) / GeometryRuns.UNIT_BYTES / 60), 1.5);
+            world.queue.addAll(world.nodes);
+            for (int step = 0; step < 400; step++) {
+                double camera = 2000 + 1500 * Math.sin(step / 40.0);
+                world.cameraAt(camera);
+                world.meshAll();
+                List<Node> near = world.nodes.stream().filter(node -> node.distance < 100).toList();
+                for (int built = 0; built < 5; built++) {
+                    world.meshed(near.get(random.nextInt(near.size())), random.nextInt(60) - 30);
+                }
+                assertTrue(near.stream().allMatch(world::drawn), "holes at step " + step);
+            }
+            assertEquals(0, world.refused);
+            world.memory.assertWhole(world.places.recordHigh());
+        }
     }
 
     /** Where all fits, all have their room, and less room lets the farthest go at once. */

@@ -91,12 +91,12 @@ final class FarCommands {
         for (int region = 0; region < regions && !FarGl.countFromGpu(); region++) {
             clear(commands, offset(view, region), (long) drawn * FarGl.COMMAND_BYTES);
         }
-        selection.use(buffers.recordHigh, capacity);
+        selection.use(buffers.recordHigh(), capacity);
         GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 1, buffers.records);
         GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 2, commands, offset(view, 0), (long) regions * capacity * FarGl.COMMAND_BYTES);
         GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 3, counters, (long) view * COUNTER_STRIDE, COUNTER_INTS * 4L);
-        if (buffers.recordHigh > 0) {
-            GL43C.glDispatchCompute((buffers.recordHigh + 63) / 64, 1, 1);
+        if (buffers.recordHigh() > 0) {
+            GL43C.glDispatchCompute((buffers.recordHigh() + 63) / 64, 1, 1);
         }
         // For the draws, and for the counters' copy and what is zeroed next (buffer updates)
         GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT | GL42C.GL_BUFFER_UPDATE_BARRIER_BIT);
