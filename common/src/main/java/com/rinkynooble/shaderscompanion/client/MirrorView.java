@@ -120,6 +120,9 @@ final class MirrorView {
     }
 
     private static void setUp(Minecraft mc, Camera camera, Matrix4f view, Matrix4f projection, float near, float far, float maxDistance) {
+        // From here on there is something to take back, also if the cube's faces fail before this frame's views are drawn: the
+        // shadow pass keeps casters for them
+        feature.link();
         try {
             MirrorPlaneSearch.checkLevel(mc.level);
             if (camera.getFluidInCamera() != FogType.NONE) {
@@ -283,7 +286,6 @@ final class MirrorView {
         }
         infoBuffer.flip();
         CubeTextures.MIRROR_INFO.writeRows(infoBuffer, CubeTextures.MIRROR_INFO_WIDTH, MAX_PLANES);
-        feature.link();
     }
 
     private static void putEmptyRow() {

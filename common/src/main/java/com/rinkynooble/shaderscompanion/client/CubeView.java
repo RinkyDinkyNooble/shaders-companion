@@ -104,9 +104,6 @@ public final class CubeView {
             feature.stop("the shader pack doesn't read the cube");
             return;
         }
-        if (!cube) {
-            unlinkCube();
-        }
         feature.run(() -> drawViews(Minecraft.getInstance(), camera, partialTick, view, cube, mirror));
     }
 
@@ -165,6 +162,8 @@ public final class CubeView {
             ViewRenderer.ensureResources();
             if (cube) {
                 ensureCube(size);
+            } else {
+                unlinkCube();
             }
             GpuTimer.begin();
 
