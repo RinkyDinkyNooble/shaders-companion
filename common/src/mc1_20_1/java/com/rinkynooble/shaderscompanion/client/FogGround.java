@@ -243,7 +243,11 @@ final class FogGround {
             filled = false;
             uploading = null;
             result = null;
-            Fog.WORKER.execute(() -> work = null);
+            // Also the map of a job still running here, which comes after the line above
+            Fog.WORKER.execute(() -> {
+                work = null;
+                result = null;
+            });
         }
     }
 
@@ -454,7 +458,7 @@ final class FogGround {
             arrived = now;
         }
         boolean moved = Math.abs(centreX - composedX) >= 16 || Math.abs(centreZ - composedZ) >= 16;
-        if ((dirty || moved) && (known || now - arrived > ARRIVE_NANOS) && now - lastCompose > COMPOSE_NANOS && result == null && uploading == null
+        if ((dirty || moved || arrived != 0L && known) && (known || now - arrived > ARRIVE_NANOS) && now - lastCompose > COMPOSE_NANOS && result == null && uploading == null
                 && composing.compareAndSet(false, true)) {
             dirty = false;
             lastCompose = now;

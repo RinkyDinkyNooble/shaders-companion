@@ -313,7 +313,7 @@ public final class Fog {
         Entity rider = camera.getEntity();
         Entity vehicle = rider == null ? null : rider.getVehicle();
         FogConfig.Cabin cabin = vehicle == null ? null : FogConfig.cabin(vehicle);
-        if (cabin == null) {
+        if (cabin == null || Math.min(cabin.width(), Math.min(cabin.height(), cabin.length())) <= 0.0F) {
             return;
         }
         Vec3 middle = rider.getEyePosition(partialTick).subtract(camera.getPosition());
