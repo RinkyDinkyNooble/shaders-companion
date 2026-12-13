@@ -135,6 +135,8 @@ final class FarNodes {
     static final byte OPAQUE = 16;
     /** Air, or a decoration with no collision ({@link #THIN}): sky light spreads through it as through air ({@link SkyRepair}). */
     static final byte CLEAR = 32;
+    /** A block that is gone with its mod ({@link StateIds}): as good as air everywhere. */
+    private static final byte GONE = OPEN | THIN | CLEAR;
     private byte[] flags = new byte[256];
     private int flagsKnown = 2;
     /**
@@ -243,8 +245,8 @@ final class FarNodes {
         ShadersCompanion.LOGGER.info("Shaders Companion far store: opened {} in {} ms: {} sections stored in {} chunk columns, {} region files ({} MB), {} block states, {} biomes",
                 disk.folder, (System.nanoTime() - start) / 1_000_000, sectionsStored, explored.size(), disk.regionFiles, disk.fileBytes >> 20,
                 states.size() - 2, biomes.size() - 1);
-        if (states.unparsed > 0) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} block states of states.txt no longer exist (kept as unknown blocks)", states.unparsed);
+        if (states.gone > 0) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion far store: the blocks of {} stored block states are gone with their mods; they count as air, as in the game", states.gone);
         }
     }
 
@@ -526,7 +528,7 @@ final class FarNodes {
         }
         for (int i = flagsKnown; i < size; i++) {
             BlockState state = states.state(i);
-            flags[i] = state == null ? 0 : StateFlags.of(state);
+            flags[i] = state == null ? GONE : StateFlags.of(state);
         }
         flagsKnown = size;
         return flags[id];

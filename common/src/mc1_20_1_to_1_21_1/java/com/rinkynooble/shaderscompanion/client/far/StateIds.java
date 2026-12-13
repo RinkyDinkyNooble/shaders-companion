@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,9 +14,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * The far store's numbering of block states for one world: 0 is unknown (no data), 1 is air (cave and void air too),
  * and every other state gets the next number the first time the worker sees it. Numbers never change: they are saved
  * as {@code states.txt} (line n is id n, as {@link BlockStateParser#serialize}; lines 0 and 1 are placeholders for
- * unknown and air), loaded when the store opens and appended to before any node that uses a new id is written. A line
- * that no longer parses (a mod removed) keeps its id and reads back as an unknown block, so stored terrain survives a
- * mod update that renumbers the game's registries. Only the worker assigns ids; any thread may read a state back by id.
+ * unknown and air), loaded when the store opens and appended to before any node that uses a new id is written, so
+ * stored terrain survives a mod update that renumbers the game's registries. A line whose block is gone with its mod
+ * keeps its id, without a state: it counts as air, which is what the game makes of such blocks too. Only the worker assigns ids; any thread may read a state back by id.
  */
 final class StateIds {
     static final int UNKNOWN = 0;
@@ -27,8 +28,8 @@ final class StateIds {
     private volatile int count = 2;
     /** Ids written to states.txt so far. */
     private int saved;
-    /** Lines of states.txt that didn't parse when it was loaded. */
-    int unparsed;
+    /** Lines of states.txt whose block no mod has any more. */
+    int gone;
 
     StateIds() {
         ids.defaultReturnValue(-1);
@@ -46,20 +47,32 @@ final class StateIds {
             array = Arrays.copyOf(array, Integer.highestOneBit(n - 1) << 1);
         }
         for (int id = 2; id < lines.size(); id++) {
-            BlockState state = null;
-            try {
-                state = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), lines.get(id), false).blockState();
-            } catch (Exception e) {
-                unparsed++;
-            }
+            BlockState state = parse(lines.get(id));
             array[id] = state;
-            if (state != null && !ids.containsKey(state)) {
+            if (state == null) {
+                gone++;
+            } else if (!ids.containsKey(state)) {
                 ids.put(state, id);
             }
         }
         states = array;
         count = n;
         saved = lines.size();
+    }
+
+    /** The state a line names; the block's usual one when its properties aren't those any more; null when the block is gone. */
+    private static BlockState parse(String line) {
+        BlockState state = parseExactly(line);
+        int properties = line.indexOf('[');
+        return state != null || properties < 0 ? state : parseExactly(line.substring(0, properties));
+    }
+
+    private static BlockState parseExactly(String text) {
+        try {
+            return BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK.asLookup(), text, false).blockState();
+        } catch (CommandSyntaxException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** The id of a state, assigning the next one when it is new (worker thread only). */
@@ -85,7 +98,7 @@ final class StateIds {
         return id;
     }
 
-    /** The state of an id, or null for unknown, for ids not assigned and for lines that no longer parse (any thread). */
+    /** The state of an id, or null for unknown, for ids not assigned and for blocks that are gone (any thread). */
     BlockState state(int id) {
         // The count first: the array read after it holds every state up to it
         int assigned = count;
