@@ -100,16 +100,30 @@ final class FarDisk {
     /**
      * Opens the folder: starts it over when its format differs or it holds saved chunks read with the wrong sky light
      * ({@link #oldStamps}), loads the ids and reads every region file's table (the statistics, and at level 0 which
-     * sections and chunk columns are stored).
+     * sections and chunk columns are stored). When that fails the folder is let go again.
      */
     void open() throws IOException {
         Files.createDirectories(folder);
         lock = StoreLock.take(folder);
-        checkFormat();
-        states.load(stateLines.read());
-        biomes.load(biomeLines.read());
-        journal = StoreJournal.read(folder);
-        // The nodes the level below says there must be: by key, which children are stored
+        try {
+            checkFormat();
+            states.load(stateLines.read());
+            biomes.load(biomeLines.read());
+            scan(StoreJournal.read(folder));
+        } catch (Throwable t) {
+            close();
+            throw t;
+        }
+    }
+
+    /**
+     * Reads the region files' tables. Without a journal nobody knows which changes the coarser nodes lack (before 4.1.0 a
+     * crash left such holes for good), so all of them count as unfinished.
+     */
+    private void scan(StoreJournal kept) throws IOException {
+        journal = kept != null ? kept : new StoreJournal(StoreJournal.NO_TIME, new Long2ByteOpenHashMap());
+        // The nodes to build again that the level below says there must be, by key, and which of their children are stored:
+        // the missing ones, or all of them
         Long2ByteOpenHashMap parents = new Long2ByteOpenHashMap();
         for (int level = 0; level < Node.LEVELS; level++) {
             Long2ByteOpenHashMap nextParents = new Long2ByteOpenHashMap();
@@ -117,7 +131,7 @@ final class FarDisk {
             for (Path file : regionFiles(level)) {
                 int[] at = regionAt(file);
                 try (FarRegion region = new FarRegion(file, level, at[0], at[1], nodeY0(level), ys(level), SECTOR_BYTES)) {
-                    scan(region, parents, nextParents);
+                    scan(region, kept != null ? parents : null, nextParents);
                 } catch (IOException e) {
                     // Held by another program, say: its nodes count as not stored until it can be read
                     allRead = false;
@@ -127,7 +141,7 @@ final class FarDisk {
                 regionFiles++;
                 levelFiles[level]++;
             }
-            if (allRead) {
+            if (allRead || kept == null) {
                 parents.long2ByteEntrySet().forEach(missing -> StoreJournal.add(journal.unfinished(), missing.getLongKey(), missing.getByteValue()));
             }
             parents = nextParents;
@@ -213,7 +227,7 @@ final class FarDisk {
 
     /**
      * Takes a region file just opened into the statistics, and at level 0 the sections stored and their chunk columns;
-     * its nodes are taken out of {@code parents} and their own parents put into {@code nextParents}.
+     * its nodes are taken out of {@code parents} (if not null) and their own parents put into {@code nextParents}.
      */
     private void scan(FarRegion region, Long2ByteMap parents, Long2ByteMap nextParents) throws IOException {
         fileBytes += region.size();
@@ -225,7 +239,9 @@ final class FarDisk {
             }
             countSlot(region.level, region.kind[s], region.length[s], 1);
             long key = region.nodeKey(s);
-            parents.remove(key);
+            if (parents != null) {
+                parents.remove(key);
+            }
             if (region.level < Node.LEVELS - 1) {
                 StoreJournal.add(nextParents, Node.parentKey(key), 1 << Node.octantInParent(key));
             }
@@ -481,11 +497,11 @@ final class FarDisk {
     /**
      * The stamp files, per chunk column a time in seconds: when the import last read the column's saved copy
      * ({@link FarNodes#importedAt}), and the save time of the column the server last sent ({@link FarNodes#servedAt}).
-     * Each is "SCI2", the count, then per column its ChunkPos long and the time.
+     * Each is "SCI3", the count, then per column its ChunkPos long and the time.
      */
     static final String IMPORTED = "imported.bin";
     static final String SERVED = "served.bin";
-    private static final int STAMPS_MAGIC = 0x53434932;
+    private static final int STAMPS_MAGIC = 0x53434933;
     /** "SCI1", before 4.1.0: the chunks it lists were read with sky light 15 in dark sections under open columns. */
     private static final int OLD_STAMPS_MAGIC = 0x53434931;
 
@@ -503,7 +519,10 @@ final class FarDisk {
         }
     }
 
-    /** A stamp file as last written (none when it is missing or damaged: the columns are then read or asked for again once). */
+    /**
+     * A stamp file as last written. None when it is missing or damaged, or "SCI2", from 4.1.0's test builds, which stamped
+     * columns they couldn't read and never looked at them again: the columns are then read or asked for again once.
+     */
     Long2IntOpenHashMap readStamps(String file) {
         Path path = folder.resolve(file);
         Long2IntOpenHashMap stamps = new Long2IntOpenHashMap();

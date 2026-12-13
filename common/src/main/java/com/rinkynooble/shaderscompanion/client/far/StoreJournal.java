@@ -30,13 +30,13 @@ record StoreJournal(long worldTime, Long2ByteMap unfinished) {
     private static final int HEADER = 16;
     private static final int ENTRY = 9;
 
-    /** The journal in a store's folder; an empty one when there is none or it is damaged. */
+    /** The journal in a store's folder; null when there is none (the store is from before 4.1.0, or new) or it can't be read. */
     static StoreJournal read(Path folder) {
-        Long2ByteOpenHashMap unfinished = new Long2ByteOpenHashMap();
         Path path = folder.resolve(FILE);
         if (!Files.exists(path)) {
-            return new StoreJournal(NO_TIME, unfinished);
+            return null;
         }
+        Long2ByteOpenHashMap unfinished = new Long2ByteOpenHashMap();
         try {
             ByteBuffer in = ByteBuffer.wrap(Files.readAllBytes(path));
             if (in.remaining() >= HEADER && in.getInt() == MAGIC) {
@@ -53,7 +53,7 @@ record StoreJournal(long worldTime, Long2ByteMap unfinished) {
         } catch (IOException e) {
             ShadersCompanion.LOGGER.warn("Shaders Companion far store: {} can't be read and is left out", path, e);
         }
-        return new StoreJournal(NO_TIME, unfinished);
+        return null;
     }
 
     /** Writes it: to a new file, forced to the disk, then moved over the old one. */

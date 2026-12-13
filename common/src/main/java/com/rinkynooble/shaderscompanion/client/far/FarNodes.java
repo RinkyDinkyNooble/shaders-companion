@@ -255,7 +255,7 @@ final class FarNodes {
         unfinished.putAll(disk.journal.unfinished());
         takeLosses();
         if (!unfinished.isEmpty()) {
-            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} coarser nodes of {} {} to finish (the game ended without closing the store, or files were damaged)",
+            ShadersCompanion.LOGGER.info("Shaders Companion far store: {} coarser nodes of {} {} to build again in the background (the game ended without closing the store, files were damaged, or the store is from before 4.1.0)",
                     unfinished.size(), world, dimension);
         }
         if (worldTime != null && worldTime.getAsLong() < disk.journal.worldTime()) {
