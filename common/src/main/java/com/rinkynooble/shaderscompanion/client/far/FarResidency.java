@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * The far terrain's resident set, owned by the store's worker: which nodes of
@@ -30,7 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <b>Meshing</b>: nearest first, coarser levels first at the same distance, at most {@link #MAX_IN_FLIGHT} jobs at the
  * mesher at a time (so the worker makes a job only when the mesher is about to need one). A node whose voxels change
  * ({@link FarNodes#changeListener}) is meshed again, and so are its six neighbours at its level (their border faces read
- * its face layer), and where dark air is opened, which reaches from node to node ({@link DarkAir}), all 26. A result older than the node's version is dropped. Only the worker adds to {@link #outbox}, so the
+ * its face layer), and where dark air is opened, which reaches from node to node ({@link DarkAir}), all 26. A result
+ * older than the node's version is dropped. Only the worker adds to {@link #outbox}, so the
  * render thread sees each node's meshes and drops in order.
  */
 final class FarResidency {
@@ -77,8 +79,6 @@ final class FarResidency {
         boolean caves;
         /** Its last mesh has dark air opened in it or beside it ({@link NodeMesh#opened}). */
         boolean opened;
-        /** Its voxels, or those of a node next door, changed since its last mesh. */
-        boolean changed;
         int pass;
         byte status = WAITING;
         int quads;
@@ -273,47 +273,64 @@ final class FarResidency {
 
     /**
      * A node's voxels changed (FarNodes' listener, worker thread): it and its neighbours at its level are meshed again, and
-     * where one of them has opened dark air, all the nodes around it. Where none has, those it only shares an edge or a
-     * corner with can't depend on it; should the change open some, they follow then ({@link #setResult}).
+     * where one of them has opened dark air, all the nodes around it. Where none has, only those with opened dark air of
+     * their own can depend on it; should the change open some, the others follow then ({@link #setResult}).
      */
     private void changed(long key) {
         stamps.put(key, ++counter);
-        boolean opened = reach(key);
-        int level = Node.keyLevel(key);
-        int x = Node.keyX(key);
-        int y = Node.keyY(key);
-        int z = Node.keyZ(key);
+        Entry own = resident.get(key);
+        boolean opened = own != null && own.opened;
+        if (own != null) {
+            bump(own);
+        }
         for (int d = 0; d < 6; d++) {
-            opened |= reach(Node.key(level, x + NodeSides.STEP_X[d], y + NodeSides.STEP_Y[d], z + NodeSides.STEP_Z[d]));
+            Entry beside = resident.get(beside(key, d));
+            if (beside != null) {
+                opened |= beside.opened;
+                bump(beside);
+            }
         }
-        if (opened) {
-            bumpAround(key);
-        }
+        boolean all = opened;
+        around(key, e -> {
+            if (all || e.opened) {
+                bump(e);
+            }
+        });
     }
 
-    /** A change in a node or next door to it: it is meshed again. Returns whether it has opened dark air. */
-    private boolean reach(long key) {
-        Entry e = resident.get(key);
-        if (e == null) {
-            return false;
-        }
-        e.changed = true;
-        bump(e);
-        return e.opened;
+    private static long beside(long key, int d) {
+        return Node.key(Node.keyLevel(key), Node.keyX(key) + NodeSides.STEP_X[d], Node.keyY(key) + NodeSides.STEP_Y[d], Node.keyZ(key) + NodeSides.STEP_Z[d]);
     }
 
-    /** The 26 nodes around one are meshed again. */
-    private void bumpAround(long key) {
+    /** The resident ones of the 26 nodes around one. */
+    private void around(long key, Consumer<Entry> action) {
         for (int dy = -1; dy <= 1; dy++) {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     Entry e = resident.get(Node.key(Node.keyLevel(key), Node.keyX(key) + dx, Node.keyY(key) + dy, Node.keyZ(key) + dz));
                     if (e != null && e.key != key) {
-                        bump(e);
+                        action.accept(e);
                     }
                 }
             }
         }
+    }
+
+    /**
+     * A node's mesh has opened dark air and its last one had none (or it is its first): the nodes around it that were meshed
+     * before the change that opened it, in the node or next door to it, are meshed again.
+     */
+    private void openedAnew(long key) {
+        long change = stamp(key);
+        for (int d = 0; d < 6; d++) {
+            change = Math.max(change, stamp(beside(key, d)));
+        }
+        long since = change;
+        around(key, e -> {
+            if (e.version < since) {
+                bump(e);
+            }
+        });
     }
 
     private void bump(Entry e) {
@@ -415,11 +432,10 @@ final class FarResidency {
         subtract(e);
         e.meshedVersion = e.version;
         boolean opened = mesh != null && mesh.opened;
-        if (opened && !e.opened && e.changed) {
-            bumpAround(e.key);
+        if (opened && !e.opened) {
+            openedAnew(e.key);
         }
         e.opened = opened;
-        e.changed = false;
         if (mesh == null || mesh.empty()) {
             setStatus(e, status);
             room.release(e);

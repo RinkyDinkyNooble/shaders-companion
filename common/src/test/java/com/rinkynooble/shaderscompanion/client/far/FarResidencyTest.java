@@ -173,29 +173,57 @@ class FarResidencyTest {
         return new CapturedSection(1, x, 4, z, null, palette, indices, TestStore.section(0, 0, 0, null, 0).biomes, null, sky, null, 0, false);
     }
 
+    /** Rock with a dark tunnel from z -6 to 5 along the side of the nodes to the east, seen from afar, so that no node has its caves. */
+    private FarResidency tunnel(TestStore store, FarCamera camera) throws InterruptedException {
+        for (int x = -2; x < 2; x++) {
+            for (int z = -2; z < 2; z++) {
+                store.ingest(rock(x, z, x == -1 && z == -1 ? 10 : 0, x == -1 ? z == 0 ? 6 : z == -1 ? 16 : 0 : 0, false));
+            }
+        }
+        FarResidency residency = new FarResidency(store.nodes, new FarMesher(), () -> {
+        });
+        residency.camera(camera);
+        settle(residency);
+        return residency;
+    }
+
     /** Daylight falls into a tunnel out of one node: the node the tunnel leads to, which only shares an edge with that one, is drawn open too. */
     @Test
     void whatAChangeOpensReachesTheNodesBehind() throws Exception {
         SkyRepair.off = true;
         try {
             TestStore store = new TestStore(folder);
-            for (int x = -2; x < 2; x++) {
-                for (int z = -2; z < 2; z++) {
-                    // The tunnel runs from z -6 to 5 along the side of the nodes to the east
-                    store.ingest(rock(x, z, x == -1 && z == -1 ? 10 : 0, x == -1 ? z == 0 ? 6 : z == -1 ? 16 : 0 : 0, false));
-                }
-            }
-            FarResidency residency = new FarResidency(store.nodes, new FarMesher(), () -> {
-            });
-            // Looked at from afar, so that no node has its caves
-            residency.camera(camera(200, 1 << 20));
-            settle(residency);
+            FarResidency residency = tunnel(store, camera(200, 1 << 20));
             long behind = key(-1, -1);
             int before = held.containsKey(behind) ? held.get(behind).quadCount : 0;
             store.ingest(rock(0, 0, 0, 0, true));
             settle(residency);
             assertTrue(held.containsKey(behind) && held.get(behind).quadCount > before, "the tunnel's walls behind the corner");
             assertCurrent(store, behind, "behind the corner");
+            residency.close();
+            store.nodes.close();
+        } finally {
+            SkyRepair.off = false;
+        }
+    }
+
+    /** The same while only the node behind is in sight, and the others come into it later. */
+    @Test
+    void whatAChangeOpenedOutOfSightIsSeenLater() throws Exception {
+        SkyRepair.off = true;
+        try {
+            TestStore store = new TestStore(folder);
+            // Far enough to the north that the nodes south of z 0 are out of range, for entering and for staying
+            FarCamera north = new FarCamera(-16, 80, -300, 1000, 256, 1, false, 0, 1 << 20);
+            FarResidency residency = tunnel(store, north);
+            assertFalse(held.containsKey(key(0, 0)) || held.containsKey(key(-1, 0)));
+            long behind = key(-1, -1);
+            store.ingest(rock(0, 0, 0, 0, true));
+            settle(residency);
+            residency.camera(new FarCamera(-16, 80, -200, 1000, 256, 1, false, 0, 1 << 20));
+            settle(residency);
+            assertCurrent(store, behind, "behind the corner");
+            assertTrue(held.get(behind).opened);
             residency.close();
             store.nodes.close();
         } finally {

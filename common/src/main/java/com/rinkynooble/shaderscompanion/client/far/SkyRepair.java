@@ -16,7 +16,7 @@ package com.rinkynooble.shaderscompanion.client.far;
  * the hash of what was captured, as with {@link HiddenVoxels}. Worker thread only.
  */
 final class SkyRepair {
-    /** Dev checks of the newer versions: the repair off. */
+    /** For the tests: no repair, as where the sections next to each other are never in memory together. */
     static volatile boolean off;
     private final FarNodes nodes;
     /** The voxels whose light went up and whose neighbours haven't been looked at since (each in it at most once). */
