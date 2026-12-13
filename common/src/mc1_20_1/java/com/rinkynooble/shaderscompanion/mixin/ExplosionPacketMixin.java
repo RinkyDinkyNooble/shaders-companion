@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ExplosionPacketMixin {
     @Inject(method = "handleExplosion", at = @At("TAIL"))
     private void shaderscompanion$explosion(ClientboundExplodePacket packet, CallbackInfo ci) {
-        Fog.explosion(packet.getX(), packet.getY(), packet.getZ(), packet.getPower());
+        Fog.explosion(packet.getX(), packet.getY(), packet.getZ(), packet.getPower(), false);
     }
 }

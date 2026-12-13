@@ -47,6 +47,10 @@ final class FogFlow {
     private static final int MOST_BLASTS = 4;
     private static final int BLAST_STEPS = 10;
     private static final float BLAST_SPEED = 8.0F;
+    /** Explosions remembered, for how long and how far around: the game draws each with some 48 particles over 8 ticks. */
+    private static final int MOST_HEARD = 16;
+    private static final long HEARD_NANOS = 1_000_000_000L;
+    private static final double HEARD_REACH = 8.0;
 
     private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
@@ -95,6 +99,9 @@ final class FogFlow {
     private static final double[] blastZ = new double[MOST_BLASTS];
     private static final float[] blastBall = new float[MOST_BLASTS];
     private static final int[] blastSteps = new int[MOST_BLASTS];
+    private static final double[] heardAt = new double[MOST_HEARD * 3];
+    private static final long[] heardNanos = new long[MOST_HEARD];
+    private static int heard;
     private static final float[] blastAt = new float[MOST_BLASTS * 4];
     private static final float[] blastSpeed = new float[MOST_BLASTS];
 
@@ -235,17 +242,35 @@ final class FogFlow {
         blasts = 0;
     }
 
-    /** An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. */
-    static void blast(double x, double y, double z, float power) {
+    /**
+     * An explosion on the client (render thread): the air rushes out of a ball as wide as it is strong. {@code puff}: only a
+     * small explosion particle, one of those an explosion already known draws, or of a mod's own.
+     */
+    static void blast(double x, double y, double z, float power, boolean puff) {
         if (width == 0) {
             return;
         }
+        long now = System.nanoTime();
+        if (puff) {
+            for (int i = 0; i < Math.min(heard, MOST_HEARD); i++) {
+                if (now - heardNanos[i] < HEARD_NANOS
+                        && Mth.square(heardAt[i * 3] - x) + Mth.square(heardAt[i * 3 + 1] - y) + Mth.square(heardAt[i * 3 + 2] - z) < HEARD_REACH * HEARD_REACH) {
+                    return;
+                }
+            }
+        } else {
+            int i = heard++ % MOST_HEARD;
+            heardNanos[i] = now;
+            heardAt[i * 3] = x;
+            heardAt[i * 3 + 1] = y;
+            heardAt[i * 3 + 2] = z;
+        }
         float ball = Mth.clamp(1.1F * power, 1.5F, 8.0F);
         for (int i = 0; i < blasts; i++) {
-            // The same one told twice (its packet, its particles), or one of many particles: one blast, a little larger
+            // The same one told twice (its packet, its particles), or one of a mod's many particles: one blast, a little larger
             double apart = Math.sqrt(Mth.square(blastX[i] - x) + Mth.square(blastY[i] - y) + Mth.square(blastZ[i] - z));
             if (apart < blastBall[i] + 2.0) {
-                blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (apart > 1.0 ? 0.15F : 0.0F), ball));
+                blastBall[i] = Math.min(8.0F, Math.max(blastBall[i] + (puff && apart > 1.0 ? 0.15F : 0.0F), ball));
                 return;
             }
         }

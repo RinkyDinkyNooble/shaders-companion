@@ -302,14 +302,17 @@ public final class DebugOverlay {
         Font font = Minecraft.getInstance().font;
         int width = FogFlow.VIEW_TEXTURE.width();
         int height = FogFlow.VIEW_TEXTURE.height();
-        int shown = Math.min(height, screenHeight - 40);
+        // What it shows under it, as many lines as that takes, and the picture as high as they leave it
+        int textWidth = Math.max((screenHeight - 40) * width / height, 160);
+        java.util.List<net.minecraft.util.FormattedCharSequence> lines = font.split(Component.literal(FogFlow.viewText()), textWidth);
+        int shown = Math.min(height, screenHeight - 12 - lines.size() * font.lineHeight);
         int w = shown * width / height;
         int x = screenWidth - w - 4;
         graphics.fill(x - 2, 2, x + w + 2, shown + 6, 0xC0101010);
         graphics.blit(Fog.FLOW_VIEW, x, 4, w, shown, 0.0F, 0.0F, width, height, width, height);
         int y = shown + 8;
-        for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(FogFlow.viewText()), Math.max(w, 160))) {
-            graphics.drawString(font, line, screenWidth - Math.max(w, 160) - 4, y, 0xFFFFFFFF, true);
+        for (net.minecraft.util.FormattedCharSequence line : lines) {
+            graphics.drawString(font, line, screenWidth - textWidth - 4, y, 0xFFFFFFFF, true);
             y += font.lineHeight;
         }
     }

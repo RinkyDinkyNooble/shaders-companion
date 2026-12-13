@@ -18,7 +18,8 @@ import net.minecraft.client.Screenshot;
  * or thunder, settle=200 (ticks before the shot), burst=N (N more shots on consecutive ticks, or every=T ticks apart), to=x,y,z,ticks
  * (the camera glides there, a shot every 5 ticks), cmd=... (a command with underscores for spaces, before the view), opt=NAME:VALUE,...
  * (pack options from this view on), gui=true (the game's interface shown, for what the mod draws on it), probe=x,y,z (each
- * burst shot logs what the fog's textures hold there). A line "+N command" belongs to the view above it: the command N ticks
+ * burst shot logs what the fog's textures hold there), clock=T (the world's age in ticks at the start of each round, so fog
+ * banks and clouds stand in the same places in all of them). A line "+N command" belongs to the view above it: the command N ticks
  * after its shot (-N before it); the mod's own commands work too. # starts a comment.
  * With -PdevToggle each view is taken in each of its rounds. Shots: "shaderscompanion-views-&lt;-PdevTag&gt;-&lt;name&gt;.png".
  */
@@ -37,6 +38,7 @@ final class ViewsScene {
         int every = 1;
         boolean gui;
         double[] probe;
+        long clock = -1;
         final List<Later> later = new ArrayList<>();
         double[] to;
         String command;
@@ -104,6 +106,7 @@ final class ViewsScene {
                 case "settle" -> v.settle = Integer.parseInt(value);
                 case "burst" -> v.burst = Integer.parseInt(value);
                 case "every" -> v.every = Integer.parseInt(value);
+                case "clock" -> v.clock = Long.parseLong(value);
                 case "gui" -> v.gui = Boolean.parseBoolean(value);
                 case "probe" -> {
                     String[] parts = value.split(",");
@@ -147,6 +150,10 @@ final class ViewsScene {
             }
             mc.player.onUpdateAbilities();
             mc.options.hideGui = !v.gui;
+            if (v.clock >= 0) {
+                net.minecraft.client.server.IntegratedServer server = mc.getSingleplayerServer();
+                server.execute(() -> server.getWorldData().overworldData().setGameTime(v.clock));
+            }
             command(mc, "time set %d", v.time);
             command(mc, "weather %s", v.weather);
             if (v.command != null) {

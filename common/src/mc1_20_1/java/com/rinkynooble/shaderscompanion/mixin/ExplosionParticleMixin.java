@@ -20,7 +20,8 @@ public abstract class ExplosionParticleMixin {
     private void shaderscompanion$explosion(ParticleOptions options, double x, double y, double z, double dx, double dy, double dz,
                                             CallbackInfoReturnable<Particle> cir) {
         if (options == ParticleTypes.EXPLOSION || options == ParticleTypes.EXPLOSION_EMITTER) {
-            Fog.explosion(x, y, z, options == ParticleTypes.EXPLOSION ? 2.0F : 4.0F);
+            boolean puff = options == ParticleTypes.EXPLOSION;
+            Fog.explosion(x, y, z, puff ? 2.0F : 4.0F, puff);
         }
     }
 }
