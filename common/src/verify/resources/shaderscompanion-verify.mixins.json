@@ -1,0 +1,23 @@
+{
+  "required": false,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.shaderscompanion.verify.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "client": [
+    "ProfileComputeUseMixin",
+    "ProfileFarMixin",
+    "ProfileFarStoreMixin",
+    "ProfileGameRendererMixin",
+    "ProfileLatticeMixin",
+    "ProfileLevelMixin",
+    "ProfileModMixin",
+    "ProfilePipelineMixin",
+    "ProfileProgramMixin",
+    "ProfileProgramUseMixin",
+    "ProfileRainMixin",
+    "ProfileShadowMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

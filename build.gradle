@@ -66,6 +66,15 @@ configure(loaderProjects) {
         }
     }
 
+    // The dev checks' mixins, compiled for this line's Java
+    tasks.named('processVerifyResources', ProcessResources).configure {
+        var properties = [java: line.java, mod_version: mod_version]
+        inputs.properties properties
+        filesMatching(['*.mixins.json', 'fabric.mod.json']) {
+            expand properties
+        }
+    }
+
     // Unit tests (JUnit 5), run by `test` and by every build of the lines settings.gradle turns them on for: no game
     // runs, Minecraft's classes are only on the classpath
     if (line.tests) {
@@ -396,13 +405,6 @@ configure(irisLoaderProjects.findAll { it.name == 'fabric' }) {
         if (project.hasProperty('devSize')) {
             var size = project.property('devSize').toString().split('x')
             programArgs.addAll('--width', size[0], '--height', size[1])
-        }
-    }
-
-    tasks.named('processVerifyResources', ProcessResources).configure {
-        inputs.property 'mod_version', mod_version
-        filesMatching('fabric.mod.json') {
-            expand mod_version: mod_version
         }
     }
 

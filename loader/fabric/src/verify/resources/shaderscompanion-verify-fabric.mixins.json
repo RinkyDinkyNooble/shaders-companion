@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "com.rinkynooble.shaderscompanion.fabric.verify.mixin",
+  "compatibilityLevel": "JAVA_${java}",
+  "refmap": "shaderscompanion-verify.refmap.json",
+  "client": [
+    "DevGameRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
