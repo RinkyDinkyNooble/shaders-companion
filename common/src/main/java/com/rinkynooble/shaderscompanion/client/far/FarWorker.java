@@ -135,6 +135,8 @@ final class FarWorker {
         FarNodes old = store;
         store = null;
         feed = null;
+        // The next world's camera comes with its first frame
+        lastCamera = null;
         if (old != null) {
             try {
                 old.close();

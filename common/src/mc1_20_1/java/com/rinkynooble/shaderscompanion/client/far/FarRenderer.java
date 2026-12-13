@@ -84,9 +84,11 @@ public final class FarRenderer {
     /** The GPU buffers, made on first use (render thread; not while {@link FarGl#unsupported}). */
     static FarGpuBuffers buffers() {
         if (buffers == null) {
-            int saved = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
+            int savedWrite = GL11C.glGetInteger(GL31C.GL_COPY_WRITE_BUFFER);
+            int savedRead = GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
             buffers = new FarGpuBuffers();
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, saved != 0 && GL15C.glIsBuffer(saved) ? saved : 0);
+            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, savedWrite);
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, savedRead);
         }
         return buffers;
     }

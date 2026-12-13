@@ -42,16 +42,16 @@ import org.lwjgl.opengl.GL43C;
  */
 final class FarGpuBuffers {
     static final int RECORD_INTS = 53;
-    static final int RECORD_BYTES = RECORD_INTS * 4;
-    static final long FIRST_GEOMETRY_BYTES = 32L << 20;
-    static final int FIRST_RECORDS = 4096;
+    private static final int RECORD_BYTES = RECORD_INTS * 4;
+    private static final long FIRST_GEOMETRY_BYTES = 32L << 20;
+    private static final int FIRST_RECORDS = 4096;
     /** Most bytes uploaded a frame, and most render-thread time spent on uploads (whichever comes first). */
-    static final long UPLOAD_BYTES_PER_FRAME = 4L << 20;
-    /** The quads one draw command can have (the index pattern's length); a node's range holds 32,768 at most. */
+    private static final long UPLOAD_BYTES_PER_FRAME = 4L << 20;
+    private static final long UPLOAD_NANOS_PER_FRAME = 1_500_000L;
+    /** The quads one draw command can have (the index pattern's length); a node's range holds 16,384 at most. */
     private static final int PATTERN_QUADS = 65536;
     /** The staging ring, in ints: two such frames, and more than ten times the largest mesh. */
     private static final int STAGING_INTS = (int) (2 * UPLOAD_BYTES_PER_FRAME / 4);
-    static final long UPLOAD_NANOS_PER_FRAME = 1_500_000L;
 
     /** One uploaded mesh: its record slot and its geometry run. */
     private record Slot(int record, int unit, int units, int quads) {
@@ -427,7 +427,8 @@ final class FarGpuBuffers {
         }
         if (recordHigh >= recordCapacity) {
             int capacity = recordCapacity * 2;
-            int bigger = GpuMemory.tryBuffer((long) capacity * RECORD_BYTES, GL15C.GL_DYNAMIC_DRAW);
+            // Not asked again once the card was full: every waiting mesh would try, every frame
+            int bigger = cardLimit != Long.MAX_VALUE ? 0 : GpuMemory.tryBuffer((long) capacity * RECORD_BYTES, GL15C.GL_DYNAMIC_DRAW);
             if (bigger == 0) {
                 cardFull();
                 return -1;
@@ -473,6 +474,9 @@ final class FarGpuBuffers {
 
     /** The graphics card has no memory left for more geometry: what is there stays, and the player is told once. */
     private void cardFull() {
+        if (cardLimit != Long.MAX_VALUE) {
+            return;
+        }
         cardLimit = geometryBytes;
         ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: the graphics card has no memory left for more than {} MB of geometry", geometryBytes >> 20);
         if (!cardFullTold) {

@@ -46,6 +46,7 @@ public final class StagingRing {
                 var memory = GL30C.glMapBufferRange(GL31C.GL_COPY_READ_BUFFER, 0, ints * 4L, FLAGS);
                 this.mapped = memory == null ? null : memory.asIntBuffer();
             });
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, 0);
             if (made && this.mapped != null) {
                 return;
             }
