@@ -241,10 +241,16 @@ final class FarDisk {
         }
     }
 
-    /** What a region file that was there before no longer holds: its damaged slots, or all of them when it was started over. */
-    private void noteLosses(FarRegion region) {
-        damaged += region.damaged.cardinality();
+    /**
+     * What a region file that was there before no longer holds: its damaged slots, which are emptied so that they are found
+     * once, or all of them when it was started over.
+     */
+    private void noteLosses(FarRegion region) throws IOException {
         for (int s = 0; s < region.slots; s++) {
+            if (region.damaged.get(s)) {
+                damaged++;
+                region.clear(s);
+            }
             if (region.startedOver || region.damaged.get(s)) {
                 lost.add(region.nodeKey(s));
             }

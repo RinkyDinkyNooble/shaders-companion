@@ -178,6 +178,28 @@ class CrashedStoreTest {
     }
 
     @Test
+    void aDamagedTableEntryIsFoundOnce() throws IOException {
+        TestStore store = new TestStore(folder.resolve("store"));
+        store.ingest(TestStore.section(0, 2, 0, Blocks.STONE, 1));
+        store.nodes.markImported(Node.columnKey(0, 0), 1234);
+        store.nodes.close();
+        int slot;
+        try (FarRegion region = new FarRegion(store.folder.resolve("L0").resolve("r.0.0.scf"), 0, 0, 0, -2, 12, FarDisk.SECTOR_BYTES)) {
+            slot = region.slot(0, 1, 0);
+        }
+        try (RandomAccessFile raw = new RandomAccessFile(store.folder.resolve("L0").resolve("r.0.0.scf").toFile(), "rw")) {
+            raw.seek(64 + (long) slot * FarRegion.ENTRY_BYTES);
+            raw.writeInt(0x7F7F7F7F);
+        }
+        store.open();
+        assertEquals(1, store.nodes.stored.disk.damaged);
+        assertEquals(0, store.nodes.importedAt.get(Node.columnKey(0, 0)));
+        assertEquals(0, store.nodes.sectionsStored);
+        store.reopen();
+        assertEquals(0, store.nodes.stored.disk.damaged);
+    }
+
+    @Test
     void aWorldPutBackInTimeIsReadAgain() {
         TestStore store = new TestStore(folder.resolve("store"));
         long column = Node.columnKey(0, 0);

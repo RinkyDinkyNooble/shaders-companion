@@ -25,15 +25,13 @@ import java.util.zip.DataFormatException;
  * <li>Nodes that can't be written keep waiting here and are tried again, first after 10 seconds, then after twice as
  * long each time, at most 5 minutes. The player is told once when it goes on failing, and once when it works again.</li>
  * <li>While nothing can be written, and in a store without a disk, the waiting nodes take at most
- * {@link #MEMORY_BYTES}; past it the finest level goes first, the ones stored longest ago first.</li>
+ * {@link #memoryBytes}; past it the finest level goes first, the ones stored longest ago first.</li>
  * </ul>
  * Worker thread only.
  */
 final class StoredNodes {
     /** The waiting nodes are written once they take this much. */
     static final long BATCH_BYTES = 16L << 20;
-    /** The most they take while they can't be written. */
-    static final long MEMORY_BYTES = 64L << 20;
     /** Failed writes in a row after which the player is told (half a minute). */
     private static final int TELL_AFTER = 3;
     /** Unread nodes remembered, at most. */
@@ -81,6 +79,8 @@ final class StoredNodes {
     /** By level, the nodes not written yet, the one stored longest ago first. */
     private final List<Long2ObjectLinkedOpenHashMap<EncodedNode>> waiting = new ArrayList<>();
     private long waitingBytes;
+    /** The most they take while they can't be written. */
+    long memoryBytes = 64L << 20;
     private final Retry writing = new Retry();
     private final Retry reading = new Retry();
     /** Stored nodes that couldn't be read. */
@@ -127,6 +127,11 @@ final class StoredNodes {
     /** Whether so much waits that it should be written now (not while writing fails: then when the next try is due). */
     boolean batchFull(long now) {
         return disk != null && waitingBytes >= BATCH_BYTES && writing.due(now);
+    }
+
+    /** Whether the last write failed. */
+    boolean failing() {
+        return writing.failures > 0;
     }
 
     /** Whether a write may be tried now. */
@@ -369,10 +374,10 @@ final class StoredNodes {
         }
     }
 
-    /** Gives up the waiting nodes past {@link #MEMORY_BYTES}: level by level from the finest, the ones stored longest ago first. */
+    /** Gives up the waiting nodes past {@link #memoryBytes}: level by level from the finest, the ones stored longest ago first. */
     private void dropPastMemory() {
         for (Long2ObjectLinkedOpenHashMap<EncodedNode> level : waiting) {
-            while (waitingBytes > MEMORY_BYTES && !level.isEmpty()) {
+            while (waitingBytes > memoryBytes && !level.isEmpty()) {
                 long key = level.firstLongKey();
                 EncodedNode node = level.removeFirst();
                 waitingBytes -= node.bytes();

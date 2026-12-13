@@ -90,7 +90,7 @@ final class FarNodes {
     /**
      * Coarser nodes to rebuild from stored children, and from which (bit = octant), the finest first: what an earlier
      * session left undone ({@link StoreJournal}), and nodes whose stored copy turned out to be lost. Done in the
-     * background, and kept in the journal until then.
+     * background while the disk works, and kept in the journal until then.
      */
     private final Long2ByteRBTreeMap unfinished = new Long2ByteRBTreeMap();
     /** Children of such nodes that couldn't be read. */
@@ -266,26 +266,28 @@ final class FarNodes {
         }
     }
 
-    /**
-     * Nodes whose stored content is gone ({@link FarDisk#lost}): a coarser one is built again from its children; the chunk
-     * columns of a level-0 one count as never read or sent, so they come again.
-     */
+    /** Deals with the nodes whose stored content turned out to be gone ({@link FarDisk#lost}). */
     private void takeLosses() {
-        if (stored.disk == null || stored.disk.lost.isEmpty()) {
+        if (stored.disk != null && !stored.disk.lost.isEmpty()) {
+            stored.disk.lost.forEach(this::lose);
+            stored.disk.lost.clear();
+        }
+    }
+
+    /**
+     * What a node held is gone: a coarser one is built again from its children; the chunk columns of a level-0 one count
+     * as never read or sent, so they come again.
+     */
+    private void lose(long key) {
+        if (Node.keyLevel(key) > 0) {
+            unfinished.put(key, (byte) 0xFF);
             return;
         }
-        for (long key : stored.disk.lost) {
-            if (Node.keyLevel(key) > 0) {
-                unfinished.put(key, (byte) 0xFF);
-                continue;
-            }
-            for (int i = 0; i < 4; i++) {
-                long column = Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1));
-                importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
-                servedChanged |= servedAt.remove(column) != servedAt.defaultReturnValue();
-            }
+        for (int i = 0; i < 4; i++) {
+            long column = Node.columnKey(2 * Node.keyX(key) + (i & 1), 2 * Node.keyZ(key) + (i >> 1));
+            importedChanged |= importedAt.remove(column) != importedAt.defaultReturnValue();
+            servedChanged |= servedAt.remove(column) != servedAt.defaultReturnValue();
         }
-        stored.disk.lost.clear();
     }
 
     /** The mesher couldn't decode a node's stored copy: it is looked at here, and given up when it is damaged. */
@@ -323,7 +325,10 @@ final class FarNodes {
         @Override
         public void dropped(long key, EncodedNode node) {
             dropped[Node.keyLevel(key)]++;
-            if (stored.disk == null && node.hashes() != null) {
+            if (stored.disk != null) {
+                // The disk has an older copy, if any
+                lose(key);
+            } else if (node.hashes() != null) {
                 for (long hash : node.hashes()) {
                     sectionsStored -= hash != 0 ? 1 : 0;
                 }
@@ -478,8 +483,9 @@ final class FarNodes {
     void trim(long now) {
         while (cache.size() > Node.LEVELS && bytes > maxBytes) {
             Node node = cache.get(cache.firstLongKey());
+            // It may wait for a rebuild although its children have folded themselves in: only nodes in the cache wait
+            rebuildsDue.remove(node.key);
             if (node.dirtyOctants != 0) {
-                rebuildsDue.remove(node.key);
                 rebuild(node, now);
             }
             // Then its changes into its parent, which can't read it from the cache after this
@@ -728,7 +734,7 @@ final class FarNodes {
             rebuildNext(now);
         }
         takeLosses();
-        while (!unfinished.isEmpty() && System.nanoTime() - start < budgetNanos) {
+        while (!unfinished.isEmpty() && !stored.failing() && System.nanoTime() - start < budgetNanos) {
             finishNext(now);
             trim(now);
         }
@@ -807,7 +813,7 @@ final class FarNodes {
      * trying again what failed (0 if now, Long.MAX_VALUE if nothing is waiting).
      */
     long nanosUntilWork(long now) {
-        if (!unfinished.isEmpty()) {
+        if (!unfinished.isEmpty() && !stored.failing()) {
             return 0;
         }
         long wait = stored.nanosUntilWork(now);

@@ -166,6 +166,37 @@ class FailingDiskTest {
     }
 
     @Test
+    void whatDoesntFitInMemoryComesAgainLater() throws IOException {
+        TestStore store = new TestStore(folder);
+        for (int level = 0; level < Node.LEVELS; level++) {
+            block(region(level));
+        }
+        store.nodes.stored.memoryBytes = 4000;
+        CapturedSection[] sections = new CapturedSection[40];
+        for (int i = 0; i < sections.length; i++) {
+            sections[i] = TestStore.section(i % 16, 2, i / 16, Blocks.STONE, i);
+            store.nodes.markImported(Node.columnKey(i % 16, i / 16), 1234);
+        }
+        store.ingest(sections);
+        store.nodes.setCacheMb(0);
+        store.pass(60);
+        assertTrue(store.nodes.dropped[0] > 0);
+        for (int level = 0; level < Node.LEVELS; level++) {
+            unblock(region(level));
+        }
+        store.pass(301);
+        store.nodes.setCacheMb(64);
+        store.reopen();
+        // Every column is either stored as it was or not marked as read
+        for (int i = 0; i < sections.length; i++) {
+            long before = store.nodes.sessionUnchanged;
+            store.ingest(sections[i]);
+            assertTrue(store.nodes.sessionUnchanged > before || store.nodes.importedAt.get(Node.columnKey(i % 16, i / 16)) == 0, "column " + i);
+        }
+        assertEquals(0, store.nodes.importedAt.get(Node.columnKey(0, 0)));
+    }
+
+    @Test
     void withoutADiskTheFinestNodesGoFirst() {
         List<Long> dropped = new ArrayList<>();
         StoredNodes stored = new StoredNodes(null, new StoredNodes.Owner() {
@@ -191,6 +222,7 @@ class FailingDiskTest {
                 return StoreJournal.NO_TIME;
             }
         });
+        stored.memoryBytes = 4 << 20;
         Random random = new Random(1);
         Node coarse = TestNodes.random(random, 3, 0, 0, 0, 5000, 5, TestNodes.Light.BOTH);
         coarse.dirty = true;
@@ -202,7 +234,7 @@ class FailingDiskTest {
             stored.leaving(last);
         }
         assertEquals(List.of(Node.key(0, 0, 0, 0), Node.key(0, 1, 0, 0), Node.key(0, 2, 0, 0)), dropped);
-        assertTrue(stored.waitingBytes() <= StoredNodes.MEMORY_BYTES);
+        assertTrue(stored.waitingBytes() <= stored.memoryBytes);
         TestNodes.assertSame(coarse, stored.load(coarse.key));
         TestNodes.assertSame(last, stored.load(last.key));
         assertFalse(stored.nothingWaits());
