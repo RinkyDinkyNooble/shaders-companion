@@ -248,7 +248,7 @@ final class FarMeshMap {
                         rgb = LodMapShade.shade(colour, brightness);
                     }
                 }
-                pixels[px + w * pz] = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
+                pixels[p] = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
             }
         }
         Files.createDirectories(file.getParent());
