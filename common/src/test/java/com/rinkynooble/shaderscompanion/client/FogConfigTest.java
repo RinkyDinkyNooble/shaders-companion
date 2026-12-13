@@ -7,11 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.rinkynooble.shaderscompanion.VanillaBiomes;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.world.level.biome.Biomes;
 import org.junit.jupiter.api.Test;
@@ -85,6 +89,39 @@ class FogConfigTest {
         String written = java.nio.file.Files.readString(this.folder.resolve("shaderscompanion-fog.json"));
         assertFalse(written.contains("\"style\": \"mist\""), written);
         assertTrue(written.startsWith("// Your fog settings"), written);
+    }
+
+    @Test
+    void aTestBuildsFileKeepsWhatThePlayerChangedInIt() throws IOException {
+        List<FogConfig> read = SettingsText.readOld(this.settings, this.folder, "fog", 3, file -> {
+            JsonObject styles = file.getAsJsonObject("styles");
+            styles.getAsJsonObject("mist").getAsJsonArray("layers").add(JsonParser.parseString("{ \"from\": \"altitude\", \"height\": 200 }"));
+            styles.getAsJsonObject("dust").getAsJsonArray("layers").remove(1);
+            styles.getAsJsonObject("haze").getAsJsonArray("layers").get(0).getAsJsonObject().addProperty("density", 0.5);
+            JsonObject dimensions = file.getAsJsonObject("dimensions");
+            JsonArray rules = dimensions.getAsJsonObject("minecraft:overworld").getAsJsonArray("biomes");
+            rules.add(JsonParser.parseString("{ \"match\": \"a:b\", \"style\": \"haze\" }"));
+            dimensions.getAsJsonObject("abza:eden").addProperty("density", 2);
+            dimensions.remove("abza:umbra");
+            dimensions.add("a:own", dimensions.get("abza:eden").deepCopy());
+            file.getAsJsonArray("vehicles").add(JsonParser.parseString("{ \"match\": \"a:car\" }"));
+        });
+        Map<String, FogConfig.Profile> upgraded = read.get(0).dimensions().byDimension();
+        assertEquals(List.of(FogConfig.FROM_HOLLOWS, FogConfig.FROM_LAND, FogConfig.FROM_ALTITUDE),
+                upgraded.get(OVERWORLD).style.layers().stream().map(FogConfig.Layer::from).toList());
+        assertNull(upgraded.get("abza:umbra"));
+        for (String dimension : upgraded.keySet()) {
+            assertEquals(SettingsText.of(read.get(1).dimensions().of(dimension)), SettingsText.of(upgraded.get(dimension)), dimension);
+        }
+        assertEquals(SettingsText.of(read.get(1).cabins()), SettingsText.of(read.get(0).cabins()));
+    }
+
+    @Test
+    void layersOfTheirOwnAroundTheBuiltInOnes() throws IOException {
+        FogConfig config = this.read("{ \"styles\": { \"mist\": { \"layers\": [ { \"height\": 99 }, \"built-in\" ] } } }");
+        this.fine();
+        assertEquals(3, config.dimensions().of(OVERWORLD).style.layers().size());
+        assertEquals(99.0F, config.dimensions().of(OVERWORLD).style.layers().get(0).height());
     }
 
     @Test
