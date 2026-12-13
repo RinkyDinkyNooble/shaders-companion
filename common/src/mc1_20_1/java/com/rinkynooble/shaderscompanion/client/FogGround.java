@@ -10,7 +10,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
@@ -49,12 +48,7 @@ final class FogGround {
     /** The land, the weights of styles 0 to 3 and 4 to 7, the biomes' tint, what falls from the sky: four values a texel each. */
     static final int SLICES = 5;
     private static final int VALUES = SLICES * 4;
-    private static final int TILE = FarGround.CELLS;
-    private static final int TILES = SIZE / TILE;
     private static final int CHUNKS_PER_TICK = 24;
-    private static final int ASKS = 4;
-    private static final long AGAIN_UNKNOWN = 30_000_000_000L;
-    private static final long AGAIN_KNOWN = 300_000_000_000L;
     private static final long COMPOSE_NANOS = 500_000_000L;
     /**
      * The camera moving more chunks than this in a frame was put somewhere else. A map then waits this long for the land
@@ -119,9 +113,7 @@ final class FogGround {
     private static boolean dirty;
     private static long lastCompose;
     private static int chunkCursor;
-    private static final long[] tileAsked = new long[TILES * TILES];
-    private static final long[] tileKey = new long[TILES * TILES];
-    private static int asking;
+    private static final FarTiles farTiles = new FarTiles(FogGround::take);
     private static final AtomicBoolean composing = new AtomicBoolean();
     private static volatile Result result;
     private static Result uploading;
@@ -131,7 +123,6 @@ final class FogGround {
     private static final BlockPos.MutableBlockPos fallsAt = new BlockPos.MutableBlockPos();
     // For the status line
     private static int chunksRead;
-    private static int tilesRead;
     private static int maps;
     private static int piecesSent;
     private static volatile long composeMillis;
@@ -233,8 +224,7 @@ final class FogGround {
         changing = false;
         land = new Land();
         Arrays.fill(land.key, NONE);
-        Arrays.fill(tileKey, NONE);
-        asking = 0;
+        farTiles.clear();
         chunkCursor = 0;
         arrived = System.nanoTime();
         dirty = false;
@@ -242,7 +232,6 @@ final class FogGround {
         uploading = null;
         result = null;
         chunksRead = 0;
-        tilesRead = 0;
         maps = 0;
         piecesSent = 0;
         allocate();
@@ -277,6 +266,7 @@ final class FogGround {
             level = null;
             profile = null;
             land = null;
+            farTiles.clear();
             biomes.clear();
             biomeIndex.clear();
             biomeByName.clear();
@@ -313,7 +303,7 @@ final class FogGround {
         // One known chunk again in turn: land changes
         chunkCursor = (chunkCursor + 1) % (side * side);
         readChunk(centreX - reach + chunkCursor % side, centreZ - reach + chunkCursor / side);
-        askTiles();
+        farTiles.tick(centreX * TEXEL, centreZ * TEXEL);
     }
 
     private static boolean readChunk(int x, int z) {
@@ -393,56 +383,16 @@ final class FogGround {
         dirty = true;
     }
 
-    /** The far store's tiles around the camera, nearest first, a few at a time; unknown ones again after a while. */
-    private static void askTiles() {
-        if (asking >= ASKS || !FarGround.available()) {
-            return;
-        }
-        long now = System.nanoTime();
-        int tileX = Math.floorDiv(centreX, TILE);
-        int tileZ = Math.floorDiv(centreZ, TILE);
-        for (int ring = 0; ring < TILES / 2 && asking < ASKS; ring++) {
-            for (int dz = -ring; dz <= ring && asking < ASKS; dz++) {
-                for (int dx = -ring; dx <= ring && asking < ASKS; dx += dz == -ring || dz == ring ? 1 : Math.max(1, 2 * ring)) {
-                    int tx = tileX + dx;
-                    int tz = tileZ + dz;
-                    int slot = Math.floorMod(tz, TILES) * TILES + Math.floorMod(tx, TILES);
-                    if (tileKey[slot] == key(tx, tz) && now - tileAsked[slot] < 0L) {
-                        continue;
-                    }
-                    tileKey[slot] = key(tx, tz);
-                    tileAsked[slot] = now + AGAIN_UNKNOWN;
-                    ask(tx, tz, slot);
-                }
+    /** A tile of the far store's land. */
+    private static void take(int tileX, int tileZ, FarGround.Tile tile) {
+        for (int i = 0; i < tile.ground().length; i++) {
+            int x = tileX * FarGround.CELLS + i % FarGround.CELLS;
+            int z = tileZ * FarGround.CELLS + i / FarGround.CELLS;
+            if (!Float.isNaN(tile.ground()[i])) {
+                int biome = biomeByName.computeIfAbsent(tile.biome()[i], name -> index(LevelCalls.biome(level, name)));
+                put(x, z, tile.ground()[i], tile.water()[i], biome, falls(biome == 0 ? null : biomes.get(biome).value(), x, z, tile.ground()[i]), false);
             }
         }
-    }
-
-    private static void ask(int tx, int tz, int slot) {
-        int asked = generation;
-        asking++;
-        CompletableFuture<FarGround.Tile> future = FarGround.ask(tx, tz);
-        future.whenCompleteAsync((tile, error) -> {
-            if (asked != generation) {
-                return;
-            }
-            asking--;
-            if (error != null || tile == null) {
-                return;
-            }
-            tilesRead++;
-            tileAsked[slot] = System.nanoTime() + AGAIN_KNOWN;
-            for (int z = 0; z < TILE; z++) {
-                for (int x = 0; x < TILE; x++) {
-                    int i = x + TILE * z;
-                    if (!Float.isNaN(tile.ground()[i])) {
-                        int biome = biomeByName.computeIfAbsent(tile.biome()[i], name -> index(LevelCalls.biome(level, name)));
-                        put(tx * TILE + x, tz * TILE + z, tile.ground()[i], tile.water()[i], biome,
-                                falls(biome == 0 ? null : biomes.get(biome).value(), tx * TILE + x, tz * TILE + z, tile.ground()[i]), false);
-                    }
-                }
-            }
-        }, Minecraft.getInstance());
     }
 
     /** A biome's place in {@link #biomes}; 0 for null. */
@@ -846,7 +796,7 @@ final class FogGround {
 
     static String status() {
         return level == null ? "ground map not started" : String.format(Locale.ROOT, "ground map %s (%d chunks and %d far tiles read; %d maps, %d MB uploaded, the last worked out in %d ms)",
-                filled ? "ready" : "filling", chunksRead, tilesRead, maps, (long) piecesSent * SIZE * ROWS * 8 >> 20, composeMillis);
+                filled ? "ready" : "filling", chunksRead, farTiles.read(), maps, (long) piecesSent * SIZE * ROWS * 8 >> 20, composeMillis);
     }
 
     /** The shown values at a block ({top, ground, amount, moisture}, the styles' weights, the tint and 1, what falls: {share, snow, wide, 0}), or null. */

@@ -35,8 +35,9 @@
       "heal": 40,
       // Whether players, mobs and vehicles leave holes and wakes in the clouds.
       "interact": true,
-      // The clouds where the game doesn't know the biome: on a server, over land it has never loaded. coverage: 0 (clear) to
-      // 1 (overcast). type: 0 flat layers, 0.5 heaps, 1 towers. density: 0 to 2. storm: how dark they are, 0 to 1.
+      // The clouds where the game doesn't know the biome: on a server, over land it has neither seen nor got from the server.
+      // coverage: 0 (clear) to 1 (overcast). type: 0 flat layers, 0.5 heaps, 1 towers. density: 0 to 2. storm: how dark they
+      // are, 0 to 1.
       "default": { "coverage": 0.35, "type": 0.5, "density": 1.0, "storm": 0.0 },
       // Rules for biomes, the first that matches wins. match: a list of biome ids, #tags and namespace:* (every biome of a
       // mod). coverage, type, density and storm as above, and color; what a rule leaves out comes from the biome itself: wet

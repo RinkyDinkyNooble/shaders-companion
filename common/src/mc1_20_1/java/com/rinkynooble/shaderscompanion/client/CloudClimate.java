@@ -1,10 +1,12 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.far.FarGround;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +33,8 @@ import org.lwjgl.system.MemoryUtil;
  * A tile's climate comes from biomes sampled on a coarser grid ({@link Setup#cell}: 32, 64 or 128 blocks, a quarter
  * of the profile's blend radius or finer) and blurred with a Gaussian (sigma half the blend radius), then interpolated
  * to the texels. Biomes: in singleplayer the integrated server's biome source for any column (its climate noise, no
- * chunk generation), on the worker; otherwise the client's loaded chunks, read on the main thread within a budget, and
- * the profile's default elsewhere. What a biome has is the profile's matter ({@link CloudConfig.Profile#of}). Sampled at
+ * chunk generation), on the worker; otherwise the client's loaded chunks, read on the main thread within a budget, beyond
+ * them the far store's land (seen before, or shared by the server), and the profile's default elsewhere. What a biome has is the profile's matter ({@link CloudConfig.Profile#of}). Sampled at
  * the layer's base height (clamped to the build height), so mountains and caves don't change the climate.
  * <p>
  * The whole map starts over (the default climate, then every tile again) in another dimension. Other settings
@@ -98,7 +100,13 @@ final class CloudClimate {
     private static long lastFrameNanos;
     // Main thread (multiplayer): cells already read from loaded chunks
     private static final LongOpenHashSet sampledCells = new LongOpenHashSet();
-    private static int pruneTicks;
+    /** The window's centre tile when cells were last forgotten. */
+    private static int prunedTileX;
+    private static int prunedTileZ;
+    private static ClientLevel world;
+    private static final Map<String, Holder<Biome>> biomeByName = new HashMap<>();
+    /** Land this game has seen before, or that the server shares. */
+    private static final FarTiles farTiles = new FarTiles(CloudClimate::take);
 
     // For the status line and the checks
     static int filled;
@@ -131,6 +139,9 @@ final class CloudClimate {
         Minecraft mc = Minecraft.getInstance();
         ServerLevel server = mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null ? mc.getSingleplayerServer().getLevel(level.dimension()) : null;
         begin(profile, level, server, currentGeneration + 1);
+        world = level;
+        biomeByName.clear();
+        farTiles.clear();
         Arrays.fill(heldKey, NONE);
         samples.clear();
         sampledCells.clear();
@@ -199,6 +210,9 @@ final class CloudClimate {
     static void stop() {
         if (setup != null) {
             setup = null;
+            world = null;
+            biomeByName.clear();
+            farTiles.clear();
             currentGeneration++;
             Clouds.WORKER.execute(CloudClimate::releaseRing);
         }
@@ -294,7 +308,9 @@ final class CloudClimate {
     /** Uploads the tiles the worker finished, within the frame's budget (render thread). */
     private static void uploadResults(Setup s, long start) {
         try (PixelTransfer transfer = PixelTransfer.bind2D(Clouds.MAP.glId())) {
-            for (TileResult result; uploadedLastFrame < UPLOADS_PER_FRAME && System.nanoTime() - start < UPLOAD_NANOS && (result = results.poll()) != null; ) {
+            // One at least: what the binding alone costs may be over the budget on a slow driver
+            for (TileResult result; uploadedLastFrame < UPLOADS_PER_FRAME && (uploadedLastFrame == 0 || System.nanoTime() - start < UPLOAD_NANOS)
+                    && (result = results.poll()) != null; ) {
                 if (result.generation != s.generation) {
                     // Asked for before the last start, which forgot what was in flight
                     continue;
@@ -344,6 +360,8 @@ final class CloudClimate {
         }
         int reach = (Minecraft.getInstance().options.getEffectiveRenderDistance() + 1) * 16;
         int cell = s.cell;
+        forgetLeft(s);
+        farTiles.tick((int) Math.floor(cameraX), (int) Math.floor(cameraZ));
         int minX = Math.floorDiv((int) Math.floor(cameraX) - reach, cell);
         int maxX = Math.floorDiv((int) Math.floor(cameraX) + reach, cell);
         int minZ = Math.floorDiv((int) Math.floor(cameraZ) - reach, cell);
@@ -365,13 +383,6 @@ final class CloudClimate {
                 samplesLastTick++;
             }
         }
-        if (++pruneTicks >= 200) {
-            pruneTicks = 0;
-            int far = SIZE * TEXEL / 2 / cell + 4;
-            int centreX = Math.floorDiv((int) Math.floor(cameraX), cell);
-            int centreZ = Math.floorDiv((int) Math.floor(cameraZ), cell);
-            sampledCells.removeIf(k -> Math.abs((int) (k >> 32) - centreX) > far || Math.abs((int) k - centreZ) > far);
-        }
         if (!samples.isEmpty() && drainQueued.compareAndSet(false, true)) {
             Clouds.WORKER.execute(() -> {
                 drainQueued.set(false);
@@ -389,6 +400,39 @@ final class CloudClimate {
         }
     }
 
+    /**
+     * Cells that left the window are read again when they come back: the worker's ring gives their places to the cells that
+     * came in, known or not.
+     */
+    private static void forgetLeft(Setup s) {
+        if (centreTileX == prunedTileX && centreTileZ == prunedTileZ) {
+            return;
+        }
+        prunedTileX = centreTileX;
+        prunedTileZ = centreTileZ;
+        int tile = TILE_BLOCKS / s.cell;
+        int x = centreTileX * tile;
+        int z = centreTileZ * tile;
+        int most = TILES / 2 * tile + s.kernel + 1;
+        sampledCells.removeIf(cell -> Math.abs((int) (cell >> 32) - x) > most || Math.abs((int) cell - z) > most);
+    }
+
+    /** A tile of the far store's land, for the cells whose middle is in it, unless they were read from loaded chunks. */
+    private static void take(int tileX, int tileZ, FarGround.Tile tile) {
+        Setup s = setup;
+        int size = FarGround.CELLS * 16;
+        for (int z = s.cell / 2; z < size; z += s.cell) {
+            for (int x = s.cell / 2; x < size; x += s.cell) {
+                int cellX = Math.floorDiv(tileX * size + x, s.cell);
+                int cellZ = Math.floorDiv(tileZ * size + z, s.cell);
+                Holder<Biome> biome = biomeByName.computeIfAbsent(tile.biome()[z / 16 * FarGround.CELLS + x / 16], name -> LevelCalls.biome(world, name));
+                if (biome != null && !sampledCells.contains(key(cellX, cellZ))) {
+                    samples.add(new Sample(s.world, s.cell, cellX, cellZ, biome));
+                }
+            }
+        }
+    }
+
     /** How full the map is, for the status line. */
     static String status() {
         Setup s = setup;
@@ -397,7 +441,7 @@ final class CloudClimate {
         }
         return String.format("map %d%% (%d of %d tiles%s, %s)", filled * 100 / SLOTS, filled, SLOTS,
                 fillDoneNanos >= 0 ? String.format(", filled in %d ms", fillDoneNanos / 1_000_000) : inFlight > 0 ? ", " + inFlight + " being worked out" : "",
-                s.server != null ? "biomes from the integrated server" : "biomes from loaded chunks, " + sampledCells.size() + " read");
+                s.server != null ? "biomes from the integrated server" : "biomes from loaded chunks, " + sampledCells.size() + " read, and " + farTiles.read() + " far tiles");
     }
 
     /**

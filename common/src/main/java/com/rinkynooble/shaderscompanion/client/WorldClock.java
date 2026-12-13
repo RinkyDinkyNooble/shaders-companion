@@ -32,6 +32,11 @@ public final class WorldClock {
         advance(level, (gameTime + (double) partialTick) / 20.0, paused, System.nanoTime());
     }
 
+    /** The client's world unloads: no frame comes until the next one, and the clock mustn't keep it. */
+    static void forgetWorld() {
+        world = null;
+    }
+
     static void advance(Object level, double target, boolean paused, long nanos) {
         double elapsed = Math.min(Math.max(nanos - lastNanos, 0L) / 1.0e9, 1.0);
         lastNanos = nanos;

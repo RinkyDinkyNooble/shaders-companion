@@ -74,6 +74,7 @@ public final class ClientInit {
     public static void levelUnloaded(LevelAccessor level) {
         if (level.isClientSide()) {
             Feature.worldUnloaded();
+            WorldClock.forgetWorld();
             FarStore.forgetWorld();
         }
     }

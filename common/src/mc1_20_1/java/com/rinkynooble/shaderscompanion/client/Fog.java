@@ -45,7 +45,7 @@ public final class Fog {
     static final int INFO_HEIGHT = 1 + FogConfig.MAX_STYLES;
     /** Extinction per block of a layer of density 1. */
     private static final float EXTINCTION = 0.03F;
-    /** A layer's drift wraps after this many of its billows: its noise repeats there at every size the pack draws it in. */
+    /** A layer's drift starts over after this many of its billows: the pack's noise repeats there (ABZA Shader: ABZA_WF_REPEAT in WorldFog.glsl). */
     private static final double WRAP_BILLOWS = 384.0;
     /** Seconds in which the ground gets wet in rain, and dries after it. */
     private static final double WETTING = 40.0;

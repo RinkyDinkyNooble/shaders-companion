@@ -214,6 +214,9 @@ public final class FarLink implements FarNet.ClientSide {
             declined = null;
             outbox.clear();
         }
+        if (mc.level == null) {
+            seenLevel = null;
+        }
         if (mc.getConnection() == null) {
             return;
         }

@@ -33,7 +33,8 @@ import org.lwjgl.system.MemoryUtil;
  * {@code clouds_noise}, {@code clouds_shape} and {@code clouds_detail} (the noise, {@link CloudNoise}, generated once
  * per game) and {@code clouds_disturb} (what entities carved, {@link CloudDisturbance}). The settings are per dimension
  * ({@link CloudConfig}); a dimension without a profile is left to the pack (enabled 0). The wind and the clock run on
- * the world's time ({@link WorldClock}), so every player sees the same clouds at the same moment.
+ * the world's time ({@link WorldClock}), so the clouds are at the same place for every player; how cloudy it is over land
+ * whose biomes a player's game doesn't know can differ ({@link CloudClimate}).
  */
 public final class Clouds {
     static final int PROTOCOL = 1;
@@ -45,6 +46,9 @@ public final class Clouds {
     private static final float NOISE_PERIOD = 8192.0F;
     /** The wind's offset wraps here: every noise period divides it, so the wrap doesn't show. */
     static final double WRAP = 65536.0;
+    /** Seconds of a tick, and the longest time since the last one within which entities carve all the way from there. */
+    private static final double TICK = 0.05;
+    private static final double LONGEST_TICK = 1.0;
 
     static final String INFO_NAME = "clouds_info";
     static final String MAP_NAME = "clouds_map";
@@ -187,8 +191,9 @@ public final class Clouds {
         thunder = mc.level.getThunderLevel(partialTick);
         clock = (float) floorMod(seconds, CloudDisturbance.CLOCK_PERIOD);
         if (p != null) {
-            offsetX = floorMod(p.windX() * seconds, WRAP);
-            offsetZ = floorMod(p.windZ() * seconds, WRAP);
+            double[] offset = wind(p, seconds);
+            offsetX = offset[0];
+            offsetZ = offset[1];
             if (!Double.isNaN(lastOffsetX) && (Math.abs(offsetX - lastOffsetX) > WRAP / 2 || Math.abs(offsetZ - lastOffsetZ) > WRAP / 2)) {
                 // The offset wrapped: cloud space jumped by 65536 blocks
                 CloudDisturbance.clear();
@@ -203,7 +208,7 @@ public final class Clouds {
                     CloudDisturbance.upload(disturbTexture);
                 }
             } else {
-                CloudDisturbance.boxesLastFrame = 0;
+                CloudDisturbance.bricksLastFrame = 0;
             }
         } else {
             offsetX = 0.0;
@@ -280,20 +285,25 @@ public final class Clouds {
             return;
         }
         // Entities are where they will be drawn at the next tick, and were where they were at the last one: the wind's
-        // offsets of those moments by the clock the clouds are drawn with
-        double now = WorldClock.seconds() + 0.05;
-        double before = Double.isNaN(lastStampSeconds) ? now - 0.05 : lastStampSeconds;
+        // offsets of those moments by the clock the clouds are drawn with. After a stretch without ticks (a freeze, the
+        // pack loading) the clouds have moved on without them: only this tick's way is carved
+        double now = WorldClock.seconds() + TICK;
+        double passed = now - lastStampSeconds;
+        double before = passed >= 0.0 && passed <= LONGEST_TICK ? lastStampSeconds : now - TICK;
         lastStampSeconds = now;
-        double beforeX = floorMod(p.windX() * before, WRAP);
-        double beforeZ = floorMod(p.windZ() * before, WRAP);
-        double nowX = floorMod(p.windX() * now, WRAP);
-        double nowZ = floorMod(p.windZ() * now, WRAP);
-        if (Math.abs(nowX - beforeX) < WRAP / 2 && Math.abs(nowZ - beforeZ) < WRAP / 2) {
-            // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
-            CloudDisturbance.tick(mc.level, p, beforeX, beforeZ, nowX, nowZ, (float) floorMod(now - 0.05, CloudDisturbance.CLOCK_PERIOD), now);
-        }
+        double[] windBefore = wind(p, before);
+        double[] windNow = wind(p, now);
         Vec3 camera = mc.gameRenderer.getMainCamera().getPosition();
+        if (Math.abs(windNow[0] - windBefore[0]) < WRAP / 2 && Math.abs(windNow[1] - windBefore[1]) < WRAP / 2) {
+            // (Not across a wrap of the offset, which would carve a streak across the window; the frame clears it all then)
+            CloudDisturbance.tick(mc.level, p, mc.getCameraEntity(), camera, windBefore, windNow, (float) floorMod(now - TICK, CloudDisturbance.CLOCK_PERIOD), now);
+        }
         CloudClimate.tick(mc.level, camera.x, camera.z);
+    }
+
+    /** How far the clouds have drifted by a moment of the world's time, {x, z}, wrapped. */
+    private static double[] wind(CloudConfig.Profile p, double seconds) {
+        return new double[]{floorMod(p.windX() * seconds, WRAP), floorMod(p.windZ() * seconds, WRAP)};
     }
 
     private static double floorMod(double value, double period) {
@@ -459,9 +469,9 @@ public final class Clouds {
         if (p == null) {
             return "none in " + LevelCalls.dimension(level) + " (" + CloudConfig.FILE.fileName() + "): the shader pack's own clouds; " + noiseState + "; " + cost;
         }
-        return String.format(Locale.ROOT, "%s %s, %s; %s; %s; wakes: %d entities carved %d texels last tick, %d boxes uploaded last frame; %s",
+        return String.format(Locale.ROOT, "%s %s, %s; %s; %s; wakes: %d entities carved %d texels last tick, %d bricks uploaded last frame; %s",
                 noiseReady ? "for the shader pack:" : "starting (the pack's own clouds until the noise is up):", LevelCalls.dimension(level), p.describe(), CloudClimate.status(), noiseState,
-                CloudDisturbance.entitiesLastTick, CloudDisturbance.stampsLastTick, CloudDisturbance.boxesLastFrame, cost);
+                CloudDisturbance.entitiesLastTick, CloudDisturbance.stampsLastTick, CloudDisturbance.bricksLastFrame, cost);
     }
 
     /** {@code /shaderscompanion clouds status}. */
