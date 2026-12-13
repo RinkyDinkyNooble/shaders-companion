@@ -145,7 +145,7 @@ public final class Fog {
         return String.format(Locale.ROOT, "%s: %.0f%% of its fog at this hour, %.0f%% where it rains (rain %.2f, thunder %.2f, ground %.0f%% wet), styles %s; %s; %s; %s; render thread %.3f ms a frame",
                 LevelCalls.dimension(level), weather.amountInDry(profile.hours) * 100.0F, weather.amount(profile.hours) * 100.0F, weather.rain(), weather.thunder(), weather.wetness() * 100.0F,
                 profile.styles().isEmpty() ? "none" : String.join(", ", profile.styles().stream().map(FogConfig.Style::name).toList()),
-                FogGround.status(), Lattice.kept() ? FogNear.status() : "near field waiting for the lattice", FogFlow.status(), millisAverage);
+                FogGround.status(), FogNear.status(), FogFlow.status(), millisAverage);
     }
 
     /** The shader pack's uniform {@code scRainHere}: the share of the rain that falls at the camera, plus 1; 0 without a map. */

@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.util.HashMap;
 import java.util.Map;
 import org.lwjgl.opengl.GL11C;
@@ -16,12 +17,14 @@ import org.lwjgl.opengl.GL43C;
  * Compute work of the mod's own within a frame (render thread): what it changes of the GL state, put back by {@link #end}
  * (the program, the active unit, the 3D textures and the sampler objects of the first units, the first image units), and its
  * GPU time, from timestamps read a few frames later. The units have no sampler object meanwhile: since 1.21.5 Minecraft
- * leaves one on each it drew with, and an integer texture read through a linear one reads as zero. Needs OpenGL 4.3 ({@link Gl#hasGl43}).
+ * leaves one on each it drew with, and an integer texture read through a linear one reads as zero. Not every driver can
+ * ({@link #missing}).
  */
 final class ComputePass {
     private static final int[] IMAGE = {GL42C.GL_IMAGE_BINDING_NAME, GL42C.GL_IMAGE_BINDING_LEVEL, GL42C.GL_IMAGE_BINDING_LAYERED,
             GL42C.GL_IMAGE_BINDING_LAYER, GL42C.GL_IMAGE_BINDING_ACCESS, GL42C.GL_IMAGE_BINDING_FORMAT};
     private static final int TIMERS = 4;
+    private static boolean missingLogged;
 
     private final int[] textures;
     private final int[] samplers;
@@ -40,6 +43,19 @@ final class ComputePass {
         this.textures = new int[units];
         this.samplers = new int[units];
         this.images = new int[images][IMAGE.length];
+    }
+
+    /** Why the driver can't do the mod's compute work, or null (the textures it writes are cleared with OpenGL 4.4's glClearTexImage). */
+    static String missing() {
+        if (Gl.hasGl43() && Gl.hasClearTexImage()) {
+            return null;
+        }
+        if (!missingLogged) {
+            missingLogged = true;
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the lattice's openness field and the fog's near field and flow are off: they need OpenGL 4.4 or its extensions (the context reports {})",
+                    Gl.versionString());
+        }
+        return "needs OpenGL 4.4";
     }
 
     /** A compute program, and where its uniforms are. */

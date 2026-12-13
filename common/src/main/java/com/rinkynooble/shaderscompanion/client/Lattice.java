@@ -334,7 +334,7 @@ public final class Lattice {
             int minX = (cameraX - size / 32) * 16;
             int minY = (cameraY - SECTIONS_Y / 2) * 16;
             int minZ = (cameraZ - size / 32) * 16;
-            boolean field = fieldDemand.update() && LatticeField.available();
+            boolean field = LatticeField.ready(fieldDemand.update());
             int centreX = LatticeField.centre(blockX);
             int centreY = LatticeField.centre(blockY);
             int centreZ = LatticeField.centre(blockZ);
@@ -347,8 +347,10 @@ public final class Lattice {
                 writeInfo(MAGIC, minX, minY, minZ);
                 feature.link();
             }
-            if (field) {
-                LatticeField.update(centreX, centreY, centreZ, cameraX, cameraY, cameraZ);
+            if (field && !LatticeField.update(centreX, centreY, centreZ, cameraX, cameraY, cameraZ)) {
+                // Its textures went with the error
+                infoField = false;
+                writeInfo(MAGIC, minX, minY, minZ);
             }
         }
         nanosLastFrame = System.nanoTime() - start;
@@ -407,7 +409,7 @@ public final class Lattice {
         return String.format("%d x %d x %d blocks, %d of %d sections%s; read %d last frame (%.2f ms, %.0f us per section), %d uploaded; %d block looks; %d MB",
                 size, HEIGHT, size, filled, window.cells(), waiting > 0 ? " (" + waiting + " waiting)" : "", readLastFrame, nanosLastFrame / 1.0e6,
                 nanosPerSection / 1.0e3, uploadedLastFrame, looks.count(), bytes / (1024 * 1024))
-                + "; " + LatticeDetail.status() + (infoField ? "; " + LatticeField.status() : "");
+                + "; " + LatticeDetail.status() + "; " + LatticeField.status();
     }
 
     /** A new world or window size: textures allocated and cleared (every texel unknown), every slot empty. */

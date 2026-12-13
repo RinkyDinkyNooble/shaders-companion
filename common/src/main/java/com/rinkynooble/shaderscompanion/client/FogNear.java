@@ -1,6 +1,5 @@
 package com.rinkynooble.shaderscompanion.client;
 
-import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Locale;
@@ -23,6 +22,7 @@ import org.lwjgl.system.MemoryUtil;
  * It belongs to the world: a texel changes when blocks or light near it do, never because the camera moved or turned, so
  * fog read from it is the same from inside a cave and from in front of it. A changed section and its neighbours get
  * {@link #PASSES} passes, one a frame at most, so fog takes a fraction of a second to come in through an opened door.
+ * An error here takes only the field away ({@link #feature}), and the flow made from it: the fog's info then has none.
  */
 final class FogNear {
     static final String NAME = "fog_near";
@@ -33,9 +33,7 @@ final class FogNear {
     private static final int FIRST_PER_FRAME = 64;
     private static final int PASSES_PER_FRAME = 48;
 
-    private static boolean checked;
-    private static boolean available;
-    static String problem;
+    private static final Feature feature = new Feature("World-Space Fog's near field", FogNear::free);
     private static final String[] STAGES = {"STAGE_PASSAGE", "STAGE_SPREAD"};
     private static final int PASSAGE = 0;
     private static final int SPREAD = 1;
@@ -86,29 +84,6 @@ final class FogNear {
         return width;
     }
 
-    private static boolean available() {
-        if (checked) {
-            return available;
-        }
-        checked = true;
-        if (!Gl.hasGl43() || !Gl.hasClearTexImage()) {
-            problem = "needs OpenGL 4.4";
-            ShadersCompanion.LOGGER.warn("Shaders Companion: the fog's near field is off: it needs OpenGL 4.4 or its extensions (the context reports {})",
-                    Gl.versionString());
-            return false;
-        }
-        try {
-            for (int i = 0; i < STAGES.length; i++) {
-                programs[i] = new ComputePass.Program("fog_near " + STAGES[i], "fog_near.csh", "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl"));
-            }
-        } catch (RuntimeException e) {
-            ShadersCompanion.LOGGER.error("Shaders Companion: the fog's near field is off", e);
-            problem = "its shader failed (see the log)";
-            return false;
-        }
-        return available = true;
-    }
-
     /** The lattice starts over (a new world, another size): so does the field. */
     static void reset() {
         if (window != null) {
@@ -117,8 +92,13 @@ final class FogNear {
         }
     }
 
-    /** Not read any more: the window goes, its video memory with it. */
+    /** The fog isn't kept, nor is the field. */
     static void release() {
+        feature.stop("the fog isn't kept");
+    }
+
+    /** The window goes, its video memory with it. */
+    private static void free() {
         if (width != 0) {
             width = 0;
             window = null;
@@ -176,13 +156,24 @@ final class FogNear {
      * the window, nearest first, then passes for those still settling, in turn.
      */
     static void update(int cameraX, int cameraY, int cameraZ) {
-        dispatched = 0;
-        if (!Lattice.kept() || !available()) {
+        String why = Lattice.kept() ? ComputePass.missing() : "waiting for the lattice";
+        if (why != null) {
+            feature.stop(why);
             return;
+        }
+        feature.run(() -> work(cameraX, cameraY, cameraZ));
+    }
+
+    private static void work(int cameraX, int cameraY, int cameraZ) {
+        for (int i = 0; i < STAGES.length; i++) {
+            if (programs[i] == null) {
+                programs[i] = new ComputePass.Program("fog_near " + STAGES[i], "fog_near.csh", "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl"));
+            }
         }
         int wanted = Math.min(MAX_WIDTH, Lattice.width());
         if (wanted != width) {
             allocate(wanted);
+            feature.link();
         }
         minX = (cameraX - sections / 2) * 16;
         minY = (cameraY - SECTIONS_Y / 2) * 16;
@@ -326,16 +317,13 @@ final class FogNear {
     }
 
     static String status() {
-        if (checked && !available) {
-            return "near field off (" + problem + ")";
-        }
-        return width == 0 ? "near field not started" : String.format(Locale.ROOT, "near field %d x %d x %d, %d of %d sections settled, %d passes last frame (last %.2f ms GPU, most %.2f)",
+        return feature.off() != null ? "near field off (" + feature.off() + ")" : String.format(Locale.ROOT, "near field %d x %d x %d, %d of %d sections settled, %d passes last frame (last %.2f ms GPU, most %.2f)",
                 width, HEIGHT, width, settled, window.cells(), dispatched, pass.millis(), pass.millisMost());
     }
 
     /** For the status command: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
     static int[] valuesAt(int x, int y, int z) {
-        if (width == 0 || !Gl.hasClearTexImage()) {
+        if (width == 0) {
             return null;
         }
         ByteBuffer out = MemoryUtil.memAlloc(width * HEIGHT * width * 4);
