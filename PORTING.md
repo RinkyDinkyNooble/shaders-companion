@@ -30,9 +30,11 @@ Take the first of these that works:
 | `client/ClientCalls` | the camera, the clock, the chat, pictures, the screen |
 | `client/Frame` | this frame's projection, fog colour, sun and daylight |
 | `client/BlockModels`, `client/LightCalls`, `client/far/TintProviders` | a block's quads, light and tint |
-| `client/GlCalls`, `client/CompanionTexture`, `client/HudCanvas` | GL state, registered textures, the HUD |
-| `client/ShaderLoader`, `client/SodiumAccess` | Oculus or Iris, Embeddium or Sodium |
-| `platform/Platform`, `platform/ClientPlatform`, `platform/Network` | the mod loader: an interface in `common`, its implementation in `loader/<loader>` |
+| `client/ItemCalls`, `client/EntitySink`, `client/EntityDraw` | what an item is made of; the vertices of mobs, and drawing them |
+| `client/GlCalls`, `client/GameTexture`, `client/RenderTypeTextures`, `client/HudCanvas` | GL state, the game's textures, what a render type draws with, the HUD |
+| `client/ShaderLoader` | Oculus or Iris |
+| `client/SodiumTerrain`, `client/SodiumAccess` | Embeddium's or Sodium's chunk meshes |
+| `platform/Platform`, `platform/ClientPlatform`, `platform/Network`, `platform/Liquid` | the mod loader: an interface in `common`, its implementation in `loader/<loader>` |
 
 Rules that keep them small:
 
@@ -49,12 +51,12 @@ Rules that keep them small:
 
 ```
 python tools/copies.py                  every copy: how far it differs, how many commits it is behind
-python tools/copies.py show MirrorView  the commits its copies lack, and the command that shows them
-python tools/copies.py level MirrorView those copies have everything now
+python tools/copies.py show EntityDraw  the commits its copies lack, and the command that shows them
+python tools/copies.py level EntityDraw those copies have everything now
 python tools/copies.py check            copies that are equal, or that the list doesn't know
 ```
 
-`tools/copies.txt` holds, for each copy, the commit up to which it has its main copy's changes. Commit it with the copies. A commit that doesn't concern a line (a call only 1.20.1 makes) counts as carried over too: look at it, then set the level.
+`tools/copies.txt` holds, for each copy, the commit up to which it has its main copy's changes. Commit it with the copies. A later commit that changed the main copy and a copy together isn't counted as missing, but `show` names it. A commit that doesn't concern a line (a call only 1.20.1 makes) counts as carried over too: look at it, then set the level.
 
 Before carrying the third fix into the same class, ask whether its differences fit behind a seam. Compare the copies: if they differ in calls, move the main copy to `common/src/main`, delete the others, and compile every line.
 

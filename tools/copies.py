@@ -94,14 +94,18 @@ def write_levels(levels):
     LEVELS.write_text(HEAD_LINES + "".join(f"{path} | {levels[path]}\n" for path in sorted(levels) if path in known), encoding="utf-8", newline="\n")
 
 
-def missing(main, level):
-    """The commits since a level that changed the main copy, newest first; moves alone don't count."""
+def missing(main, copy, level):
+    """
+    The commits since a level that changed the main copy, newest first; moves alone don't count. With each, whether it
+    changed this copy too: then it is most likely in it already.
+    """
     out = []
+    in_copy = git("log", "--format=%h", f"{level}..HEAD", "--", copy.path).split()
     for entry in git("log", "--follow", "--numstat", "--format=%x00%h %ad %s", "--date=short", f"{level}..HEAD", "--", main.path).split("\0")[1:]:
         title, *rest = entry.strip().splitlines()
         numbers = [line.split("\t")[:2] for line in rest if "\t" in line]
         if any(added != "0" or removed != "0" for added, removed in numbers):
-            out.append(title)
+            out.append((title, title.split()[0] in in_copy))
     return out
 
 
@@ -121,7 +125,7 @@ def show_all():
             other = copy.text().decode("utf-8").splitlines()
             differing = sum(line[:1] in "+-" for line in difflib.unified_diff(lines, other, lineterm="", n=0)) - 2
             level = levels.get(copy.path)
-            behind = "level unknown" if level is None else f"{len(missing(main, level))} commits behind"
+            behind = "level unknown" if level is None else f"{sum(not both for _, both in missing(main, copy, level))} commits behind"
             print(f"    {copy.where():32} {len(other):5} lines, {max(0, differing):4} lines differ, {behind}")
     print(f"{len(copied())} files with {total} copies besides the main one")
 
@@ -137,8 +141,8 @@ def show(name):
             if level is None:
                 print("    level unknown: compare the two files, then python tools/copies.py level")
                 continue
-            for commit in missing(main, level):
-                print("    " + commit)
+            for commit, both in missing(main, copy, level):
+                print("    " + commit + (" (changed this copy too)" if both else ""))
             print(f"    (git log -p --follow {level}..HEAD -- {main.path})")
 
 
