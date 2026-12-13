@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.neoforge;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import com.rinkynooble.shaderscompanion.server.FarShare;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
@@ -72,18 +73,18 @@ public final class ShadersCompanionNeoForge {
      */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(Integer.toString(FarNet.PROTOCOL)).executesOn(HandlerThread.NETWORK).optional();
-        registrar.playBidirectional(FarNet.TYPE, FarNet.CODEC, ShadersCompanionNeoForge::handle);
+        registrar.playBidirectional(FarPayload.TYPE, FarPayload.CODEC, ShadersCompanionNeoForge::handle);
     }
 
-    private static void handle(FarNet.Payload payload, IPayloadContext context) {
+    private static void handle(FarPayload payload, IPayloadContext context) {
         if (context.flow().isClientbound()) {
-            if (FarNet.onNetworkThread(payload)) {
-                FarNet.toClient(payload);
+            if (FarNet.onNetworkThread(payload.message().getClass())) {
+                FarNet.toClient(payload.message());
             } else {
-                context.enqueueWork(() -> FarNet.toClient(payload));
+                context.enqueueWork(() -> FarNet.toClient(payload.message()));
             }
         } else if (context.player() instanceof ServerPlayer player) {
-            context.enqueueWork(() -> FarNet.toServer(player, payload));
+            context.enqueueWork(() -> FarNet.toServer(player, payload.message()));
         }
     }
 }

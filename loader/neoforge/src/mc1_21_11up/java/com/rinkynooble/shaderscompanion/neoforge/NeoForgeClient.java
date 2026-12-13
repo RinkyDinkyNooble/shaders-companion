@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.neoforge;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
@@ -25,7 +26,7 @@ final class NeoForgeClient {
 
     static void init(IEventBus modBus) {
         modBus.addListener((FMLClientSetupEvent event) -> event.enqueueWork(ClientInit::clientSetup));
-        modBus.addListener((RegisterClientPayloadHandlersEvent event) -> event.register(FarNet.TYPE, HandlerThread.NETWORK, NeoForgeClient::handle));
+        modBus.addListener((RegisterClientPayloadHandlersEvent event) -> event.register(FarPayload.TYPE, HandlerThread.NETWORK, NeoForgeClient::handle));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAboveAll(Identifier.fromNamespaceAndPath(ShadersCompanion.MOD_ID, "cube_debug"),
                 DebugOverlay::render));
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) -> DebugOverlay.registerCommands(event.getDispatcher(),
@@ -45,11 +46,11 @@ final class NeoForgeClient {
     }
 
     /** The far terrain channel's client side (network thread): a column goes to the far store's worker, the rest to the main thread. */
-    static void handle(FarNet.Payload payload, IPayloadContext context) {
-        if (FarNet.onNetworkThread(payload)) {
-            FarNet.toClient(payload);
+    static void handle(FarPayload payload, IPayloadContext context) {
+        if (FarNet.onNetworkThread(payload.message().getClass())) {
+            FarNet.toClient(payload.message());
         } else {
-            context.enqueueWork(() -> FarNet.toClient(payload));
+            context.enqueueWork(() -> FarNet.toClient(payload.message()));
         }
     }
 }

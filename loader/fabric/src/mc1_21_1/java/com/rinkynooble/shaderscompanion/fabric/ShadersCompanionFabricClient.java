@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.fabric;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -26,7 +27,7 @@ public final class ShadersCompanionFabricClient implements ClientModInitializer 
     public void onInitializeClient() {
         requireOnClient("iris", "Iris", ">=1.8.14-beta.1");
         requireOnClient("sodium", "Sodium", ">=0.8.13");
-        ClientPlayNetworking.registerGlobalReceiver(FarNet.TYPE, (payload, context) -> FarNet.toClient(payload));
+        ClientPlayNetworking.registerGlobalReceiver(FarPayload.TYPE, (payload, context) -> FarNet.toClient(payload.message()));
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientInit.clientSetup());
         HudRenderCallback.EVENT.register(DebugOverlay::render);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> DebugOverlay.registerCommands(dispatcher,

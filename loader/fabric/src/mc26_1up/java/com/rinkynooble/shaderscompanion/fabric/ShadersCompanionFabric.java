@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.fabric;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import com.rinkynooble.shaderscompanion.server.FarShare;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -24,9 +25,9 @@ public final class ShadersCompanionFabric implements ModInitializer {
         ShadersCompanion.init();
         // The far terrain channel, both ways (Fabric's channels are optional: a game without the mod joins as before).
         // Fabric runs every handler on the main thread, the column too (it only queues it for the far store's worker).
-        PayloadTypeRegistry.clientboundPlay().register(FarNet.TYPE, FarNet.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(FarNet.TYPE, FarNet.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(FarNet.TYPE, (payload, context) -> FarNet.toServer(context.player(), payload));
+        PayloadTypeRegistry.clientboundPlay().register(FarPayload.TYPE, FarPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(FarPayload.TYPE, FarPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(FarPayload.TYPE, (payload, context) -> FarNet.toServer(context.player(), payload.message()));
 
         ServerLifecycleEvents.SERVER_STARTED.register(FarShare::serverStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> FarShare.serverStopping());

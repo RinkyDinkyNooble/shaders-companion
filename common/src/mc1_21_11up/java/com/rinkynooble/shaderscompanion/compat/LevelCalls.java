@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -28,6 +29,14 @@ public final class LevelCalls {
     }
 
     // Ids and registries
+
+    /**
+     * The game's own object for an id; null when it isn't one. Its class has another name since 1.21.11, so shared code
+     * passes it on without naming it.
+     */
+    public static Identifier location(String id) {
+        return Identifier.tryParse(id);
+    }
 
     /** An id with its namespace ("minecraft:" when it has none); null when it isn't one. */
     public static String fullId(String id) {
@@ -113,6 +122,11 @@ public final class LevelCalls {
     /** Whether a saved chunk's status names one generated to the end. */
     public static boolean isFull(String savedStatus) {
         return ChunkStatus.byName(savedStatus) == ChunkStatus.FULL;
+    }
+
+    /** Whether the light engine has the light of a chunk: that arrives some time after its blocks. */
+    public static boolean isLit(Level level, int chunkX, int chunkZ) {
+        return level.getLightEngine().lightOnInColumn(SectionPos.asLong(chunkX, 0, chunkZ));
     }
 
     /** Whether a block state is a full opaque block, asked without a world (a modded block that wants one throws). */

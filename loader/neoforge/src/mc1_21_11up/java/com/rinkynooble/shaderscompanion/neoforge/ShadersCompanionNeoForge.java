@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.neoforge;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
+import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import com.rinkynooble.shaderscompanion.server.FarShare;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.api.distmarker.Dist;
@@ -74,12 +75,12 @@ public final class ShadersCompanionNeoForge {
      */
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(Integer.toString(FarNet.PROTOCOL)).executesOn(HandlerThread.NETWORK).optional();
-        registrar.playBidirectional(FarNet.TYPE, FarNet.CODEC, ShadersCompanionNeoForge::handleOnServer);
+        registrar.playBidirectional(FarPayload.TYPE, FarPayload.CODEC, ShadersCompanionNeoForge::handleOnServer);
     }
 
-    private static void handleOnServer(FarNet.Payload payload, IPayloadContext context) {
+    private static void handleOnServer(FarPayload payload, IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
-            context.enqueueWork(() -> FarNet.toServer(player, payload));
+            context.enqueueWork(() -> FarNet.toServer(player, payload.message()));
         }
     }
 }

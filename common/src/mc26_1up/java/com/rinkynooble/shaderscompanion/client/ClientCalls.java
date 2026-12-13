@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 
 /** What the shared code asks of the client: its camera, clock, chat and pictures, in the words of Minecraft 26.1 and later. */
@@ -67,6 +69,13 @@ public final class ClientCalls {
     /** A style for a text that runs a command when clicked and shows it when pointed at. */
     public static Style runs(Style style, String command) {
         return style.withClickEvent(new ClickEvent.RunCommand(command)).withHoverEvent(new HoverEvent.ShowText(Component.literal(command)));
+    }
+
+    // Liquids
+
+    /** Whether a liquid is drawn in the translucent layer. */
+    public static boolean isTranslucent(FluidState fluid) {
+        return Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(fluid).layer() == ChunkSectionLayer.TRANSLUCENT;
     }
 
     // Pictures
