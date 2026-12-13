@@ -53,9 +53,15 @@ final class LatticeReader {
         return this.colours.incomplete();
     }
 
+    /** Whether the section read last has shapes there was no time to work out ({@link BlockLooks#unfinished}). */
+    boolean unfinished() {
+        return this.looks.unfinished();
+    }
+
     /** Fills the buffers with a section; {@code tag} is the valid bit and the window's parity of its texels. */
     void read(ClientLevel level, int sectionX, int sectionY, int sectionZ, int tag) {
         this.fine = false;
+        this.looks.beginSection();
         this.colours.beginSection(level, sectionX, sectionY, sectionZ);
         LevelChunk chunk = level.getChunkSource().getChunk(sectionX, sectionZ, false);
         int index = level.getSectionIndexFromSectionY(sectionY);
