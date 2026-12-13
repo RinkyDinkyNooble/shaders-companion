@@ -21,9 +21,9 @@ import net.minecraft.world.level.material.MapColor;
 final class LodMap {
     private static final int UNKNOWN_COLOUR = 0x3A3A3A;
     private static final int EMPTY_COLOUR = 0x000000;
-    private static final int UNKNOWN_BLOCK_COLOUR = 0xFF00FF;
+    static final int UNKNOWN_BLOCK_COLOUR = 0xFF00FF;
     /** A state with no map colour (glass, barriers): the map looks through it. */
-    private static final int SEE_THROUGH = -2;
+    static final int SEE_THROUGH = -2;
 
     private LodMap() {
     }
@@ -117,15 +117,11 @@ final class LodMap {
                     }
                 } else if ((nodes.flags(topId[i]) & FarNodes.WATER) != 0) {
                     water++;
-                    int blocks = depth[i] * voxel;
-                    rgb = shade(colour(nodes, topId[i], colours), blocks < 5 ? 255 : blocks < 10 ? 220 : blocks < 20 ? 180 : 135);
+                    rgb = shadeWater(colour(nodes, topId[i], colours), depth[i] * voxel);
                 } else {
-                    int north = pz > 0 ? top[i - w] : Integer.MIN_VALUE;
-                    int brightness = north == Integer.MIN_VALUE || north == top[i] ? 220 : top[i] > north ? 255 : 180;
-                    rgb = shade(colour(nodes, topId[i], colours), brightness);
+                    rgb = shadeGround(colour(nodes, topId[i], colours), top[i], pz > 0 ? top[i - w] : Integer.MIN_VALUE);
                 }
-                // The picture takes ABGR
-                pixels[i] = 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
+                pixels[i] = pixel(rgb);
             }
         }
         Files.createDirectories(file.getParent());
@@ -151,7 +147,7 @@ final class LodMap {
     }
 
     /** A state's map colour (0xRRGGBB, or SEE_THROUGH), worked out once per id. */
-    private static int colour(FarNodes nodes, int id, int[] colours) {
+    static int colour(FarNodes nodes, int id, int[] colours) {
         if (colours[id] == -1) {
             colours[id] = colourOf(nodes, id);
         }
@@ -165,6 +161,21 @@ final class LodMap {
         }
         MapColor colour = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         return colour == MapColor.NONE ? SEE_THROUGH : colour.col;
+    }
+
+    /** Water is darker the deeper it is (in blocks). */
+    static int shadeWater(int rgb, int depth) {
+        return shade(rgb, depth < 5 ? 255 : depth < 10 ? 220 : depth < 20 ? 180 : 135);
+    }
+
+    /** Ground is brighter where it rises from north to south, darker where it falls; {@code north} is Integer.MIN_VALUE without any there. */
+    static int shadeGround(int rgb, int top, int north) {
+        return shade(rgb, north == Integer.MIN_VALUE || north == top ? 220 : top > north ? 255 : 180);
+    }
+
+    /** A colour as the picture takes it: ABGR, opaque. */
+    static int pixel(int rgb) {
+        return 0xFF000000 | (rgb & 0xFF) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 0xFF);
     }
 
     private static int shade(int rgb, int brightness) {
