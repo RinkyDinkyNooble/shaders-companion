@@ -6,7 +6,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.lwjgl.opengl.GL11C;
@@ -30,17 +29,15 @@ public final class RainCover {
     /** Added to heights so they are positive: heights from -2048 to 2047 fit the 12 bits. */
     private static final int HEIGHT_OFFSET = 2048;
     private static final int CHUNKS = SIZE / 16;
-    private static final int SLOTS = CHUNKS * CHUNKS;
     /** Chunks re-read each frame for changes. */
     private static final int REFRESH_PER_FRAME = CHUNKS;
     /** Chunks newly in the window read each frame, at most (a teleport refills the window over a few frames). */
     private static final int ENTERING_PER_FRAME = 128;
-    private static final long NO_CHUNK = Long.MIN_VALUE;
 
     private static final Feature feature = new Feature("Rain Shelter Mapping", null, new TextureDemand(CompanionTexture.RAIN), RainCover::unlink);
     private static final float[] texels = new float[SIZE * SIZE];
-    /** The chunk each 16 x 16 slot of the texture holds. */
-    private static final long[] slotChunk = new long[SLOTS];
+    /** The chunks the texture holds. */
+    private static final RingWindow window = new RingWindow(CHUNKS, 1, CHUNKS);
     private static FloatBuffer upload;
     private static ClientLevel level;
     private static int cursor;
@@ -68,21 +65,19 @@ public final class RainCover {
             }
             int cameraChunkX = Mth.floor(camera.getPosition().x) >> 4;
             int cameraChunkZ = Mth.floor(camera.getPosition().z) >> 4;
-            int minX = cameraChunkX - CHUNKS / 2;
-            int minZ = cameraChunkZ - CHUNKS / 2;
+            // Nearest the camera first
             int entering = 0;
-            for (int slot = 0; slot < SLOTS && entering < ENTERING_PER_FRAME; slot++) {
-                int chunkX = minX + Math.floorMod(slot % CHUNKS - minX, CHUNKS);
-                int chunkZ = minZ + Math.floorMod(slot / CHUNKS - minZ, CHUNKS);
-                if (slotChunk[slot] != ChunkPos.asLong(chunkX, chunkZ)) {
-                    read(slot, chunkX, chunkZ);
+            for (int i = 0; i < window.cells() && entering < ENTERING_PER_FRAME; i++) {
+                int chunkX = cameraChunkX + window.x(i);
+                int chunkZ = cameraChunkZ + window.z(i);
+                if (window.find(chunkX, 0, chunkZ) < 0) {
+                    read(chunkX, chunkZ);
                     entering++;
                 }
             }
             for (int i = 0; i < REFRESH_PER_FRAME; i++) {
-                int slot = cursor;
-                cursor = (cursor + 1) % SLOTS;
-                read(slot, minX + Math.floorMod(slot % CHUNKS - minX, CHUNKS), minZ + Math.floorMod(slot / CHUNKS - minZ, CHUNKS));
+                cursor = (cursor + 1) % window.cells();
+                read(cameraChunkX + window.x(cursor), cameraChunkZ + window.z(cursor));
             }
         }
     }
@@ -91,7 +86,7 @@ public final class RainCover {
     private static void start(ClientLevel world) {
         level = world;
         Arrays.fill(texels, UNKNOWN);
-        Arrays.fill(slotChunk, NO_CHUNK);
+        window.clear();
         // The texture is bound by the caller; allocate() binds and puts it back itself
         CubeTextures.RAIN_COVER.allocate(SIZE, SIZE + 1);
         Gl.bindTexture(CubeTextures.RAIN_COVER.glId());
@@ -119,16 +114,15 @@ public final class RainCover {
         CubeTextures.RAIN_COVER.allocate(1, 1);
     }
 
-    /** Reads a chunk's rain heights into its slot and uploads the slot if anything changed (the texture is bound). */
-    private static void read(int slot, int chunkX, int chunkZ) {
-        long key = ChunkPos.asLong(chunkX, chunkZ);
-        boolean changed = slotChunk[slot] != key;
-        slotChunk[slot] = key;
+    /** Reads a chunk's rain heights into its place and uploads them if anything changed there (the texture is bound). */
+    private static void read(int chunkX, int chunkZ) {
+        boolean changed = window.find(chunkX, 0, chunkZ) < 0;
+        window.take(chunkX, 0, chunkZ);
         LevelChunk chunk = level.getChunkSource().getChunk(chunkX, chunkZ, false);
         Heightmap heights = chunk == null ? null : chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
         int tag = (chunkX >> 5 & 15) | (chunkZ >> 5 & 15) << 4;
-        int x0 = (chunkX & (CHUNKS - 1)) * 16;
-        int z0 = (chunkZ & (CHUNKS - 1)) * 16;
+        int x0 = RingWindow.place(chunkX, CHUNKS) * 16;
+        int z0 = RingWindow.place(chunkZ, CHUNKS) * 16;
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
                 float value = UNKNOWN;

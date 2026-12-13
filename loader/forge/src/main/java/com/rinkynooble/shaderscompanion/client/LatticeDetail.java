@@ -169,7 +169,8 @@ final class LatticeDetail {
         BakedModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(state);
         ModelData data;
         try {
-            data = model.getModelData(level, pos, state, ModelData.EMPTY);
+            ModelData given = state.hasBlockEntity() ? level.getModelDataManager().getAt(pos) : null;
+            data = model.getModelData(level, pos, state, given == null ? ModelData.EMPTY : given);
         } catch (RuntimeException | LinkageError e) {
             data = ModelData.EMPTY;
         }

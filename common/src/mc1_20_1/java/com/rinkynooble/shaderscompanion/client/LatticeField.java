@@ -2,8 +2,6 @@ package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.IntBuffer;
-import java.util.Arrays;
-import net.minecraft.core.SectionPos;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
@@ -32,17 +30,15 @@ final class LatticeField {
     static final String OPEN_B = "lattice_open_b";
     private static final int SECTIONS = WIDTH / 16;
     private static final int SECTIONS_PER_FRAME = 4;
-    private static final long NONE = Long.MIN_VALUE;
 
     private static boolean available;
     private static boolean checked;
     private static ComputePass.Program program;
     private static int openA;
     private static int openB;
-    private static final long[] slotSection = new long[SECTIONS * SECTIONS * SECTIONS];
-    private static final long[] slotStamp = new long[SECTIONS * SECTIONS * SECTIONS];
-    /** Section offsets from the camera's section covering the window, nearest first. */
-    private static final int[] offsets = nearestFirst(SECTIONS / 2, SECTIONS / 2, SECTIONS / 2);
+    private static final RingWindow window = new RingWindow(SECTIONS, SECTIONS, SECTIONS);
+    /** Per slot of the window: the lattice's stamp its section was baked for. */
+    private static final long[] stamps = new long[window.cells()];
 
     private static final ComputePass pass = new ComputePass(2, 2);
 
@@ -99,8 +95,7 @@ final class LatticeField {
         }
         GL44C.glClearTexImage(openA, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
         GL44C.glClearTexImage(openB, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (IntBuffer) null);
-        Arrays.fill(slotSection, NONE);
-        Arrays.fill(slotStamp, 0L);
+        window.clear();
     }
 
     /** Deletes the field's textures (the lattice is unlinked); {@link #reset} creates them again. */
@@ -138,19 +133,18 @@ final class LatticeField {
             return;
         }
         int dispatched = 0;
-        for (int i = 0; i < offsets.length; i += 3) {
-            int x = centreX + offsets[i];
-            int y = centreY + offsets[i + 1];
-            int z = centreZ + offsets[i + 2];
-            int slot = (Math.floorMod(y, SECTIONS) * SECTIONS + Math.floorMod(z, SECTIONS)) * SECTIONS + Math.floorMod(x, SECTIONS);
+        for (int i = 0; i < window.cells(); i++) {
+            int x = centreX + window.x(i);
+            int y = centreY + window.y(i);
+            int z = centreZ + window.z(i);
             long stamp = Lattice.neighbourhoodStamp(x, y, z, cameraX, cameraY, cameraZ);
-            long key = SectionPos.asLong(x, y, z);
-            if (stamp == NONE) {
+            if (stamp == Long.MIN_VALUE) {
                 // The lattice around it isn't read yet
                 waiting++;
                 continue;
             }
-            if (slotSection[slot] == key && slotStamp[slot] == stamp) {
+            int slot = window.find(x, y, z);
+            if (slot >= 0 && stamps[slot] == stamp) {
                 ready++;
                 continue;
             }
@@ -165,8 +159,7 @@ final class LatticeField {
             GL20C.glUniform3i(program.at("u_SectionMin"), x * 16, y * 16, z * 16);
             GL20C.glUniform1f(program.at("u_Tag"), (parity + 1) / 255.0F);
             GL43C.glDispatchCompute(PROBES / SECTIONS / 8, PROBES / SECTIONS / 8, PROBES / SECTIONS / 8);
-            slotSection[slot] = key;
-            slotStamp[slot] = stamp;
+            stamps[window.take(x, y, z)] = stamp;
             dispatched++;
             ready++;
         }
@@ -198,45 +191,8 @@ final class LatticeField {
         if (!available) {
             return "openness off (" + (problem == null ? "not started" : problem) + ")";
         }
-        return String.format("openness %d of %d sections%s, %d baked last frame%s", ready, offsets.length / 3,
+        return String.format("openness %d of %d sections%s, %d baked last frame%s", ready, window.cells(),
                 waiting > 0 ? " (" + waiting + " waiting)" : "", baked,
                 pass.millis() == 0.0 ? "" : String.format(" (last bake %.2f ms GPU)", pass.millis()));
-    }
-
-    /**
-     * Section offsets from the section the window is centred on, -half to half - 1 on each axis, nearest first (x, y, z
-     * per entry; sections at the same distance keep the order of a loop over y, then z, then x). The lattice's window
-     * uses it too.
-     */
-    static int[] nearestFirst(int halfX, int halfY, int halfZ) {
-        Integer[] order = new Integer[8 * halfX * halfY * halfZ];
-        int[] all = new int[order.length * 3];
-        int n = 0;
-        for (int y = -halfY; y < halfY; y++) {
-            for (int z = -halfZ; z < halfZ; z++) {
-                for (int x = -halfX; x < halfX; x++) {
-                    all[n * 3] = x;
-                    all[n * 3 + 1] = y;
-                    all[n * 3 + 2] = z;
-                    order[n] = n;
-                    n++;
-                }
-            }
-        }
-        // Arrays.sort on objects is stable
-        Arrays.sort(order, (a, b) -> Integer.compare(distance(all, a), distance(all, b)));
-        int[] sorted = new int[all.length];
-        for (int i = 0; i < order.length; i++) {
-            System.arraycopy(all, order[i] * 3, sorted, i * 3, 3);
-        }
-        return sorted;
-    }
-
-    private static int distance(int[] all, int i) {
-        // Section centres from the window's centre, doubled to stay whole
-        int x = all[i * 3] * 2 + 1;
-        int y = all[i * 3 + 1] * 2 + 1;
-        int z = all[i * 3 + 2] * 2 + 1;
-        return x * x + y * y + z * z;
     }
 }
