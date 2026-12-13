@@ -32,6 +32,7 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL33C;
 
@@ -303,6 +304,9 @@ public final class DevRun {
     /** -PdevFov=N: the field of view for the run (restored at the end; the dev client's is 70, the user's 90). */
     private static final int DEV_FOV = Integer.getInteger("shaderscompanion.devFov", 0);
     private static int fovBefore = -1;
+    /** -PdevGlErrors: logs the GL errors of each frame, the first 20. */
+    private static final boolean GL_ERRORS = Boolean.getBoolean("shaderscompanion.devGlErrors");
+    private static int glErrors;
     /**
      * The far scene's world is kept between runs (so later runs draw the same terrain, with Chunky's chunks); the fill
      * check's is made fresh every run; every other scene's is the usual dev world.
@@ -489,6 +493,11 @@ public final class DevRun {
             // Only a frame whose start was timed (the first event can be a frame's end)
             PassProfiler.endFrame();
             GL33C.glQueryCounter(frameQueries[slot * 2 + 1], GL33C.GL_TIMESTAMP);
+            for (int error = GL_ERRORS ? GL11C.glGetError() : 0; error != 0; error = GL11C.glGetError()) {
+                if (glErrors++ < 20) {
+                    ShadersCompanion.LOGGER.error("Shaders Companion dev run: GL error {} in frame {}", Integer.toHexString(error), frameSlot);
+                }
+            }
             frameStarted = false;
             frameSlot++;
         }
@@ -5031,7 +5040,7 @@ public final class DevRun {
         }
         restoreFarStoreConfig();
         phase = -1;
-        ShadersCompanion.LOGGER.info("Shaders Companion dev run done");
+        ShadersCompanion.LOGGER.info("Shaders Companion dev run done{}", GL_ERRORS ? ", " + glErrors + " GL errors" : "");
         mc.stop();
     }
 }
