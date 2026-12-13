@@ -135,10 +135,10 @@ final class LensDrops {
     }
 
     /** The camera left a liquid that leaves drops: a fresh set on the lens. */
-    static void spawn(float viscosity, float heat, float stayed, float amount, float size) {
+    static void spawn(float viscosity, boolean glowing, float stayed, float amount, float size) {
         clear();
         thick = (float) Math.sqrt(Math.max(viscosity, 0.05F));
-        molten = heat >= 900.0F;
+        molten = glowing;
         float sizeScale = Mth.clamp(0.85F + 0.2F * (float) (Math.log(thick * thick + 1.0) / Math.log(2.0)), 0.6F, 1.6F) * size;
         int wanted = Math.min(MAX_DROPS / 2, Math.round(70.0F * amount * Mth.clamp(stayed / 0.8F, 0.3F, 1.0F)));
         for (int i = 0; i < wanted; i++) {

@@ -9,7 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -64,8 +66,12 @@ public final class Fluids {
     static final int LOOK_MOLTEN = 1;
     static final int LOOK_THICK = 2;
     private static final String[] LOOKS = {"water", "molten", "thick"};
-    /** From this temperature (kelvin) a liquid looks molten unless told otherwise. */
+    /**
+     * From this temperature (kelvin) a liquid that gives light looks molten unless told otherwise. Heat alone isn't
+     * enough: mods give acids and fuels any temperature. A molten one without light is told by its name.
+     */
     private static final float MOLTEN_HEAT = 900.0F;
+    private static final List<String> MOLTEN_NAMES = List.of("lava", "magma", "molten");
     private static final String FILE = "fluids.txt";
     /** The pack's drops on the screen and its _AMOUNT and _SIZE sliders: the mod simulates drops while it is on. */
     private static final String DROPS_OPTION = "LENS_DROPS";
@@ -76,11 +82,11 @@ public final class Fluids {
             #   fog=#rrggbb     colour you see while inside it
             #   sight=8         how far you see while inside it, in blocks
             #   glow=0.0        how much it glows, 0 to 1
-            #   heat=300        temperature in kelvin; from 900 it looks molten, and its drops glow and cool
+            #   heat=300        temperature in kelvin; from 900 a liquid that glows looks molten, and its drops glow and cool
             #   viscosity=1.0   how thick it is, times water: thicker liquids have slower, smaller waves, and drops that slide slower and stay longer
             #   waves=1.0       wave height, 0 (still) to 2
             #   drops=on        drops on the screen after you leave it (on or off)
-            #   look=auto       water (clear, reflects like water), molten (a glowing crust), thick (opaque and glossy), or auto (by its heat and whether you can see through it)
+            #   look=auto       water (clear, reflects like water), molten (a glowing crust), thick (opaque and glossy), or auto (by its heat, its glow and whether you can see through it)
             # Water and lava are set in the shader pack's own menu. Changes take effect when the shader pack is next loaded (Apply in its menu).
             # Each liquid the mod finds is added below once, commented out, with the values it read: remove the # to change them.
             """;
@@ -90,6 +96,8 @@ public final class Fluids {
     /** The slots' values (rows 1 to 4), set when a pipeline is built and uploaded on the next frame. */
     private static float[] tableRows;
     private static boolean uploadPending;
+    /** The liquids' own fog couldn't be read when the table was built. */
+    private static boolean fogsUnread;
     private static final Map<FluidType, Integer> slots = new IdentityHashMap<>();
     private static final List<Entry> entries = new ArrayList<>();
     private static FloatBuffer cameraRow;
@@ -130,7 +138,17 @@ public final class Fluids {
             if (this.look >= 0) {
                 return this.look;
             }
-            return this.heat >= MOLTEN_HEAT ? LOOK_MOLTEN : this.opacity < 0.95F ? LOOK_WATER : LOOK_THICK;
+            boolean molten = this.heat >= MOLTEN_HEAT && (this.glow > 0.0F || MOLTEN_NAMES.stream().anyMatch(this.id.getPath()::contains));
+            return molten ? LOOK_MOLTEN : this.opacity < 0.95F ? LOOK_WATER : LOOK_THICK;
+        }
+
+        boolean molten() {
+            return this.resolvedLook() == LOOK_MOLTEN;
+        }
+
+        /** The table's temperature: packs take a liquid (and its drops) from MOLTEN_HEAT on for a glowing one. */
+        float shownHeat() {
+            return this.molten() ? this.heat : Math.min(this.heat, MOLTEN_HEAT - 1.0F);
         }
 
         String line() {
@@ -183,8 +201,10 @@ public final class Fluids {
         long start = System.nanoTime();
         slots.clear();
         entries.clear();
-        // Water and lava first, then the other liquids by id, so slots stay put between runs with the same mods
-        Map<ResourceLocation, FluidType> types = new TreeMap<>();
+        // Water and lava first, then the other liquids by id, so slots stay put between runs with the same mods; those that
+        // can lie in the world before those that are only ever in tanks, in case there are more than slots
+        Set<ResourceLocation> placeable = placeable();
+        Map<ResourceLocation, FluidType> types = new TreeMap<>(Comparator.comparing((ResourceLocation id) -> !placeable.contains(id)).thenComparing(Comparator.naturalOrder()));
         for (Map.Entry<net.minecraft.resources.ResourceKey<FluidType>, FluidType> e : ForgeRegistries.FLUID_TYPES.get().getEntries()) {
             FluidType type = e.getValue();
             if (type != ForgeMod.EMPTY_TYPE.get() && type != ForgeMod.WATER_TYPE.get() && type != ForgeMod.LAVA_TYPE.get()) {
@@ -252,13 +272,7 @@ public final class Fluids {
             }
         }
 
-        float[] rows = new float[SLOTS * SLOT_ROWS * 4];
-        for (Entry entry : entries) {
-            put(rows, 0, entry.slot, entry.tint[0], entry.tint[1], entry.tint[2], entry.opacity);
-            put(rows, 1, entry.slot, entry.fog[0], entry.fog[1], entry.fog[2], entry.sight);
-            put(rows, 2, entry.slot, entry.glow, entry.heat, entry.viscosity, entry.waves);
-            put(rows, 3, entry.slot, entry.resolvedLook(), entry.drops ? 1 : 0, entry.density, 1);
-        }
+        float[] rows = rows();
         tableRows = rows;
         uploadPending = true;
         status = String.format("%d liquids in the table, %d modded liquid blocks (%d states) given ids%s%s; %.0f ms", entries.size(), blocks, states,
@@ -272,6 +286,33 @@ public final class Fluids {
         for (String problem : problems) {
             ShadersCompanion.LOGGER.warn("Shaders Companion fluids: {}", problem);
         }
+    }
+
+    /** The fluid types one of whose fluids has a block. */
+    private static Set<ResourceLocation> placeable() {
+        Set<ResourceLocation> types = new HashSet<>();
+        for (Fluid fluid : ForgeRegistries.FLUIDS.getValues()) {
+            try {
+                if (fluid.defaultFluidState().createLegacyBlock().getBlock() != Blocks.AIR) {
+                    types.add(ForgeRegistries.FLUID_TYPES.get().getKey(fluid.getFluidType()));
+                }
+            } catch (RuntimeException | LinkageError t) {
+                // Said where its block gets its ids
+            }
+        }
+        return types;
+    }
+
+    /** The table's rows 1 to 4. */
+    private static float[] rows() {
+        float[] rows = new float[SLOTS * SLOT_ROWS * 4];
+        for (Entry entry : entries) {
+            put(rows, 0, entry.slot, entry.tint[0], entry.tint[1], entry.tint[2], entry.opacity);
+            put(rows, 1, entry.slot, entry.fog[0], entry.fog[1], entry.fog[2], entry.sight);
+            put(rows, 2, entry.slot, entry.glow, entry.shownHeat(), entry.viscosity, entry.waves);
+            put(rows, 3, entry.slot, entry.resolvedLook(), entry.drops ? 1 : 0, entry.density, 1);
+        }
+        return rows;
     }
 
     private static void put(float[] rows, int row, int slot, float r, float g, float b, float a) {
@@ -304,16 +345,32 @@ public final class Fluids {
         }
         boolean translucent = source != null && ItemBlockRenderTypes.getRenderLayer(source.defaultFluidState()) == RenderType.translucent();
         entry.opacity = translucent ? Math.min(colour[3] * ((tint >>> 24) / 255.0F), 0.94F) : 1.0F;
-        // The fog the liquid gives the game, where it sets its own
-        float[] fog = null;
-        float fogEnd = -1.0F;
+        float dim = entry.molten() || entry.glow > 0.0F ? 1.0F : 0.6F;
+        for (int c = 0; c < 3; c++) {
+            entry.fog[c] = entry.tint[c] * dim;
+        }
+        entry.sight = entry.molten() ? 1.5F : translucent ? 12.0F : 3.0F;
+        readFog(entry, client);
+        entries.add(entry);
+        slots.put(type, entry.slot);
+    }
+
+    /**
+     * Takes the fog the liquid gives the game, where it sets its own. Many liquids ask the camera for its entity; a
+     * pipeline can be built before there is one, and then this is done again ({@link #readFogsAgain}).
+     */
+    private static void readFog(Entry entry, IClientFluidTypeExtensions client) {
+        ResourceLocation id = entry.id;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level != null) {
-            Camera camera = mc.gameRenderer.getMainCamera();
+        Camera camera = mc.gameRenderer.getMainCamera();
+        fogsUnread = mc.level == null || camera.getEntity() == null;
+        if (!fogsUnread) {
             try {
                 Vector3f given = client.modifyFogColor(camera, 0.0F, mc.level, mc.options.getEffectiveRenderDistance(), 0.0F, new Vector3f(-1.0F));
                 if (given != null && given.x >= 0.0F && given.y >= 0.0F && given.z >= 0.0F) {
-                    fog = new float[]{linear(given.x), linear(given.y), linear(given.z)};
+                    entry.fog[0] = linear(given.x);
+                    entry.fog[1] = linear(given.y);
+                    entry.fog[2] = linear(given.z);
                 }
             } catch (Throwable t) {
                 ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog colour from {}", id, t);
@@ -328,7 +385,7 @@ public final class Fluids {
                 client.modifyFogRender(camera, FogRenderer.FogMode.FOG_TERRAIN, far, 0.0F, 0.0F, far, oldShape);
                 float end = RenderSystem.getShaderFogEnd();
                 if (end > 0.0F && end < far * 0.5F) {
-                    fogEnd = end;
+                    entry.sight = end;
                 }
             } catch (Throwable t) {
                 ShadersCompanion.LOGGER.debug("Shaders Companion fluids: no fog distance from {}", id, t);
@@ -339,15 +396,17 @@ public final class Fluids {
                 RenderSystem.setShaderFogColor(oldColour[0], oldColour[1], oldColour[2], oldColour[3]);
             }
         }
-        boolean molten = entry.heat >= MOLTEN_HEAT;
-        if (fog == null) {
-            float dim = molten || entry.glow > 0.0F ? 1.0F : 0.6F;
-            fog = new float[]{entry.tint[0] * dim, entry.tint[1] * dim, entry.tint[2] * dim};
+    }
+
+    /** The camera has its entity now: the liquids' fog as they give it, the user's file over it, and the table once more. */
+    private static void readFogsAgain() {
+        for (Map.Entry<FluidType, Integer> slot : slots.entrySet()) {
+            readFog(entries.get(slot.getValue() - 1), IClientFluidTypeExtensions.of(slot.getKey()));
         }
-        System.arraycopy(fog, 0, entry.fog, 0, 3);
-        entry.sight = fogEnd > 0.0F ? fogEnd : molten ? 1.5F : translucent ? 12.0F : 3.0F;
-        entries.add(entry);
-        slots.put(type, entry.slot);
+        // What is wrong in the file was said when the table was built
+        readUserFile(new ArrayList<>());
+        tableRows = rows();
+        uploadPending = true;
     }
 
     /**
@@ -475,13 +534,14 @@ public final class Fluids {
                 added.append("# ").append(entry.line()).append('\n');
             }
         }
-        if (lines.isEmpty() || added.length() > 0) {
+        // (The lines hold the values read from the liquids, so not before all of them are)
+        if (!fogsUnread && (lines.isEmpty() || added.length() > 0)) {
             try {
                 Files.createDirectories(file.getParent());
                 String text = lines.isEmpty() ? HEADER + "\n" + added : String.join("\n", lines) + "\n" + added;
                 Files.writeString(file, text, StandardCharsets.UTF_8);
             } catch (IOException e) {
-                problems.add("couldn't write " + file + ": " + e);
+                ShadersCompanion.LOGGER.warn("Shaders Companion fluids: couldn't write {}", file, e);
             }
         }
     }
@@ -536,7 +596,9 @@ public final class Fluids {
             feature.stop("no table");
             return;
         }
-        CubeTextures.FLUID_TABLE.allocate(SLOTS, ROWS);
+        if (fogsUnread && camera.getEntity() != null) {
+            readFogsAgain();
+        }
         if (uploadPending) {
             uploadPending = false;
             FloatBuffer rows = MemoryUtil.memAllocFloat(tableRows.length);
@@ -585,7 +647,7 @@ public final class Fluids {
             LensDrops.clear();
             Entry left = slot == 0 && lastSlot <= entries.size() ? entries.get(lastSlot - 1) : null;
             if (left != null && drawsDrops && left.drops) {
-                LensDrops.spawn(left.viscosity, left.heat, lastSeconds, PackOptions.number(DROPS_OPTION + "_AMOUNT", 1.0F),
+                LensDrops.spawn(left.viscosity, left.shownHeat() >= MOLTEN_HEAT, lastSeconds, PackOptions.number(DROPS_OPTION + "_AMOUNT", 1.0F),
                         PackOptions.number(DROPS_OPTION + "_SIZE", 1.0F));
             }
         }
