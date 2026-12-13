@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -42,7 +43,6 @@ final class EntityCapture {
     static final int KIND_EMISSIVE = 2;
     /** The data texture's id field for entities: this bit plus entity.properties id + 1 (0 = not listed). */
     static final int ENTITY_ID_BIT = 0x8000;
-    private static final Layer SKIP = new Layer(null, -1);
     /** Logs each render type the first time it is asked for, and whether it is kept (-Dshaderscompanion.logTypes=true). */
     private static final boolean LOG_TYPES = Boolean.getBoolean("shaderscompanion.logTypes");
     /** Failures of one entity or block entity type after which it is left out for as long as the world is loaded. */
@@ -61,10 +61,6 @@ final class EntityCapture {
     private static final int MAX_LAYERS = 1024;
     private static final int MAX_TYPES = 4096;
 
-    /** A render type the views draw, and the kind it is drawn as. */
-    private record Layer(DrawnType type, int kind) {
-    }
-
     /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
     record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount) {
     }
@@ -75,9 +71,9 @@ final class EntityCapture {
      * same one.
      */
     private final Map<Object, EntitySink> sinks = new IdentityHashMap<>();
-    /** The sinks of the types the views draw, and the layer each one's vertices belong to. */
+    /** The sinks of the types the views draw. */
     private final List<EntitySink> sinkList = new ArrayList<>();
-    private final List<Layer> layers = new ArrayList<>();
+    private final LayerOrder order = new LayerOrder();
     private final Map<Object, Integer> failures = new HashMap<>();
     private final List<Entity> candidates = new ArrayList<>();
     private final List<BlockEntity> blockCandidates = new ArrayList<>();
@@ -267,7 +263,6 @@ final class EntityCapture {
             sink.out.free();
         }
         this.sinkList.clear();
-        this.layers.clear();
         this.sinks.clear();
         this.kept.clear();
     }
@@ -436,9 +431,10 @@ final class EntityCapture {
         }
     }
 
-    /** Vertex counts of every sink, so a failed entity's partial geometry can be dropped. */
+    /** Another entity comes: the vertex counts of every sink, so its geometry can be told apart, and dropped if it fails. */
     private int[] markSinks() {
         this.finishVertices();
+        this.order.nextEntity();
         int[] marks = new int[this.sinkList.size()];
         for (int i = 0; i < marks.length; i++) {
             marks[i] = this.sinkList.get(i).out.count();
@@ -474,20 +470,20 @@ final class EntityCapture {
 
     /**
      * Copies the collected vertices to {@code target} (at least {@link #vertexCount()} * STRIDE bytes) and returns the
-     * batches, opaque ones first.
+     * batches, opaque ones first, those of a kind in their {@link LayerOrder}.
      */
     List<Batch> write(ByteBuffer target) {
+        this.sinkList.sort(Comparator.comparingLong(sink -> sink.out.place));
         List<Batch> batches = new ArrayList<>();
         int vertex = 0;
         for (int kind = 0; kind <= KIND_EMISSIVE; kind++) {
-            for (int i = 0; i < this.sinkList.size(); i++) {
-                EntityVertices out = this.sinkList.get(i).out;
-                Layer layer = this.layers.get(i);
-                if (out.count() == 0 || layer.kind != kind) {
+            for (EntitySink sink : this.sinkList) {
+                EntityVertices out = sink.out;
+                if (out.count() == 0 || out.kind != kind) {
                     continue;
                 }
                 out.writeTo(target, vertex);
-                batches.add(new Batch(layer.type.texture(), kind, vertex, out.count()));
+                batches.add(new Batch(out.type.texture(), kind, vertex, out.count()));
                 vertex += out.count();
             }
         }
@@ -497,22 +493,21 @@ final class EntityCapture {
     /** Where a renderer's vertices for a render type (Minecraft's RenderType) go. */
     EntitySink sink(Object type) {
         EntitySink sink = this.sinks.get(type);
-        if (sink != null) {
-            return sink;
-        }
-        Layer layer = resolve(type);
-        if (LOG_TYPES) {
-            ShadersCompanion.LOGGER.info("Shaders Companion: render type {} {}", type, layer == SKIP ? "left out" : "kept");
-        }
-        if (layer == SKIP) {
-            sink = new EntitySink(EntityVertices.nowhere(), this);
+        if (sink == null) {
+            DrawnType drawn = RenderTypeTextures.describe(type);
+            boolean kept = drawn != null && !leftOut(drawn.name());
+            if (LOG_TYPES) {
+                ShadersCompanion.LOGGER.info("Shaders Companion: render type {} {}", type, kept ? "kept" : "left out");
+            }
+            sink = new EntitySink(kept ? new EntityVertices(drawn, kind(drawn.name())) : EntityVertices.nowhere(), this);
             this.sinks.put(type, sink);
-            return sink;
+            if (kept) {
+                this.sinkList.add(sink);
+            }
         }
-        sink = new EntitySink(new EntityVertices(layer.type.triangles(), layer.type.overlay(), layer.kind == KIND_EMISSIVE), this);
-        this.sinks.put(type, sink);
-        this.sinkList.add(sink);
-        this.layers.add(layer);
+        if (!sink.out.takesNothing()) {
+            this.order.use(sink.out);
+        }
         return sink;
     }
 
@@ -531,12 +526,6 @@ final class EntityCapture {
         }
         int id = entityIds.applyAsInt(EntityMaterials.irisId(entity.getType()));
         return id < 0 ? 0 : Math.min(id + 1, 0x3FFF);
-    }
-
-    /** What a render type draws: its texture and whether it is opaque, translucent or glowing; SKIP when the cube can't use it. */
-    private static Layer resolve(Object type) {
-        DrawnType drawn = RenderTypeTextures.describe(type);
-        return drawn == null || leftOut(drawn.name()) ? SKIP : new Layer(drawn, kind(drawn.name()));
     }
 
     /** Whether the views leave render types of this name out. */

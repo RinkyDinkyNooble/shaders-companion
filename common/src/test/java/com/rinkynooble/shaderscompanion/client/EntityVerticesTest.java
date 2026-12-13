@@ -17,7 +17,8 @@ class EntityVerticesTest {
     private final List<EntityVertices> made = new ArrayList<>();
 
     private EntityVertices vertices(boolean triangles, boolean overlay, boolean glowing) {
-        EntityVertices vertices = new EntityVertices(triangles, overlay, glowing);
+        EntityVertices vertices = new EntityVertices(new DrawnType("a type", null, triangles, overlay),
+                glowing ? EntityCapture.KIND_EMISSIVE : EntityCapture.KIND_OPAQUE);
         made.add(vertices);
         return vertices;
     }

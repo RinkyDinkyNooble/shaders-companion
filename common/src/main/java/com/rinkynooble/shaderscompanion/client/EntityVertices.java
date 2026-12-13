@@ -6,7 +6,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * The vertices of one layer of the collected entities, quad after quad in the layout cube_entity.vsh reads, in native memory
- * that grows with them. A layer without memory ({@link #nowhere}) drops what it is given.
+ * that grows with them: every entity's that draws with one render type. A layer without memory ({@link #nowhere}) drops
+ * what it is given.
  */
 final class EntityVertices {
     /**
@@ -22,31 +23,39 @@ final class EntityVertices {
     /** What cube_entity.vsh is told of this. */
     static final String DEFINES = "#define GLOWS " + GLOWS + "u\n#define OVERLAY_SHIFT " + OVERLAY_SHIFT + "u\n#define RED_OVERLAY " + RED_OVERLAY + "u\n";
 
+    final DrawnType type;
+    /** {@link EntityCapture#KIND_OPAQUE} and the others. */
+    final int kind;
+    /** Where the layer stands among the others, 0 before its first use ({@link LayerOrder}). */
+    long place;
+    /** The vertices come as triangles: each is kept as a quad whose last corner is there twice. */
     private final boolean triangles;
     private final boolean overlay;
+    /** Fully lit, whatever light the vertices have. */
     private final boolean glowing;
     private ByteBuffer data;
     private int count;
 
-    /**
-     * @param triangles the vertices come as triangles: each is kept as a quad whose last corner is there twice
-     * @param overlay   the vertices' overlay counts ({@link DrawnType#overlay})
-     * @param glowing   the layer glows (a spider's eyes): fully lit, whatever light its vertices have
-     */
-    EntityVertices(boolean triangles, boolean overlay, boolean glowing) {
-        this(triangles, overlay, glowing, MemoryUtil.memAlloc(STRIDE * 1024));
+    EntityVertices(DrawnType type, int kind) {
+        this(type, kind, MemoryUtil.memAlloc(STRIDE * 1024));
     }
 
-    private EntityVertices(boolean triangles, boolean overlay, boolean glowing, ByteBuffer data) {
-        this.triangles = triangles;
-        this.overlay = overlay;
-        this.glowing = glowing;
+    private EntityVertices(DrawnType type, int kind, ByteBuffer data) {
+        this.type = type;
+        this.kind = kind;
+        this.triangles = type != null && type.triangles();
+        this.overlay = type != null && type.overlay();
+        this.glowing = kind == EntityCapture.KIND_EMISSIVE;
         this.data = data;
     }
 
     /** For render types the views leave out. */
     static EntityVertices nowhere() {
-        return new EntityVertices(false, false, false, null);
+        return new EntityVertices(null, EntityCapture.KIND_OPAQUE, null);
+    }
+
+    boolean takesNothing() {
+        return this.data == null;
     }
 
     /**
