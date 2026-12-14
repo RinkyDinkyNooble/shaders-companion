@@ -70,7 +70,8 @@ final class RenderTypeTextures {
             Identifier texture = texture(type);
             return texture == null || name.contains("glint") && texture.getPath().contains("enchanted_glint") || isBeamShell(name, type, texture) ? null
                     : new DrawnType(name, new GameTexture(texture), EntityDraw.triangles(type), type.format() != DefaultVertexFormat.BLOCK);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // A mod's own render type that can't answer
             return null;
         }
     }

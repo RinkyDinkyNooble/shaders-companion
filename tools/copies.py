@@ -100,7 +100,7 @@ def missing(main, copy, level):
     changed this copy too: then it is most likely in it already.
     """
     out = []
-    in_copy = git("log", "--format=%h", f"{level}..HEAD", "--", copy.path).split()
+    in_copy = git("log", "--follow", "--format=%h", f"{level}..HEAD", "--", copy.path).split()
     for entry in git("log", "--follow", "--numstat", "--format=%x00%h %ad %s", "--date=short", f"{level}..HEAD", "--", main.path).split("\0")[1:]:
         title, *rest = entry.strip().splitlines()
         numbers = [line.split("\t")[:2] for line in rest if "\t" in line]
