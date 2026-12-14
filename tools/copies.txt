@@ -36,7 +36,7 @@ common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/AoFaceDataMixi
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/LightDataAccessMixin.java | 46b9d9e02
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/ShadowCullingMixin.java | 46b9d9e02
 common/src/mc1_21_1up/resources/assets/shaderscompanion/materials/vanilla.json | 46b9d9e02
-common/src/mc1_21_1up/resources/assets/shaderscompanion/shaders/cube_terrain.fsh | 46b9d9e02
+common/src/mc1_21_1up/resources/assets/shaderscompanion/shaders/cube_terrain.fsh | 8c9829128
 common/src/mc1_21_1up/resources/assets/shaderscompanion/shaders/cube_terrain.vsh | 46b9d9e02
 common/src/mc1_21_1up/resources/pack.mcmeta | 46b9d9e02
 common/src/mc26_1/java/com/rinkynooble/shaderscompanion/client/gl/GlCalls.java | 46b9d9e02
