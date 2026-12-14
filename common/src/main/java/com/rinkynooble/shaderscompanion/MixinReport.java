@@ -64,8 +64,16 @@ public final class MixinReport {
         mixins.putIfAbsent(key(mixinClassName, targetClassName), Boolean.FALSE);
     }
 
-    private static String key(String mixinClassName, String targetClassName) {
-        return mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1) + " into " + targetClassName.substring(targetClassName.lastIndexOf('.') + 1);
+    /**
+     * A mixin and its target by their simple names. Mixin names a target given as text with slashes before it applies the
+     * mixin (as the refmap has it) and with dots after.
+     */
+    static String key(String mixinClassName, String targetClassName) {
+        return simpleName(mixinClassName) + " into " + simpleName(targetClassName);
+    }
+
+    private static String simpleName(String className) {
+        return className.substring(Math.max(className.lastIndexOf('.'), className.lastIndexOf('/')) + 1);
     }
 
     public static synchronized void log(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
@@ -79,8 +87,8 @@ public final class MixinReport {
             }
             return false;
         });
-        String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
-        String target = targetClassName.substring(targetClassName.lastIndexOf('.') + 1);
+        String mixin = simpleName(mixinClassName);
+        String target = simpleName(targetClassName);
         List<String> handlers = new ArrayList<>();
         try {
             for (MethodNode method : mixinInfo.getClassNode(0).methods) {
