@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.SodiumTerrain;
+import com.rinkynooble.shaderscompanion.client.view.SodiumTerrain;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 import org.spongepowered.asm.mixin.Mixin;

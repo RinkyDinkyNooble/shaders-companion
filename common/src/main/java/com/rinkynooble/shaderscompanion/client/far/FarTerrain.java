@@ -1,9 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.ClientCalls;
-import com.rinkynooble.shaderscompanion.client.Config;
-import com.rinkynooble.shaderscompanion.client.FarTextures;
-import com.rinkynooble.shaderscompanion.client.Feature;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.nio.file.Path;

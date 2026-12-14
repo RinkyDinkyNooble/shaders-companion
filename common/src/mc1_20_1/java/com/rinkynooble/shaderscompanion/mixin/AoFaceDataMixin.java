@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.CornerLight;
-import com.rinkynooble.shaderscompanion.client.LightLeaks;
+import com.rinkynooble.shaderscompanion.client.light.CornerLight;
+import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
 import me.jellysquid.mods.sodium.client.model.light.data.LightDataAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;

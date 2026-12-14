@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.Fog;
+import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.core.particles.ParticleOptions;

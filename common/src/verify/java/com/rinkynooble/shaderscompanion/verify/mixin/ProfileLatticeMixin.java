@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.verify.mixin;
 
-import com.rinkynooble.shaderscompanion.client.Lattice;
+import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.verify.PassProfiler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

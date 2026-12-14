@@ -4,7 +4,8 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.HudCanvas;
+import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
+import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import com.rinkynooble.shaderscompanion.far.net.FarPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
@@ -14,13 +15,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
-import net.neoforged.neoforge.event.TagsUpdatedEvent;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
-import net.neoforged.neoforge.network.registration.HandlerThread;
-import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 
 /** NeoForge's client events, wired to the shared client handlers ({@link ClientInit}). */
 final class NeoForgeClient {

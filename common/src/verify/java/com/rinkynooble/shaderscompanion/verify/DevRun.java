@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.verify;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.CubeView;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

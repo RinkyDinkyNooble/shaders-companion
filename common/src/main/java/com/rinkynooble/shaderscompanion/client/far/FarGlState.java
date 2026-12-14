@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Gl;
-import com.rinkynooble.shaderscompanion.client.GlState;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.GlState;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL30C;

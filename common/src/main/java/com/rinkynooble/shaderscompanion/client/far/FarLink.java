@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.ClientCalls;
-import com.rinkynooble.shaderscompanion.client.Config;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.far.ColumnWire;

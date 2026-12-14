@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.rinkynooble.shaderscompanion.client.Frame;
 import com.rinkynooble.shaderscompanion.client.FrameHook;
+import com.rinkynooble.shaderscompanion.client.game.Frame;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

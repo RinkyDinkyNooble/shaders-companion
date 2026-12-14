@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.DoorLight;
-import com.rinkynooble.shaderscompanion.client.Lattice;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
+import com.rinkynooble.shaderscompanion.client.light.DoorLight;
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;

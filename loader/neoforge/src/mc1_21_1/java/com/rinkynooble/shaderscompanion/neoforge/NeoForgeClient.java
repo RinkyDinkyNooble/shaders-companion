@@ -4,7 +4,7 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.HudCanvas;
+import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;

@@ -2,12 +2,11 @@ package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.FarTextures;
-import com.rinkynooble.shaderscompanion.client.Frame;
-import com.rinkynooble.shaderscompanion.client.Gl;
-import com.rinkynooble.shaderscompanion.client.GlState;
-import com.rinkynooble.shaderscompanion.client.Program;
-import com.rinkynooble.shaderscompanion.client.Shaders;
+import com.rinkynooble.shaderscompanion.client.game.Frame;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.GlState;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;

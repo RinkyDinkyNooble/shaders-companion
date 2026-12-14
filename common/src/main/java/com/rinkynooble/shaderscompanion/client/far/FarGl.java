@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
 import org.lwjgl.opengl.ARBClipControl;
 import org.lwjgl.opengl.ARBIndirectParameters;
 import org.lwjgl.opengl.GL;

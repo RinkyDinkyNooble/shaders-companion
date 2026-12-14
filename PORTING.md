@@ -27,13 +27,13 @@ Take the first of these that works:
 | `compat/LevelCalls` | ids, tags, registries, biomes, heights, chunks, block states; also on a dedicated server |
 | `compat/ServerCalls` | players, the host, who may use a command, a player's view |
 | `compat/ChunkCoords`, `compat/Nbt`, `compat/ChunkFormat` | chunk positions, saved data, how a chunk is stored |
-| `client/ClientCalls` | the camera, the clock, the chat, pictures, the screen |
-| `client/Frame` | this frame's projection, fog colour, sun and daylight |
-| `client/BlockModels`, `client/LightCalls`, `client/far/TintProviders` | a block's quads, light and tint |
-| `client/ItemCalls`, `client/EntitySink`, `client/EntityDraw` | what an item is made of; the vertices of mobs, and drawing them |
-| `client/GlCalls`, `client/GameTexture`, `client/RenderTypeTextures`, `client/HudCanvas` | GL state, the game's textures, what a render type draws with, the HUD |
-| `client/ShaderLoader` | Oculus or Iris |
-| `client/SodiumTerrain`, `client/SodiumAccess` | Embeddium's or Sodium's chunk meshes |
+| `client/game/ClientCalls` | the camera, the clock, the chat, pictures, the screen |
+| `client/game/Frame` | this frame's projection, fog colour, sun and daylight |
+| `client/game/BlockModels`, `client/game/LightCalls`, `client/far/TintProviders` | a block's quads, light and tint |
+| `client/material/ItemCalls`, `client/view/EntitySink`, `client/view/EntityDraw` | what an item is made of; the vertices of mobs, and drawing them |
+| `client/gl/GlCalls`, `client/view/GameTexture`, `client/view/RenderTypeTextures`, `client/hud/HudCanvas` | GL state, the game's textures, what a render type draws with, the HUD |
+| `client/far/ShaderLoader` | Oculus or Iris |
+| `client/view/SodiumTerrain`, `client/view/SodiumAccess` | Embeddium's or Sodium's chunk meshes |
 | `platform/Platform`, `platform/ClientPlatform`, `platform/Network`, `platform/Liquid` | the mod loader: an interface in `common`, its implementation in `loader/<loader>` |
 
 Rules that keep them small:

@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.DoorLight;
+import com.rinkynooble.shaderscompanion.client.light.DoorLight;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.lighting.LightEngine;
 import org.spongepowered.asm.mixin.Mixin;

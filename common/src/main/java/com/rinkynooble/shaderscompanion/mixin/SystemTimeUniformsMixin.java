@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.Fog;
-import com.rinkynooble.shaderscompanion.client.WorldClock;
+import com.rinkynooble.shaderscompanion.client.fog.Fog;
+import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import net.irisshaders.iris.gl.uniform.FloatSupplier;
 import net.irisshaders.iris.gl.uniform.UniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;

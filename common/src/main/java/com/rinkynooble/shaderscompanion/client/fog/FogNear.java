@@ -1,0 +1,345 @@
+package com.rinkynooble.shaderscompanion.client.fog;
+
+import com.rinkynooble.shaderscompanion.client.gl.ComputePass;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.PixelTransfer;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
+import com.rinkynooble.shaderscompanion.client.gl.Texture3D;
+import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
+import com.rinkynooble.shaderscompanion.client.world.RingWindow;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Locale;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
+import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL42C;
+import org.lwjgl.opengl.GL43C;
+import org.lwjgl.opengl.GL44C;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * The fog's near field (API.md, "Fog", {@code fog_near}): a texel per block in a window of up to {@link #MAX_WIDTH} x
+ * {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, made from the lattice by a compute shader of the mod's own
+ * ({@code fog_near.csh}): sky light, lamp light, how much outside air reaches the block, and whether it holds air at all.
+ * Outside air is judged by the way it takes ({@link #passage}): a cave's mouth lets all of it in, a door or a gap in a
+ * window frame only a part.
+ * It belongs to the world: a texel changes when blocks or light near it do, never because the camera moved or turned, so
+ * fog read from it is the same from inside a cave and from in front of it. A changed section and its neighbours get
+ * {@link #PASSES} passes, one a frame at most, so fog takes a fraction of a second to come in through an opened door.
+ * An error here takes only the field away ({@link #feature}), and the flow made from it: the fog's info then has none.
+ */
+final class FogNear {
+    static final String NAME = "fog_near";
+    static final int MAX_WIDTH = 128;
+    static final int HEIGHT = 128;
+    /** Passes after a change: outside air reaches 16 blocks in, and what a closed door cut off takes as many to go. */
+    private static final int PASSES = 24;
+    private static final int FIRST_PER_FRAME = 64;
+    private static final int PASSES_PER_FRAME = 48;
+
+    private static final Feature feature = new Feature("World-Space Fog's near field", FogNear::free);
+    private static final String[] STAGES = {"STAGE_PASSAGE", "STAGE_SPREAD"};
+    private static final int PASSAGE = 0;
+    private static final int SPREAD = 1;
+    private static final Program[] programs = new Program[STAGES.length];
+    private static final ComputePass pass = new ComputePass(3, 1);
+
+    private static int texture;
+    /** How wide the way through each block is and how far its lower faces are open (fog_near.csh, STAGE_PASSAGE; R32UI). */
+    private static int passage;
+    private static int width;
+    /** The window's sections, null while the field isn't kept. */
+    private static RingWindow window;
+    private static int sections;
+    private static int minX;
+    private static int minY;
+    private static int minZ;
+    private static final int SECTIONS_Y = HEIGHT / 16;
+    /** Per slot of the window: how many passes its section still gets. */
+    private static int[] passesLeft;
+    /** Per slot: its passages are to be worked out again before its next pass. */
+    private static boolean[] stale;
+    private static int cursor;
+    /** The sections new in this frame (x, y, z each), and whether any of it has reached OpenGL. */
+    private static final int[] arrivals = new int[FIRST_PER_FRAME * 3];
+    private static boolean began;
+
+    private static int settled;
+    private static int dispatched;
+
+    private FogNear() {
+    }
+
+    /** At startup (render thread): one texel of open air, so a pack that binds it early reads something sane. */
+    static void placeholder() {
+        texture = Texture3D.placeholder(GL11C.GL_RGBA8, GL11C.GL_REPEAT, 255, 0, 255, 255);
+    }
+
+    static int texture() {
+        return texture;
+    }
+
+    static int passageTexture() {
+        return passage;
+    }
+
+    /** The window's width in blocks while the field is kept, else 0. */
+    static int width() {
+        return width;
+    }
+
+    /** The lattice starts over (a new world, another size): so does the field. */
+    static void reset() {
+        if (window != null) {
+            window.clear();
+            Arrays.fill(passesLeft, 0);
+        }
+    }
+
+    /** The fog isn't kept, nor is the field. */
+    static void release() {
+        feature.stop("the fog isn't kept");
+    }
+
+    /** The window goes, its video memory with it. */
+    private static void free() {
+        if (width != 0) {
+            width = 0;
+            window = null;
+            Gl.deleteTexture(texture);
+            Gl.deleteTexture(passage);
+            passage = 0;
+            placeholder();
+        }
+    }
+
+    /**
+     * The lattice uploaded a section whose blocks or light changed: it and what lies around it settle again. A passage is
+     * made from the blocks up to 2 away along one axis, so only those of the section and its six face neighbours change.
+     */
+    static void sectionChanged(int x, int y, int z) {
+        if (window == null) {
+            return;
+        }
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    int slot = window.find(x + dx, y + dy, z + dz);
+                    if (slot >= 0) {
+                        passesLeft[slot] = PASSES;
+                        stale[slot] |= Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void allocate(int newWidth) {
+        width = newWidth;
+        sections = width / 16;
+        window = new RingWindow(sections, SECTIONS_Y, sections);
+        passesLeft = new int[window.cells()];
+        stale = new boolean[window.cells()];
+        cursor = 0;
+        Gl.deleteTexture(texture);
+        Gl.deleteTexture(passage);
+        texture = Texture3D.storage(GL11C.GL_RGBA8, width, HEIGHT, width, GL11C.GL_LINEAR, GL11C.GL_REPEAT);
+        passage = Texture3D.storage(GL30C.GL_R32UI, width, HEIGHT, width, GL11C.GL_NEAREST, GL11C.GL_REPEAT);
+        ByteBuffer open = MemoryUtil.memAlloc(4);
+        try {
+            open.put((byte) -1).put((byte) 0).put((byte) -1).put((byte) -1).flip();
+            GL44C.glClearTexImage(texture, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, open);
+            GL44C.glClearTexImage(passage, 0, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, (ByteBuffer) null);
+        } finally {
+            MemoryUtil.memFree(open);
+        }
+    }
+
+    /**
+     * Each frame after the lattice's update (render thread), with the camera's section: first passes for sections new in
+     * the window, nearest first, then passes for those still settling, in turn.
+     */
+    static void update(int cameraX, int cameraY, int cameraZ) {
+        String why = Lattice.kept() ? ComputePass.missing() : "waiting for the lattice";
+        if (why != null) {
+            feature.stop(why);
+            return;
+        }
+        feature.run(() -> work(cameraX, cameraY, cameraZ));
+    }
+
+    private static void work(int cameraX, int cameraY, int cameraZ) {
+        for (int i = 0; i < STAGES.length; i++) {
+            if (programs[i] == null) {
+                programs[i] = ComputePass.program("fog_near " + STAGES[i], "fog_near.csh", "#define " + STAGES[i] + "\n" + Shaders.source("lattice_air.glsl"));
+            }
+        }
+        int wanted = Math.min(MAX_WIDTH, Lattice.width());
+        if (wanted != width) {
+            allocate(wanted);
+            feature.link();
+        }
+        minX = (cameraX - sections / 2) * 16;
+        minY = (cameraY - SECTIONS_Y / 2) * 16;
+        minZ = (cameraZ - sections / 2) * 16;
+        began = false;
+        try {
+            dispatched = passages(cameraX, cameraY, cameraZ) + settle(cameraX, cameraY, cameraZ);
+        } finally {
+            if (began) {
+                GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT | GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+                pass.stopTimer();
+                pass.end();
+            }
+        }
+    }
+
+    /**
+     * The passages of the sections new in the window and of the changed ones, before any pass reads them, then the new ones'
+     * first pass. How many of both.
+     */
+    private static int passages(int cameraX, int cameraY, int cameraZ) {
+        int arrived = 0;
+        int passages = 0;
+        settled = 0;
+        for (int i = 0; i < window.cells(); i++) {
+            int x = cameraX + window.x(i);
+            int y = cameraY + window.y(i);
+            int z = cameraZ + window.z(i);
+            int slot = window.find(x, y, z);
+            boolean known = slot >= 0;
+            if (known && !stale[slot]) {
+                settled += passesLeft[slot] == 0 ? 1 : 0;
+                continue;
+            }
+            if (passages >= FIRST_PER_FRAME || !known && !Lattice.holds(x, y, z)) {
+                continue;
+            }
+            begin();
+            dispatch(PASSAGE, x, y, z);
+            passages++;
+            if (!known) {
+                slot = window.take(x, y, z);
+                passesLeft[slot] = PASSES;
+                arrivals[arrived * 3] = x;
+                arrivals[arrived * 3 + 1] = y;
+                arrivals[arrived * 3 + 2] = z;
+                arrived++;
+            }
+            stale[slot] = false;
+        }
+        if (passages > 0) {
+            GL42C.glMemoryBarrier(GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
+        }
+        if (arrived > 0) {
+            stage(SPREAD);
+            programs[SPREAD].set("u_First", 1);
+            for (int i = 0; i < arrived; i++) {
+                dispatch(SPREAD, arrivals[i * 3], arrivals[i * 3 + 1], arrivals[i * 3 + 2]);
+                if (Lattice.width() > width) {
+                    // (The lattice had it already, so nothing tells the sections beside it)
+                    settleBeside(arrivals[i * 3], arrivals[i * 3 + 1], arrivals[i * 3 + 2]);
+                }
+            }
+            GL42C.glMemoryBarrier(GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+        }
+        return passages + arrived;
+    }
+
+    /** A pass for the sections that still settle, in turn, within the frame's budget. How many. */
+    private static int settle(int cameraX, int cameraY, int cameraZ) {
+        int count = window.cells();
+        int passes = 0;
+        int start = cursor;
+        for (int k = 0; k < count && passes < PASSES_PER_FRAME; k++) {
+            int i = (start + k) % count;
+            int x = cameraX + window.x(i);
+            int y = cameraY + window.y(i);
+            int z = cameraZ + window.z(i);
+            int slot = window.find(x, y, z);
+            if (slot < 0 || passesLeft[slot] == 0 || stale[slot]) {
+                continue;
+            }
+            begin();
+            if (passes == 0) {
+                stage(SPREAD);
+                programs[SPREAD].set("u_First", 0);
+            }
+            dispatch(SPREAD, x, y, z);
+            passesLeft[slot]--;
+            passes++;
+            cursor = (i + 1) % count;
+        }
+        return passes;
+    }
+
+    private static void settleBeside(int x, int y, int z) {
+        for (int axis = 0; axis < 3; axis++) {
+            for (int way = -1; way <= 1; way += 2) {
+                int slot = window.find(x + (axis == 0 ? way : 0), y + (axis == 1 ? way : 0), z + (axis == 2 ? way : 0));
+                if (slot >= 0) {
+                    passesLeft[slot] = PASSES;
+                }
+            }
+        }
+    }
+
+    private static void dispatch(int stage, int x, int y, int z) {
+        programs[stage].set("u_SectionMin", x * 16, y * 16, z * 16);
+        GL43C.glDispatchCompute(2, 2, 2);
+    }
+
+    /** Uses a stage's program with what it reads and writes. */
+    private static void stage(int stage) {
+        programs[stage].use();
+        windows(programs[stage]);
+        ComputePass.textures(Lattice.cellsTexture(), Lattice.airTexture(), stage == PASSAGE ? Lattice.shapeTexture() : passage);
+        if (stage == PASSAGE) {
+            ComputePass.image(0, passage, GL15C.GL_WRITE_ONLY, GL30C.GL_R32UI);
+        } else {
+            ComputePass.image(0, texture, GL15C.GL_READ_WRITE, GL11C.GL_RGBA8);
+        }
+    }
+
+    /** The uniforms of lattice_air.glsl, for the program in use: where the lattice and the near field are. */
+    static void windows(Program program) {
+        Lattice.uniforms(program);
+        program.set("u_NearMin", minX, minY, minZ);
+        program.set("u_NearSize", width, HEIGHT, width);
+    }
+
+    /** Before the frame's first work; {@link #update} ends it. */
+    private static void begin() {
+        if (!began) {
+            began = true;
+            pass.begin();
+            stage(PASSAGE);
+            pass.startTimer();
+        }
+    }
+
+    static String status() {
+        return feature.off() != null ? "near field off (" + feature.off() + ")" : String.format(Locale.ROOT, "near field %d x %d x %d, %d of %d sections settled, %d passes last frame (last %.2f ms GPU, most %.2f)",
+                width, HEIGHT, width, settled, window.cells(), dispatched, pass.millis(), pass.millisMost());
+    }
+
+    /** For the status command: the texel of a block, {sky, lamp, air, open} in 0 to 255, read back from the GPU; null without a field. */
+    static int[] valuesAt(int x, int y, int z) {
+        if (width == 0) {
+            return null;
+        }
+        ByteBuffer out = MemoryUtil.memAlloc(width * HEIGHT * width * 4);
+        try (PixelTransfer transfer = PixelTransfer.save3D()) {
+            GL11C.glBindTexture(GL12C.GL_TEXTURE_3D, texture);
+            GL11C.glGetTexImage(GL12C.GL_TEXTURE_3D, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, out);
+            int i = (((z & (width - 1)) * HEIGHT + (y & (HEIGHT - 1))) * width + (x & (width - 1))) * 4;
+            return new int[]{out.get(i) & 255, out.get(i + 1) & 255, out.get(i + 2) & 255, out.get(i + 3) & 255};
+        } finally {
+            MemoryUtil.memFree(out);
+        }
+    }
+}

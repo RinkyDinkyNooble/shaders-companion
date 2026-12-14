@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.CaptureBufferSource;
+import com.rinkynooble.shaderscompanion.client.view.CaptureBufferSource;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderBuffers;
 import org.spongepowered.asm.mixin.Mixin;

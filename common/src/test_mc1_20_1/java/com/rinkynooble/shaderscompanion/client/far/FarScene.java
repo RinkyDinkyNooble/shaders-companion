@@ -1,9 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.rinkynooble.shaderscompanion.client.Config;
-import com.rinkynooble.shaderscompanion.client.FarTextures;
-import com.rinkynooble.shaderscompanion.client.StagingRing;
+import com.rinkynooble.shaderscompanion.client.gl.StagingRing;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.lang.reflect.Field;
 import java.nio.file.Files;

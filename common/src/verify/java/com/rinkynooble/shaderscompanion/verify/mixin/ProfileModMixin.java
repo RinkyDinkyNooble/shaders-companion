@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.verify.mixin;
 
-import com.rinkynooble.shaderscompanion.client.CubeView;
+import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import com.rinkynooble.shaderscompanion.verify.PassProfiler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,12 +20,12 @@ public abstract class ProfileModMixin {
         PassProfiler.mark("mod cube faces");
     }
 
-    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/MirrorView;draw(Lnet/minecraft/world/phys/Vec3;Lcom/rinkynooble/shaderscompanion/client/SodiumTerrain;Z)V"))
+    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/view/MirrorView;draw(Lnet/minecraft/world/phys/Vec3;Lcom/rinkynooble/shaderscompanion/client/view/SodiumTerrain;Z)V"))
     private static void shaderscompanion$mirror(CallbackInfo ci) {
         PassProfiler.mark("mod mirror planes");
     }
 
-    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/GpuTimer;end()V", ordinal = 0))
+    @Inject(method = "drawViews", at = @At(value = "INVOKE", target = "Lcom/rinkynooble/shaderscompanion/client/view/GpuTimer;end()V", ordinal = 0))
     private static void shaderscompanion$info(CallbackInfo ci) {
         PassProfiler.mark("mod info textures, state restore");
     }

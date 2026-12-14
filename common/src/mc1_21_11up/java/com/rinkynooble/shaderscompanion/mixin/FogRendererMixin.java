@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;

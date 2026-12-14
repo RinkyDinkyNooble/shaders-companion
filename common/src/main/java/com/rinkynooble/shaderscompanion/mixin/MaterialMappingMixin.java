@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.PipelineIds;
+import com.rinkynooble.shaderscompanion.client.material.PipelineIds;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.irisshaders.iris.shaderpack.materialmap.BlockMaterialMapping;
 import net.minecraft.world.level.block.state.BlockState;

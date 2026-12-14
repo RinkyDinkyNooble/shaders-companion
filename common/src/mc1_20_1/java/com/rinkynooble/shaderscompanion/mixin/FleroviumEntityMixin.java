@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.rinkynooble.shaderscompanion.client.Config;
-import com.rinkynooble.shaderscompanion.client.EmissiveParts;
+import com.rinkynooble.shaderscompanion.client.material.EmissiveParts;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import me.jellysquid.mods.sodium.client.render.immediate.model.EntityRenderer;
 import net.caffeinemc.mods.sodium.api.vertex.buffer.VertexBufferWriter;
 import net.minecraft.client.model.geom.ModelPart;

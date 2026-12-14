@@ -25,7 +25,7 @@ final class FarBlockFilter {
     /** The config's list (farHiddenBlocks), or none when it can't be read. */
     static FarBlockFilter fromConfig() {
         try {
-            return new FarBlockFilter(com.rinkynooble.shaderscompanion.client.Config.FAR_HIDDEN_BLOCKS.get());
+            return new FarBlockFilter(com.rinkynooble.shaderscompanion.client.settings.Config.FAR_HIDDEN_BLOCKS.get());
         } catch (RuntimeException e) {
             return new FarBlockFilter(List.of());
         }

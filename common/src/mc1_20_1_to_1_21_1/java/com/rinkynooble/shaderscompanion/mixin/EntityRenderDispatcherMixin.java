@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.rinkynooble.shaderscompanion.client.EntityMaterials;
+import com.rinkynooble.shaderscompanion.client.material.EntityMaterials;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;

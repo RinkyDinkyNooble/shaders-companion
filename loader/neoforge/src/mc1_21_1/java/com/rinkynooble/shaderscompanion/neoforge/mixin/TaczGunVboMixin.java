@@ -2,7 +2,7 @@ package com.rinkynooble.shaderscompanion.neoforge.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.CaptureBufferSource;
+import com.rinkynooble.shaderscompanion.client.view.CaptureBufferSource;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;

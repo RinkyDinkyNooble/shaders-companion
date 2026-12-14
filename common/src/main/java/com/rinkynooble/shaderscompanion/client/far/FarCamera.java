@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
 
 /**
  * Where the far terrain is seen from and the settings its levels come from: a frame's camera for the GPU's selection,

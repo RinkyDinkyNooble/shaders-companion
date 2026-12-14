@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Feature;
-import com.rinkynooble.shaderscompanion.client.GpuReadback;
-import com.rinkynooble.shaderscompanion.client.Program;
+import com.rinkynooble.shaderscompanion.client.gl.GpuReadback;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;

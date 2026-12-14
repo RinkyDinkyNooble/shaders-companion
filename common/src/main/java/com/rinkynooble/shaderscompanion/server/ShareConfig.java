@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.server;
 
-import java.util.List;
 import com.rinkynooble.shaderscompanion.config.ConfigSpec;
+import java.util.List;
 
 /**
  * The server's far terrain sharing settings, saved in config/shaderscompanion-common.toml (a dedicated server's, or the

@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Program;
-import com.rinkynooble.shaderscompanion.client.Shaders;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL43C;

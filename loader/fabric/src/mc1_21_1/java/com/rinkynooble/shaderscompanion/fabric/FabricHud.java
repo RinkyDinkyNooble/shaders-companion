@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
-import com.rinkynooble.shaderscompanion.client.HudCanvas;
+import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 

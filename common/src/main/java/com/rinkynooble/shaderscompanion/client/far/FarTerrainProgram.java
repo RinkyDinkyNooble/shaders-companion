@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Program;
-import com.rinkynooble.shaderscompanion.client.Shaders;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
 import org.lwjgl.opengl.GL20C;
 
 /** The programs that draw the far terrain's surfaces ({@code far_terrain.vsh} with a fragment shader) and what they all are told. */

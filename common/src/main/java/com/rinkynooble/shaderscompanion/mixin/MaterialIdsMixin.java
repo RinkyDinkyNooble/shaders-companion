@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.EntityMaterials;
-import com.rinkynooble.shaderscompanion.client.ItemMaterials;
+import com.rinkynooble.shaderscompanion.client.material.EntityMaterials;
+import com.rinkynooble.shaderscompanion.client.material.ItemMaterials;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;

@@ -1,12 +1,11 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.Config;
-import com.rinkynooble.shaderscompanion.client.Feature;
-import com.rinkynooble.shaderscompanion.client.GarbageTime;
-import com.rinkynooble.shaderscompanion.client.Gl;
-import com.rinkynooble.shaderscompanion.client.GpuMemory;
-import com.rinkynooble.shaderscompanion.client.StagingRing;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.gl.StagingRing;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import org.lwjgl.opengl.GL11C;

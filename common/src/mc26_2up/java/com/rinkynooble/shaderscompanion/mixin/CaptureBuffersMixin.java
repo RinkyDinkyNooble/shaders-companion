@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.rinkynooble.shaderscompanion.client.CaptureBufferSource;
+import com.rinkynooble.shaderscompanion.client.view.CaptureBufferSource;
 import net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.spongepowered.asm.mixin.Mixin;

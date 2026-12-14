@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.GpuMemory;
-import com.rinkynooble.shaderscompanion.client.GpuReadback;
+import com.rinkynooble.shaderscompanion.client.gl.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.gl.GpuReadback;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL30C;

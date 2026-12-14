@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

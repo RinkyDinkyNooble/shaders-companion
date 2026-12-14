@@ -2,12 +2,12 @@ package com.rinkynooble.shaderscompanion.forge;
 
 import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.rinkynooble.shaderscompanion.client.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.ClientCommands;
 import com.rinkynooble.shaderscompanion.client.ClientInit;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
-import com.rinkynooble.shaderscompanion.client.HudCanvas;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;

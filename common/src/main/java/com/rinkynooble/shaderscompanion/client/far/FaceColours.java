@@ -1,8 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.BlockModels;
-import com.rinkynooble.shaderscompanion.client.BlockModels.Quad;
-import com.rinkynooble.shaderscompanion.client.Fluids;
+import com.rinkynooble.shaderscompanion.client.game.BlockModels;
+import com.rinkynooble.shaderscompanion.client.game.BlockModels.Quad;
+import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;

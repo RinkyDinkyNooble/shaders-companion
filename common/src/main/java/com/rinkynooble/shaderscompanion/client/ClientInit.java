@@ -1,7 +1,20 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.cloud.Clouds;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.client.fog.Fog;
+import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.gl.Backend;
+import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
+import com.rinkynooble.shaderscompanion.client.light.DoorLight;
+import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
+import com.rinkynooble.shaderscompanion.client.material.PipelineIds;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
+import com.rinkynooble.shaderscompanion.client.settings.LiveSettings;
+import com.rinkynooble.shaderscompanion.client.view.CubeView;
+import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
 import com.rinkynooble.shaderscompanion.server.ShareConfig;
 import net.minecraft.client.Minecraft;

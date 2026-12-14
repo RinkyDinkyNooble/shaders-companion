@@ -1,12 +1,11 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
-import com.rinkynooble.shaderscompanion.client.Config;
-import com.rinkynooble.shaderscompanion.client.FarTextures;
-import com.rinkynooble.shaderscompanion.client.Feature;
-import com.rinkynooble.shaderscompanion.client.Gl;
-import com.rinkynooble.shaderscompanion.client.GpuMemory;
-import com.rinkynooble.shaderscompanion.client.Program;
-import com.rinkynooble.shaderscompanion.client.Shaders;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.gl.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
+import com.rinkynooble.shaderscompanion.client.pack.Feature;
+import com.rinkynooble.shaderscompanion.client.settings.Config;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;

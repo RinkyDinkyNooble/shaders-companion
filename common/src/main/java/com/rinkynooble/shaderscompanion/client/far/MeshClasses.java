@@ -1,7 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
-import com.rinkynooble.shaderscompanion.client.BlockModels;
+import com.rinkynooble.shaderscompanion.client.game.BlockModels;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import net.minecraft.world.level.block.state.BlockState;
 

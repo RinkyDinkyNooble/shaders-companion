@@ -1,6 +1,6 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.rinkynooble.shaderscompanion.client.MirrorShadows;
+import com.rinkynooble.shaderscompanion.client.view.MirrorShadows;
 import net.irisshaders.iris.shadows.frustum.advanced.AdvancedShadowCullingFrustum;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;

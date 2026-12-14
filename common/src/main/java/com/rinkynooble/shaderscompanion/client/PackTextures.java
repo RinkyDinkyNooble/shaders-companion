@@ -1,5 +1,15 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.client.cloud.Clouds;
+import com.rinkynooble.shaderscompanion.client.far.FarTextures;
+import com.rinkynooble.shaderscompanion.client.fog.Fog;
+import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
+import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
+import com.rinkynooble.shaderscompanion.client.material.Materials;
+import com.rinkynooble.shaderscompanion.client.pack.TextureDemand;
+import com.rinkynooble.shaderscompanion.client.pack.TextureNames;
+import com.rinkynooble.shaderscompanion.client.view.CubeTextures;
+import com.rinkynooble.shaderscompanion.client.world.RainCover;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.IntSupplier;
