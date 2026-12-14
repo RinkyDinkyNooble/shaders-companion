@@ -28,8 +28,8 @@ final class DevCalls {
     }
 
     /** Hides the HUD and the hand (F1). */
-    static void hideGui() {
-        Minecraft.getInstance().options.hideGui = true;
+    static void hideGui(boolean hidden) {
+        Minecraft.getInstance().options.hideGui = hidden;
     }
 
     static float partialTick() {
