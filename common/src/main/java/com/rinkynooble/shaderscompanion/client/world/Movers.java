@@ -20,6 +20,11 @@ public final class Movers {
         return strongest(entities, most, entity -> entity == own || entity == viewer ? Double.MAX_VALUE : strength(entity, camera));
     }
 
+    /** At most {@code most} of the sources, by how much air they blow for how far they are. */
+    public static List<AirSources.Source> strongest(List<AirSources.Source> sources, int most, Vec3 camera) {
+        return strongest(sources, most, source -> source.speed() * source.radius() / Math.max(source.at().distanceTo(camera), NEAR));
+    }
+
     static <T> List<T> strongest(List<T> all, int most, ToDoubleFunction<T> strength) {
         if (all.size() <= most) {
             return all;

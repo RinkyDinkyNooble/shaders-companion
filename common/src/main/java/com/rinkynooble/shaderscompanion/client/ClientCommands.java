@@ -27,7 +27,8 @@ import net.minecraft.network.chat.Style;
  * the views as pictures, and {@code on} and {@code off} start and stop all drawing. {@code clouds status}, {@code clouds
  * reload} (config/shaderscompanion-clouds.json) and {@code clouds dump} (the clouds' textures as pictures) are the
  * companion clouds', {@code fog status}, {@code reload}, {@code dump} and {@code flow} (shows the air's movement around
- * you in the corner, the same again hides it) the fog's. {@code lod map <level> [radius]}
+ * you in the corner, the same again hides it) the fog's; {@code fog rotors} turns the wind of helicopters' rotors off and
+ * on, to compare. {@code lod map <level> [radius]}
  * saves a map of the far store's level around you, {@code lod stats} prints its sizes and {@code lod import [radius]}
  * (singleplayer) adds the world's saved chunks within that many chunks of you to it, {@code lod import stop} stops
  * that. {@code far reset} offers to delete this world's far terrain in the current dimension and build it again,
@@ -85,6 +86,7 @@ public final class ClientCommands<S> {
                 .then(literal("status").executes(context -> say(context.getSource(), Fog.statusLines().toArray(String[]::new))))
                 .then(literal("reload").executes(context -> say(context.getSource(), Fog.reload())))
                 .then(literal("flow").executes(context -> say(context.getSource(), Fog.toggleFlowView())))
+                .then(literal("rotors").executes(context -> say(context.getSource(), Fog.toggleRotors())))
                 .then(literal("dump").executes(context -> save(context.getSource(), () -> "Saved screenshots/" + Fog.dump()
                         + " (red: how much fog, green: how thick, blue: the ground's height) and the same with -rain (blue: rain falls there, white: snow, sand: it stays dry)")));
     }

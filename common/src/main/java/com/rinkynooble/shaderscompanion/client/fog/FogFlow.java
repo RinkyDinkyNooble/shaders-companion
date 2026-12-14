@@ -13,16 +13,11 @@ import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.pack.CompanionTexture;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.pack.TextureDemand;
-import com.rinkynooble.shaderscompanion.client.world.Movers;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
@@ -36,8 +31,8 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The fog's flow (API.md, "Fog", {@code fog_flow}): air simulated as an incompressible fluid in a window of up to
  * {@link #MAX_WIDTH} x {@link #HEIGHT} x {@link #MAX_WIDTH} blocks around the camera, a cell per block, by compute shaders
- * ({@code fog_flow.csh}): the wind and its gusts drive it, walls, glass and closed doors stop it, what moves pushes it,
- * explosions blow it apart ({@link FogBlasts}). It carries the
+ * ({@code fog_flow.csh}): the wind and its gusts drive it, walls, glass and closed doors stop it, what moves and the rotors
+ * of helicopters push it ({@link FogMovers}), explosions blow it apart ({@link FogBlasts}). It carries the
  * near field's outside air ({@link FogNear}) and is drawn back to it, so fog blows in through an open door, parts behind a
  * car and closes again, and is the world's plain fog where nothing disturbs it. {@link #STEPS_PER_SECOND} steps a second,
  * each a whole solve; only while the pack binds the texture. It is this player's own: nothing in it is synced or saved.
@@ -53,21 +48,12 @@ final class FogFlow {
     private static final int SWEEPS = 6;
     /** The window moves in steps of this many blocks. */
     private static final int SNAP = 4;
-    private static final int MOST_MOVERS = 16;
     /**
      * The fastest wind the flow runs with, in blocks a second. The air in it goes no faster than 8 along an axis (MOST in
      * fog_flow.csh), which leaves room for the gusts and eddies of this one; a faster wind blows as this one near the
      * camera, and only the fog's drift, which the pack adds, goes with all of it.
      */
     private static final double FASTEST_WIND = 5.0;
-    /** Slower things don't count, and faster ones have been teleported (blocks a second). */
-    private static final double SLOWEST = 1.0;
-    private static final double FASTEST = 400.0;
-    /** From which speed on what moves parts the fog, and from which on the most (blocks a second). */
-    private static final float PARTS_FROM = 2.0F;
-    private static final float PARTS_MOST = 14.0F;
-    /** How many blocks behind the player, past the end of its wake, the fog is parted while seen through its own eyes. */
-    private static final double BEHIND_EYES = 3.0;
     private static final String[] STAGES = {"STAGE_MASK", "STAGE_MOVE", "STAGE_DIVERGE", "STAGE_PRESSURE", "STAGE_PROJECT", "STAGE_VIEW"};
     private static final int MASK = 0;
     private static final int MOVE = 1;
@@ -99,11 +85,7 @@ final class FogFlow {
     private static float windX;
     private static float windZ;
 
-    private static int movers;
-    private static final float[] moverAt = new float[MOST_MOVERS * 4];
-    private static final float[] moverHalf = new float[MOST_MOVERS * 4];
-    private static final float[] moverSpeed = new float[MOST_MOVERS * 4];
-
+    private static final FogMovers movers = new FogMovers();
     private static final FogBlasts blasts = new FogBlasts();
 
     /** The picture of {@code /shaderscompanion fog flow} ({@link #drawView}): a level slice, under it an upright one. */
@@ -284,7 +266,7 @@ final class FogFlow {
         minX = x;
         minY = y;
         minZ = z;
-        gatherMovers(level, camera, partialTick);
+        movers.gather(level, window(), camera, partialTick);
         blasts.step(minX, minY, minZ);
         pass.startTimer();
 
@@ -300,10 +282,7 @@ final class FogFlow {
         program.set("u_Step", (float) STEP);
         program.set("u_Time", (float) (seconds % 4096.0));
         program.set("u_Wind", windX, windZ);
-        program.set("u_Movers", movers);
-        program.setVectors("u_MoverAt", moverAt);
-        program.setVectors("u_MoverHalf", moverHalf);
-        program.setVectors("u_MoverSpeed", moverSpeed);
+        movers.uniforms(program);
         blasts.uniforms(program);
         ComputePass.textures(mask, velocity, 0);
         ComputePass.image(0, moved, GL15C.GL_WRITE_ONLY, GL30C.GL_RGBA16F);
@@ -337,59 +316,6 @@ final class FogFlow {
         pass.stopTimer();
         first = false;
         steps++;
-    }
-
-    /** What moves through the window, riders left to what they ride: in a crowd those that push the air most from where the camera is. */
-    private static void gatherMovers(ClientLevel level, Vec3 camera, float partialTick) {
-        movers = 0;
-        Arrays.fill(moverAt, 0.0F);
-        AABB window = window();
-        List<Entity> moving = new ArrayList<>();
-        for (Entity entity : level.entitiesForRendering()) {
-            double speed = velocity(entity).length();
-            if (!entity.isPassenger() && !entity.isSpectator() && speed >= SLOWEST && speed <= FASTEST && entity.getBoundingBox().intersects(window)) {
-                moving.add(entity);
-            }
-        }
-        Minecraft mc = Minecraft.getInstance();
-        Entity viewer = mc.getCameraEntity();
-        Entity seenFrom = viewer == null || ClientCalls.camera().isDetached() ? null : viewer.getRootVehicle();
-        for (Entity entity : Movers.strongest(moving, MOST_MOVERS, viewer, camera)) {
-            addMover(entity, entity == seenFrom, partialTick);
-        }
-    }
-
-    /** Blocks a second over the last tick. */
-    private static Vec3 velocity(Entity entity) {
-        return new Vec3((entity.getX() - entity.xo) * 20.0, (entity.getY() - entity.yo) * 20.0, (entity.getZ() - entity.zo) * 20.0);
-    }
-
-    private static void addMover(Entity entity, boolean seenFrom, float partialTick) {
-        int i = movers++ * 4;
-        Vec3 velocity = velocity(entity);
-        double speed = velocity.length();
-        AABB box = entity.getBoundingBox();
-        // The faster it goes, the wider the air it takes along
-        float wide = (float) Math.min(1.5, speed * 0.05);
-        moverHalf[i] = (float) box.getXsize() * 0.5F + wide;
-        moverHalf[i + 1] = (float) box.getYsize() * 0.5F + 0.5F * wide;
-        moverHalf[i + 2] = (float) box.getZsize() * 0.5F + wide;
-        moverSpeed[i] = (float) velocity.x;
-        moverSpeed[i + 1] = (float) velocity.y;
-        moverSpeed[i + 2] = (float) velocity.z;
-        // Where it is drawn this frame: its box is the tick's
-        Vec3 at = box.getCenter().add(velocity.scale(0.05 * (partialTick - 1.0)));
-        if (seenFrom) {
-            // Seen from inside, the wake starts behind the eyes: the fog the player moves into stays around them
-            // (within of fog_flow.csh reaches to 4/3 of the half box and half a block)
-            double reach = (Math.max(moverHalf[i], Math.max(moverHalf[i + 1], moverHalf[i + 2])) + 0.5) * 4.0 / 3.0 + BEHIND_EYES;
-            at = at.subtract(velocity.scale(reach / speed));
-        }
-        float parts = Mth.clamp(((float) speed - PARTS_FROM) / (PARTS_MOST - PARTS_FROM), 0.0F, 1.0F);
-        moverAt[i] = (float) (at.x - minX);
-        moverAt[i + 1] = (float) (at.y - minY);
-        moverAt[i + 2] = (float) (at.z - minZ);
-        moverAt[i + 3] = 0.5F * parts * parts;
     }
 
     // The debug view
@@ -479,7 +405,7 @@ final class FogFlow {
     }
 
     static String status() {
-        return feature.off() != null ? "flow off (" + feature.off() + ")" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %d things moving in it, %s; last step %.2f ms GPU, %d a second",
-                width, HEIGHT, width, steps, movers, blasts.status(), pass.millis(), STEPS_PER_SECOND);
+        return feature.off() != null ? "flow off (" + feature.off() + ")" : String.format(Locale.ROOT, "flow %d x %d x %d, %d steps, %s, %s; last step %.2f ms GPU, %d a second",
+                width, HEIGHT, width, steps, movers.status(), blasts.status(), pass.millis(), STEPS_PER_SECOND);
     }
 }
