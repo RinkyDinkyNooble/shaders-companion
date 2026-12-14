@@ -166,7 +166,7 @@ dependencies {
         // -PdevTaczAccel: TaCZ:Accel and the Quantified API it needs
         if (project.hasProperty('devTaczAccel')) {
             modRuntimeOnly "local:taczaccel:1.3.2"
-            modRuntimeOnly "local:quantified:2.2.4"
+            modRuntimeOnly "local:quantified:2.2.4-java17"
         }
     }
 }

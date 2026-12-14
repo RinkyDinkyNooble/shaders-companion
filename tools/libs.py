@@ -9,6 +9,7 @@ What is done with a file once its hash is checked:
   stripped   copied without its nested jars, which keep production names and would be loaded too
   official   the same, with the names in its mixins turned into the dev client's (devmod.py)
   nested     taken out of another mod's jar, where it lies in META-INF/jarjar
+  java 17    made from another file in libs/ without its classes for newer Java, which the dev run's renaming can't read
 """
 import hashlib
 import io
@@ -82,6 +83,8 @@ BY_HAND = {
     "superbwarfareperformancefix-1.1.1.jar": ("devSbwFix=1.1.1", "CurseForge, Superb Warfare Performance Fix 1.1.1",
                                               "e31bc6b46c51eb914b9923831f6d78ddf9a7c1c849bb782c1c42f9fddf0721c4"),
 }
+# Made here from a file in libs/, "java 17": name: that file's
+MADE = {"quantified-2.2.4-java17.jar": "quantified-2.2.4.jar"}
 
 
 def matches(data, expected):
@@ -100,6 +103,8 @@ def state(name):
     jar = LIBS / name
     if not jar.is_file():
         return "missing"
+    if name in MADE:
+        return "there"
     expected = expected_hash(name)
     if expected is None:
         return "there"
@@ -111,6 +116,8 @@ def show():
         flag = (FETCHED.get(name) or BY_HAND[name])[0]
         source = CDN + FETCHED[name][2] + f" ({FETCHED[name][1]})" if name in FETCHED else BY_HAND[name][1]
         print(f"{state(name):13} {name:40} -P{flag.replace(' ', ', -P'):26} {source}")
+    for name, origin in MADE.items():
+        print(f"{state(name):13} {name:40} -P{BY_HAND[origin][0]:26} made from {origin} (java 17)")
 
 
 def without_nested(data):
@@ -120,6 +127,23 @@ def without_nested(data):
             if not info.filename.startswith("META-INF/jarjar/"):
                 target.writestr(info.filename, source.read(info))
     return out.getvalue()
+
+
+def java17_only(data):
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            content = source.read(info)
+            if not info.filename.endswith(".class") or int.from_bytes(content[6:8], "big") <= 61:
+                target.writestr(info.filename, content)
+    return out.getvalue()
+
+
+def make():
+    for name, origin in MADE.items():
+        if state(name) == "missing" and state(origin) == "there":
+            (LIBS / name).write_bytes(java17_only((LIBS / origin).read_bytes()))
+            print(f"{name}: made from {origin}")
 
 
 def nested(data, expected):
@@ -159,5 +183,6 @@ def fetch(wanted):
 if __name__ == "__main__":
     if "--fetch" in sys.argv:
         fetch([a for a in sys.argv[1:] if a != "--fetch"] or [name for name in FETCHED if state(name) == "missing"])
+        make()
     else:
         show()
