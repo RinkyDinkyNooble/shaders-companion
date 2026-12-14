@@ -5,7 +5,6 @@ uniform int u_Translucent; // 1 while drawing the translucent pass (water, glass
 uniform float u_AlphaCutoff; // the pass's: 0.1 for cut-out blocks (Iris's vertex format carries no material bits)
 uniform int u_HasNormal; // 0: the shader pack uses no normals, so Iris's vertices carry none: worked out here
 
-uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
 uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the far range
 uniform float u_Near;
 
@@ -33,15 +32,6 @@ float pack88(float hi, float lo) {
 }
 
 void main() {
-    if (dot(u_ClipPlane.xyz, v_Position) + u_ClipPlane.w < 0.0) {
-        discard;
-    }
-    vec4 texel = texture(u_BlockAtlas, v_TexCoord);
-    if (texel.a < u_AlphaCutoff || (u_Translucent != 0 && texel.a < 0.1)) {
-        discard;
-    }
-
-    vec3 albedo = texel.rgb * v_Color.rgb;
     vec3 normal;
     if (u_HasNormal != 0) {
         normal = normalize(v_Normal);
@@ -52,6 +42,15 @@ void main() {
             normal = -normal;
         }
     }
+    if (cutAway(v_Position, normal)) {
+        discard;
+    }
+    vec4 texel = texture(u_BlockAtlas, v_TexCoord);
+    if (texel.a < u_AlphaCutoff || (u_Translucent != 0 && texel.a < 0.1)) {
+        discard;
+    }
+
+    vec3 albedo = texel.rgb * v_Color.rgb;
     vec2 oct = octEncode(normal);
 
     outAlbedo = vec4(albedo, u_Translucent != 0 ? max(texel.a, 1.0 / 255.0) : 1.0);

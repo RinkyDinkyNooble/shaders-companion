@@ -7,14 +7,16 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 
 /**
- * One of the mod's shader programs (assets/shaderscompanion/shaders/&lt;name&gt;.vsh and .fsh), with the uniforms every
- * view sets: its projection, depth scale, cut plane and camera offset.
+ * One of the mod's shader programs (assets/shaderscompanion/shaders/&lt;name&gt;.vsh and .fsh, the latter with
+ * view_cut.glsl), with the uniforms every view sets: its projection, depth scale, cut plane and camera offset.
  */
 final class ViewProgram {
     /** The fragment outputs, in the order of the framebuffers' colour attachments. */
     static final String[] OUTPUTS = {"outAlbedo", "outData", "outDistance", "outPreview"};
     /** The distance output's index in {@link #OUTPUTS}. */
     static final int DISTANCE_OUTPUT = 2;
+    /** Surfaces along a view's cut plane closer than this in front of it are left out with what is behind it (view_cut.glsl). */
+    static final float SURFACE_MARGIN = 0.01F;
 
     final int id;
     private final int viewProjection;
@@ -30,7 +32,8 @@ final class ViewProgram {
     /** Compiles and links the program, with its vertex attributes at the given locations and the vertex shader's defines. */
     ViewProgram(String name, String defines, String[] attributes, int[] locations) {
         int vertex = Shaders.compile(GL20C.GL_VERTEX_SHADER, name + ".vsh", defines);
-        int fragment = Shaders.compile(GL20C.GL_FRAGMENT_SHADER, name + ".fsh");
+        int fragment = Shaders.compile(GL20C.GL_FRAGMENT_SHADER, name + ".fsh",
+                "#define SURFACE_MARGIN " + SURFACE_MARGIN + "\n" + Shaders.source("view_cut.glsl"));
         this.id = Shaders.link(name, program -> {
             for (int i = 0; i < attributes.length; i++) {
                 GL20C.glBindAttribLocation(program, locations[i], attributes[i]);
@@ -57,7 +60,7 @@ final class ViewProgram {
      * @param matrix    the view's projection times its view matrix
      * @param depth     1 / log2(far / near)
      * @param nearPlane the near plane's distance
-     * @param plane     the view's cut plane: drawn where dot(xyz, position) + w is 0 or more
+     * @param plane     the view's cut plane: in front of it where dot(xyz, position) + w is 0 or more
      * @param offset    the camera relative to the view's origin
      */
     void use(FloatBuffer matrix, float depth, float nearPlane, float[] plane, float[] offset) {
