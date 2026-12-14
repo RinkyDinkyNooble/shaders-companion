@@ -1,12 +1,11 @@
 package com.rinkynooble.shaderscompanion.client.view;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 import org.junit.jupiter.api.Test;
 
 class EntityCaptureTest {
@@ -21,13 +20,13 @@ class EntityCaptureTest {
         assertFalse(EntityCapture.leftOut("translucent_no_crumbling"));
     }
 
-    /** As the game draws an enchanted item: into two layers at once, here both left out. */
+    /** The game draws an enchanted item into two layers at once, and throws when they are one; here both are left out. */
     @Test
     void noTwoRenderTypesShareASink() {
         EntityCapture capture = new EntityCapture();
         Object item = new Object();
         Object glint = new Object();
-        assertDoesNotThrow(() -> VertexMultiConsumer.create(capture.sink(glint), capture.sink(item)));
+        assertNotSame(capture.sink(glint), capture.sink(item));
         assertSame(capture.sink(item), capture.sink(item));
         assertEquals(0, capture.sinkCount());
     }
