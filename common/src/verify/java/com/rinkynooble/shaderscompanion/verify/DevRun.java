@@ -27,6 +27,7 @@ import org.lwjgl.opengl.GL11C;
  * <li>{@code to=x,y,z,ticks}: then the camera goes there at an even speed; {@code turn=yaw,pitch,ticks}: and turns there,
  * every frame a little; {@code film=N}: a shot every N ticks meanwhile (3). Both at once make a flight with a turn.
  * {@code after=N}: N more shots on the ticks after the movement, where trails and late light show</li>
+ * <li>{@code hand=true}: with the hand and the HUD, which are hidden otherwise</li>
  * <li>{@code opt=NAME:VALUE,...}: pack options from this view on; {@code cmd=a_command}: a command before the view</li>
  * </ul>
  * A line "+N command" is the command N ticks after the first shot of the view above it. # starts a comment. The shots are
@@ -62,6 +63,7 @@ public final class DevRun {
         double[] turn;
         int film = 3;
         int after;
+        boolean hand;
         String options;
         String command;
         final List<Later> later = new ArrayList<>();
@@ -139,6 +141,7 @@ public final class DevRun {
                 case "turn" -> v.turn = numbers(value, 3);
                 case "film" -> v.film = Integer.parseInt(value);
                 case "after" -> v.after = Integer.parseInt(value);
+                case "hand" -> v.hand = Boolean.parseBoolean(value);
                 case "opt" -> v.options = value;
                 case "cmd" -> v.command = value.replace('_', ' ');
                 default -> throw new IllegalArgumentException(words[i]);
@@ -211,7 +214,7 @@ public final class DevRun {
         if (!running) {
             if (CubeView.framesDrawn() >= START_FRAME) {
                 running = true;
-                DevCalls.hideGui();
+                DevCalls.hideGui(true);
                 command(mc, "gamemode creative");
                 for (String rule : DevCalls.STILL) {
                     command(mc, "gamerule " + rule + " false");
@@ -284,6 +287,7 @@ public final class DevRun {
         if (v.clock >= 0 && server != null) {
             server.execute(() -> server.getWorldData().overworldData().setGameTime(v.clock));
         }
+        DevCalls.hideGui(!v.hand);
         mc.player.onUpdateAbilities();
         command(mc, "time set " + v.time);
         command(mc, "weather " + v.weather);
