@@ -3,6 +3,9 @@ package com.rinkynooble.shaderscompanion.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.view.CaptureBufferSource;
+import net.irisshaders.iris.shadows.ShadowRenderingState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -18,8 +21,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * setting for static item gun VBOs, on by default), not through the buffer source it is given, so the mod's views never
  * got those vertices: the player's gun was missing from the mirror view and other players' and mobs' guns from the cube.
  * While the mod draws an entity into its views, TaCZ is told the static mesh is unsupported here, and it draws the gun
- * through the buffer source as TaCZ 1.1 always did. The main view keeps TaCZ's static mesh. Applied only when TaCZ has
- * this class ({@code MixinPlugin}: TaCZ 1.2.x; 1.1.8 has no static mesh and needs nothing; checked against
+ * through the buffer source as TaCZ 1.1 always did. So it is for the local player's own gun in the shadow map while they
+ * look through their own eyes: a static mesh keeps the entity id of whoever held the gun when it was made, and a shader
+ * pack goes by the id to keep the player's model from shading what they hold. The main view keeps TaCZ's static mesh.
+ * Applied only when TaCZ has this class ({@code MixinPlugin}: TaCZ 1.2.x; 1.1.8 has no static mesh and needs nothing; checked against
  * 1.2.0-hotfix for Forge 1.20.1, which added it).
  */
 @Pseudo
@@ -35,7 +40,7 @@ public abstract class TaczGunVboMixin {
             at = @At("HEAD"), cancellable = true)
     private static void shaderscompanion$noStaticMeshInViews(ItemStack stack, ItemDisplayContext context, boolean lod, PoseStack poseStack,
                                                             MultiBufferSource buffers, int light, int overlay, CallbackInfoReturnable<Object> cir) {
-        if (CaptureBufferSource.current() == null) {
+        if (CaptureBufferSource.current() == null && !shaderscompanion$ownGunInShadowMap(stack, context)) {
             return;
         }
         if (!shaderscompanion$looked) {
@@ -49,5 +54,14 @@ public abstract class TaczGunVboMixin {
         if (shaderscompanion$unsupported != null) {
             cir.setReturnValue(shaderscompanion$unsupported);
         }
+    }
+
+    @Unique
+    private static boolean shaderscompanion$ownGunInShadowMap(ItemStack stack, ItemDisplayContext context) {
+        if (context != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND || !ShadowRenderingState.areShadowsCurrentlyBeingRendered()) {
+            return false;
+        }
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player != null && stack == player.getMainHandItem() && Minecraft.getInstance().options.getCameraType().isFirstPerson();
     }
 }
