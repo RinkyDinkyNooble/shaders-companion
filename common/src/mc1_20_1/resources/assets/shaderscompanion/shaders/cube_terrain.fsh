@@ -3,7 +3,6 @@
 uniform sampler2D u_BlockAtlas;
 uniform int u_Translucent; // 1 while drawing the translucent pass (water, glass)
 
-uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
 uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the far range
 uniform float u_Near;
 
@@ -34,7 +33,8 @@ float pack88(float hi, float lo) {
 }
 
 void main() {
-    if (dot(u_ClipPlane.xyz, v_Position) + u_ClipPlane.w < 0.0) {
+    vec3 normal = normalize(v_Normal);
+    if (cutAway(v_Position, normal)) {
         discard;
     }
     float mipBias = (v_Material & 1u) != 0u ? 0.0 : -4.0;
@@ -44,7 +44,6 @@ void main() {
     }
 
     vec3 albedo = texel.rgb * v_Color.rgb;
-    vec3 normal = normalize(v_Normal);
     vec2 oct = octEncode(normal);
 
     outAlbedo = vec4(albedo, u_Translucent != 0 ? max(texel.a, 1.0 / 255.0) : 1.0);

@@ -19,8 +19,6 @@ import org.lwjgl.opengl.GL30C;
  * lower left corner of its tile.
  */
 final class MirrorPlaneView {
-    /** Geometry closer than this to the plane, on its far side or on it (the mirror itself), is cut from the view. */
-    private static final float CLIP_EPSILON = 0.01F;
     /** mirrorLod: the plane's share of the weighted screen below which the view drops to 75% and 50% resolution. */
     private static final float LOD_75_BELOW = 0.35F;
     private static final float LOD_50_BELOW = 0.15F;
@@ -171,17 +169,20 @@ final class MirrorPlaneView {
     private boolean inView(FrustumIntersection test, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         double front = this.heightAbove + (this.side > 0 ? (this.axis == 0 ? maxX : this.axis == 1 ? maxY : maxZ)
                 : -(this.axis == 0 ? minX : this.axis == 1 ? minY : minZ));
-        return front > CLIP_EPSILON && test.testAab((float) minX, (float) minY, (float) minZ, (float) maxX, (float) maxY, (float) maxZ);
+        return front > ViewProgram.SURFACE_MARGIN && test.testAab((float) minX, (float) minY, (float) minZ, (float) maxX, (float) maxY, (float) maxZ);
     }
 
-    /** The cut plane for positions relative to the mirrored camera: drawn where dot(xyz, p) + w >= 0. */
+    /** The cut plane, the mirror's own, for positions relative to the mirrored camera: in front of it where dot(xyz, p) + w >= 0. */
     private float[] clipPlane() {
-        return new float[]{this.normal.x, this.normal.y, this.normal.z, (float) -this.heightAbove - CLIP_EPSILON};
+        return new float[]{this.normal.x, this.normal.y, this.normal.z, (float) -this.heightAbove};
     }
 
-    /** The same cut plane for positions relative to the camera (the far terrain's): the camera lies heightAbove in front of it. */
+    /**
+     * The far terrain's cut plane, for positions relative to the camera, which lies heightAbove in front of the mirror:
+     * everything is cut up to the margin, its faces along the mirror or not.
+     */
     private float[] cameraClipPlane() {
-        return new float[]{this.normal.x, this.normal.y, this.normal.z, (float) this.heightAbove - CLIP_EPSILON};
+        return new float[]{this.normal.x, this.normal.y, this.normal.z, (float) this.heightAbove - ViewProgram.SURFACE_MARGIN};
     }
 
     /**

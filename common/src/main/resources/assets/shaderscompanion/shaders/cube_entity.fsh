@@ -3,7 +3,6 @@
 uniform sampler2D u_Texture;
 uniform int u_Translucent; // 1 for translucent render types
 
-uniform vec4 u_ClipPlane; // drawn where dot(xyz, position) + w >= 0 (the mirror view cuts away what is behind its mirror)
 uniform float u_LogDepth; // 1 / log2(far / near): depth from the distance to the origin, even across the far range
 uniform float u_Near;
 
@@ -32,7 +31,8 @@ float pack88(float hi, float lo) {
 }
 
 void main() {
-    if (dot(u_ClipPlane.xyz, v_Position) + u_ClipPlane.w < 0.0) {
+    vec3 normal = length(v_Normal) > 0.01 ? normalize(v_Normal) : vec3(0.0, 1.0, 0.0);
+    if (cutAway(v_Position, normal)) {
         discard;
     }
     vec4 texel = textureLod(u_Texture, v_TexCoord, 0.0) * v_Color;
@@ -40,7 +40,6 @@ void main() {
         discard;
     }
     texel.rgb = mix(texel.rgb, v_Overlay.rgb, v_Overlay.a);
-    vec3 normal = length(v_Normal) > 0.01 ? normalize(v_Normal) : vec3(0.0, 1.0, 0.0);
     // Faces drawn from behind (entity models aren't culled) take the side facing the origin
     if (dot(normal, v_Position) > 0.0) {
         normal = -normal;
