@@ -51,10 +51,10 @@ public final class ShareConfig {
                 .define("hideEnclosed", true);
         LAN = builder
                 .comment("Also share when a singleplayer world is opened to LAN (with the players who join it).")
-                .define("lan", true);
+                .definePermission("lan", true);
         EXCLUDED_DIMENSIONS = builder
                 .comment("Dimensions never shared, by id: [\"minecraft:the_nether\"].")
-                .defineListAllowEmpty(List.of("excludedDimensions"), List::of, entry -> entry instanceof String);
+                .defineExclusions("excludedDimensions", entry -> entry instanceof String);
         CACHE_MB = builder
                 .comment("Memory for columns already packed for sending, in MB (players near each other get the same columns).")
                 .defineInRange("cacheMb", 32, 0, 1024);

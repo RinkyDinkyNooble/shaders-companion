@@ -1,11 +1,13 @@
 package com.rinkynooble.shaderscompanion.server;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -39,8 +41,19 @@ class ShareConfigTest {
             assertTrue(ShareConfig.SPEC.news().contains("farShare.enabled in common.toml was not valid"), unclear);
             assertTrue(Files.readString(folder.resolve("common.toml")).contains("enabled = false"), "and the file says so");
         }
+        assertTrue(shares("[farShare]\n\tenabled = true\n\tlan = 0\n"));
+        assertFalse(ShareConfig.LAN.get());
+        assertTrue(ShareConfig.SPEC.news().contains("farShare.lan in common.toml was not valid"));
         // Another setting's mistake is no answer to this one
         assertTrue(shares("[farShare]\n\tenabled = true\n\tupdates = 0\n"));
         assertTrue(ShareConfig.UPDATES.get());
+    }
+
+    @Test
+    void aDimensionWithoutBracketsIsExcluded() throws IOException {
+        assertTrue(shares("[farShare]\n\texcludedDimensions = \"minecraft:the_nether\"\n"));
+        assertEquals(List.of("minecraft:the_nether"), ShareConfig.EXCLUDED_DIMENSIONS.get());
+        assertTrue(ShareConfig.SPEC.news().contains("it is now [\"minecraft:the_nether\"]"));
+        assertTrue(Files.readString(folder.resolve("common.toml")).contains("excludedDimensions = [\"minecraft:the_nether\"]"), "and the file says so");
     }
 }

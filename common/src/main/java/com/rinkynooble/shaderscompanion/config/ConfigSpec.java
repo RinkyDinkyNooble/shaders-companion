@@ -190,7 +190,7 @@ public final class ConfigSpec {
                 value.correct(raw);
                 String what = value.path + " in " + file.name() + " was not valid (" + Toml.value(raw) + "); it is now " + Toml.value(value.get());
                 ShadersCompanion.LOGGER.warn("Shaders Companion: {}", what);
-                if (value instanceof BooleanValue permission && permission.offIfUnclear) {
+                if (value.told) {
                     news = what;
                 }
                 corrected = true;
@@ -311,6 +311,7 @@ public final class ConfigSpec {
         public BooleanValue definePermission(String name, boolean defaultValue) {
             BooleanValue value = new BooleanValue(key(name), defaultValue);
             value.offIfUnclear = true;
+            value.told = true;
             return add(value);
         }
 
@@ -339,6 +340,13 @@ public final class ConfigSpec {
             return add(new ListValue<>(key(String.join(".", names)), List.copyOf(defaultValue.get()), elementValidator));
         }
 
+        /** A list of what isn't permitted: a mistake in it is told ({@link ConfigSpec#news}). */
+        public <T> ConfigValue<List<? extends T>> defineExclusions(String name, Predicate<Object> elementValidator) {
+            ListValue<T> value = new ListValue<>(key(name), List.of(), elementValidator);
+            value.told = true;
+            return add(value);
+        }
+
         /** {@code whileUnread}: what holds while the file could never be read since the start ("The defaults are used"), for the player. */
         public ConfigSpec build(String whileUnread) {
             return new ConfigSpec(values, sectionComments, whileUnread);
@@ -352,6 +360,8 @@ public final class ConfigSpec {
         private final Predicate<Object> validator;
         private final Function<Object, T> converter;
         List<String> comment = List.of();
+        /** Whether a mistake in it is told to the player, not only logged. */
+        boolean told;
         ConfigSpec spec;
         private volatile T value;
 
@@ -462,7 +472,7 @@ public final class ConfigSpec {
         }
     }
 
-    /** A list: valid when every entry is; corrected to its valid entries, if it has any. */
+    /** A list: valid when every entry is; corrected to its valid entries, if it has any. An entry without the brackets is a list of one. */
     public static final class ListValue<T> extends ConfigValue<List<? extends T>> {
         private final Predicate<Object> elementValidator;
 
@@ -476,12 +486,10 @@ public final class ConfigSpec {
         @Override
         @SuppressWarnings("unchecked")
         void correct(Object raw) {
-            if (raw instanceof List<?> list) {
-                List<Object> valid = new ArrayList<>(list);
-                valid.removeIf(elementValidator.negate());
-                if (!valid.isEmpty()) {
-                    set((List<? extends T>) List.copyOf(valid));
-                }
+            List<Object> valid = new ArrayList<>(raw instanceof List<?> list ? list : List.of(raw));
+            valid.removeIf(elementValidator.negate());
+            if (!valid.isEmpty()) {
+                set((List<? extends T>) List.copyOf(valid));
             }
         }
     }
