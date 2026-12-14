@@ -32,7 +32,7 @@ public final class Feature {
         void run() throws Exception;
     }
 
-    /** Shows the player a line in the chat ({@link ClientInit#init} sets it; the tests have their own). */
+    /** Shows the player a line in the chat (set at the client's start; the tests have their own). */
     public static Consumer<String> chat = line -> {
     };
     /** The shader pack in use, a new object each time one is loaded (the tests have their own). */

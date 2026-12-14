@@ -174,7 +174,7 @@ public final class Fluids {
         }
     }
 
-    /** Gives liquids their slots, and their ids in a pipeline's block ids ({@link PipelineIds}). */
+    /** Gives liquids their slots, and their ids in a pipeline's block ids. */
     static void mergeInto(Object2IntMap<BlockState> ids) {
         if (!Config.ENABLED.get() || !Config.FLUIDS.get()) {
             none("turned off in the config");
