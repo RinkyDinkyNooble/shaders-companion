@@ -10,14 +10,14 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * The far terrain's textures for shader packs (API.md, "Far terrain"; far protocol 1): the two layers the far
- * terrain is drawn into ({@code client/far/FarRenderer}), the opaque surfaces and the nearest translucent surface in
+ * terrain is drawn into ({@link FarRenderer}), the opaque surfaces and the nearest translucent surface in
  * front of them, and the info texture. A pack binds {@code far_info} (the layers jittered for its TAA) or
  * {@code far_info_still} (not jittered), and that binding is the demand: the mod draws far terrain for the pack only
  * while one of the two names was bound within the last 30 frames. The layers are 1 x 1 until first drawn and again
  * once far terrain goes off, so a pack never gets Minecraft's missing texture while the mod is installed.
  * <p>
  * The far shadow map (an addition to far protocol 1): {@code far_shadow}, a depth texture of two cascades
- * the far terrain is drawn into from the sun or the moon ({@code client/far/FarShadow}), drawn only while the pack binds
+ * the far terrain is drawn into from the sun or the moon ({@link FarShadow}), drawn only while the pack binds
  * it too; the info texture's texels 4 to 11 say where it lies. The info texture is 12 texels wide with it (4
  * before), so a pack checks its width before reading those texels.
  */

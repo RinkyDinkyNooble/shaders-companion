@@ -42,7 +42,11 @@ Rules that keep them small:
 - No version checks in code. A line's difference is which variant it compiles.
 - A class whose name changed (`ResourceLocation`, since 1.21.11 `Identifier`) isn't named in shared code: pass the value on (`LevelCalls.location("a:b")`) or use its text.
 - A new method goes into every variant. If the lines agree, it doesn't belong in a seam.
-- Nothing in `compat`, `far`, `server` or `platform/Platform` may touch a client class: a dedicated server loads them.
+- Nothing in `compat`, `far`, `server` or `platform/Platform` may touch a client class: a dedicated server loads them (`PackagesTest`).
+
+### The client's packages
+
+`client` starts and runs the features; each has a package of its own (`client/fog`, `client/view` ...) whose `package-info.java` says what it is, with as few public classes as others need. A package uses only those before it: `game`, `gl`, `settings`, `pack`, `hud`, `liquid`, `far`, `world`, `light`, `material`, `lattice`, `fog`, `cloud`, `view`. `PackagesTest` holds that order. Something two features need goes into the lower of them or into a package before both; a feature that wants to know of another's changes registers with it (`Lattice.follow`).
 
 ## How a fix travels
 

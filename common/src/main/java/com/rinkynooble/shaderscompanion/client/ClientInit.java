@@ -1,8 +1,11 @@
 package com.rinkynooble.shaderscompanion.client;
 
+import com.rinkynooble.shaderscompanion.MixinReport;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.cloud.Clouds;
+import com.rinkynooble.shaderscompanion.client.far.FarLink;
 import com.rinkynooble.shaderscompanion.client.far.FarStore;
+import com.rinkynooble.shaderscompanion.client.far.StateColors;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.gl.Backend;
@@ -16,6 +19,7 @@ import com.rinkynooble.shaderscompanion.client.settings.LiveSettings;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
+import com.rinkynooble.shaderscompanion.far.net.FarNet;
 import com.rinkynooble.shaderscompanion.server.ShareConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -40,7 +44,7 @@ public final class ClientInit {
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
         Fog.loadSettings();
         Clouds.loadSettings();
-        com.rinkynooble.shaderscompanion.far.net.FarNet.client = new com.rinkynooble.shaderscompanion.client.far.FarLink();
+        FarNet.client = new FarLink();
     }
 
     private static boolean setupPending;
@@ -80,14 +84,14 @@ public final class ClientInit {
 
     /** The end of each client tick. */
     public static void clientTick() {
-        com.rinkynooble.shaderscompanion.MixinReport.flush();
+        MixinReport.flush();
         Minecraft mc = Minecraft.getInstance();
         Config.SPEC.reloadIfChanged();
         LiveSettings.tell(Config.SPEC::news);
         LiveSettings.tell(ShareConfig.SPEC::news);
         LightLeaks.tick(mc);
         DoorLight.tick(mc);
-        com.rinkynooble.shaderscompanion.client.far.FarLink.tick(mc);
+        FarLink.tick(mc);
         PipelineIds.clientTick();
         if (Backend.openGl()) {
             Clouds.clientTick();
@@ -133,6 +137,6 @@ public final class ClientInit {
     public static void modelsBaked() {
         Lattice.modelsChanged();
         CubeView.modelsChanged();
-        com.rinkynooble.shaderscompanion.client.far.StateColors.modelsChanged();
+        StateColors.modelsChanged();
     }
 }

@@ -27,7 +27,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * <p>
  * A face with tinted and untinted quads takes the kind that covers more of it, alone: a grass block's side is dirt with
  * a little tinted grass over it, the top of a hedge is leaves around a bit of log. A biome's tint is left to whoever
- * uses the colours ({@link #biomeKinds}); any other tint is multiplied in ({@link BlockTints}).
+ * uses the colours; any other tint is multiplied in ({@link BlockTints}).
  * <p>
  * The colours are worked out on the render thread and throw what a model or a tint provider throws.
  */
