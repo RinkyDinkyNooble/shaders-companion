@@ -87,6 +87,7 @@ The far terrain, its store, its sharing between server and players, the views, t
 |---|---|---|
 | Modded liquids: their look, their colour in the far terrain, the drops they leave on the screen | `ClientPlatform.liquids()`, answered by `loader/forge`'s `ForgeLiquid` | An implementation of `platform/Liquid`: on NeoForge over its fluid types, as `ForgeLiquid` does it; on Fabric over its fluid attributes and render handlers. Until then the list is empty, and with it the fluid table |
 | Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
+| The wind of helicopters' rotors in the fog | `loader/forge`'s `SuperbWarfareRotors`, added in `ForgeClient` | Nothing, unless Superb Warfare comes to that version |
 | TaCZ's guns | `mixin/Tacz...Mixin` | Versions of the mixins in the loader's folder; NeoForge has them for 1.21.1 and 1.21.11 |
 
 A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4. The fog, the clouds, the liquids and the drops on the screen have never been seen on them, and the far terrain and the lattice not since they were rewritten for 1.20.1.

@@ -8,6 +8,7 @@ import com.rinkynooble.shaderscompanion.client.pack.TextureDemand;
 import com.rinkynooble.shaderscompanion.client.pack.TextureNames;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.client.settings.LiveSettings;
+import com.rinkynooble.shaderscompanion.client.world.AirSources;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import java.io.File;
@@ -200,6 +201,11 @@ public final class Fog {
         FogFlow.viewShown = !FogFlow.viewShown;
         return !FogFlow.viewShown ? "Air movement hidden" : FogFlow.width() > 0 ? "Air movement shown"
                 : "Air movement shown once the shader pack reads it (ABZA Shader: Fluid Fog Dynamics)";
+    }
+
+    /** {@code /shaderscompanion fog rotors}: whether helicopters' rotors blow the fog; returns what to say. */
+    public static String toggleRotors() {
+        return AirSources.toggle();
     }
 
     /** The end of each client tick: the land read, the config checked for changes. */

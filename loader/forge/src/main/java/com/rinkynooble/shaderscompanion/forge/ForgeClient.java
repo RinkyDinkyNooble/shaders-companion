@@ -48,6 +48,7 @@ final class ForgeClient {
 
     private static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(ClientInit::clientSetup);
+        event.enqueueWork(SuperbWarfareRotors::add);
     }
 
     private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
