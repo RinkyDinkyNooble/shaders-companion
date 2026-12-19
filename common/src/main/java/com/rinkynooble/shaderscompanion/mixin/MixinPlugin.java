@@ -51,6 +51,10 @@ public final class MixinPlugin implements IMixinConfigPlugin {
                 }
                 return present;
             }
+            if (mixinName.equals("TaczMuzzleFlashMixin") || mixinName.equals("TaczGunModelMixin")) {
+                // They put right how TaCZ 1.1 places the muzzle flash, which 1.2 does anew (told apart by the class above)
+                return !Platform.INSTANCE.modHasClass("tacz", "com.tacz.guns.client.renderer.item.ExternalGunItemVboRenderer");
+            }
         }
         if (mixinName.startsWith("Flerovium")) {
             // Puts right what Flerovium's model drawing takes from Entity Texture Features: only with both installed

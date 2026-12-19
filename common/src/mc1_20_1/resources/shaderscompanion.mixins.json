@@ -29,7 +29,10 @@
     "SystemTimeUniformsMixin",
     "TaczArmMixin",
     "TaczFirstPersonMixin",
+    "TaczGunModelMixin",
     "TaczGunVboMixin",
+    "TaczMuzzleFlashMixin",
+    "TaczShellMixin",
     "TextureShardInvoker"
   ],
   "injectors": {
