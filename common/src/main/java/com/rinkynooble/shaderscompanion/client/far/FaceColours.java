@@ -180,7 +180,7 @@ public final class FaceColours {
     }
 
     /**
-     * A block's colour for the lattice (API.md, "Lattice", "Block colors") from its faces ({@link #of}) and the place's
+     * A block's colour for the lattice (API.md, "Lattice", "Block colours") from its faces ({@link #of}) and the place's
      * grass, foliage and water colours (0xRRGGBB): the top face's in bits 0 to 14, the other faces' average, by how much
      * each covers and in linear light, in bits 15 to 29 (RGB555, red lowest, encoded as the textures are), how much of a
      * face it covers in thirds in bits 30 and 31.

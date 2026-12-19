@@ -416,7 +416,7 @@ configure(irisLoaderProjects.findAll { it.name == 'fabric' }) {
     var verifyModJar = remapped ? 'remapVerifyJar' : 'verifyJar'
     ext.shippedJar = shippedJar
 
-    // The dev client (gradlew -Pmc=26.1 -Ploader=fabric :mc26_1:fabric:runProdClient -PdevDump=600 ...): Fabric Loader
+    // The dev client (gradlew -Pmc=26.1 -Ploader=fabric :mc26_1:fabric:runProdClient ...): Fabric Loader
     // as players run it, with this mod's jar, the dev checks' jar, Iris, Sodium and Fabric API in run/mods
     tasks.register('runProdClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
         // -PdevWithoutMod: Iris, Sodium and Fabric API alone (to tell the game's own problems from the mod's; nothing

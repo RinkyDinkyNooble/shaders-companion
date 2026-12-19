@@ -156,7 +156,7 @@ public final class Config {
                 .comment("Fade the far terrain out over the last tenth of farRange with a pattern the shader pack's TAA smooths into a soft edge (only while the pack jitters it for TAA).")
                 .define("farEdgeFade", true);
         FAR_SHADOW_SIZE = builder
-                .comment("The far terrain's shadow map, drawn while the shader pack reads it (ABZA Shader's \"Far terrain shadows\"): pixels along a side of each of its two maps, the near one (512 blocks around you) and the far one (out to farRange). Larger is sharper and takes more video memory (2048: 32 MB).")
+                .comment("The far terrain's shadow map, drawn while the shader pack reads it (ABZA Shader's \"Horizon shadows\"): pixels along a side of each of its two maps, the near one (512 blocks around you) and the far one (out to farRange). Larger is sharper and takes more video memory (2048: 32 MB).")
                 .defineInRange("farShadowSize", 2048, 512, 4096);
         FAR_TERRAIN_IN_VIEWS = builder
                 .comment("Draw the far terrain into the mod's own views (the cube and the mirror view, which the shader pack's reflections read) while farStore is on and farTerrain isn't off. The views draw it also while a Voxy mod draws the far terrain on screen: nothing else draws far terrain into them.")
