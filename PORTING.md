@@ -1,6 +1,6 @@
 # One source for every Minecraft version
 
-Shaders Companion is built for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) from this tree. A version is called a *line* here. 1.20.1 is the main line: new work and fixes are made there first. This file says where code goes, how a fix reaches the other lines and how to add one.
+Shaders Companion is built for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) from this tree. A version is called a *line* here. 1.20.1 is the main line: new work and fixes are made there first. This file says [where code goes](#where-code-goes), [which package holds what](#the-clients-packages), [how a fix reaches the other lines](#how-a-fix-travels), [how to add one](#adding-a-minecraft-version), [what the other lines lack](#what-the-lines-lack) and [what to check before a release](#checks-before-a-release).
 
 ## Where code goes
 
@@ -30,10 +30,11 @@ Take the first of these that works:
 | `client/game/ClientCalls` | the camera, the clock, the chat, pictures, the screen |
 | `client/game/Frame` | this frame's projection, fog colour, sun and daylight |
 | `client/game/BlockModels`, `client/game/LightCalls`, `client/far/TintProviders` | a block's quads, light and tint |
-| `client/material/ItemCalls`, `client/view/EntitySink`, `client/view/EntityDraw` | what an item is made of; the vertices of mobs, and drawing them |
+| `client/material/ItemCalls`, `client/view/EntitySink`, `client/view/CaptureBufferSource`, `client/view/EntityDraw` | what an item is made of; the vertices of mobs, and drawing them |
 | `client/gl/GlCalls`, `client/view/GameTexture`, `client/view/RenderTypeTextures`, `client/hud/HudCanvas` | GL state, the game's textures, what a render type draws with, the HUD |
 | `client/far/ShaderLoader` | Oculus or Iris |
 | `client/view/SodiumTerrain`, `client/view/SodiumAccess` | Embeddium's or Sodium's chunk meshes |
+| `client/view/TerrainGl` (from 1.21.1), `client/hud/OverlayTexture` (from 1.21.11), `client/game/Mc` (from 26.1) | on newer lines only: Sodium's terrain as GL sees it; a texture the GUI can draw; what Minecraft renamed or moved |
 | `platform/Platform`, `platform/ClientPlatform`, `platform/Network`, `platform/Liquid` | the mod loader: an interface in `common`, its implementation in `loader/<loader>` |
 
 Rules that keep them small:
@@ -46,7 +47,23 @@ Rules that keep them small:
 
 ### The client's packages
 
-`client` starts and runs the features; each has a package of its own (`client/fog`, `client/view` ...) whose `package-info.java` says what it is, with as few public classes as others need. A package uses only those before it: `game`, `gl`, `settings`, `pack`, `hud`, `liquid`, `far`, `world`, `light`, `material`, `lattice`, `fog`, `cloud`, `view`. `PackagesTest` holds that order. Something two features need goes into the lower of them or into a package before both; a feature that wants to know of another's changes registers with it (`Lattice.follow`).
+`client` starts and runs the features (`ClientInit`, `FrameHook`, `ClientCommands`, `PackTextures`). Each feature has a package of its own with as few public classes as others need. A package uses only those before it in this table; `PackagesTest` holds that order.
+
+| Package | What it holds |
+|---|---|
+| `client/game`, `client/gl` | what the client asks Minecraft itself; OpenGL: state, programs, textures, uploads |
+| `client/settings`, `client/pack` | the settings files; the shader pack in use: what it reads, its options, the guard every feature runs under (`Feature`, `Retry`) |
+| `client/hud` | drawing over the HUD, for the debug views |
+| `client/liquid` | the fluid table, drops on the lens |
+| `client/far` | the far terrain: store, meshes, drawing, shadow map (shared with the server: `far`, `far/net`, `server`) |
+| `client/world` | what follows the camera for more than one feature: windows, the clock, the rain cover, what moves (`Movers`) and what blows air (`AirSources`) |
+| `client/light` | light leaks through stairs, slabs and closed doors |
+| `client/material` | material classes and the ids they reach a pack by |
+| `client/lattice` | the blocks around the camera, their fine shapes, the openness field |
+| `client/fog`, `client/cloud` | where fog and clouds are, and how the air moves |
+| `client/view` | the cube and the mirror views, with the entities in them |
+
+Something two features need goes into the earlier of them or into a package before both; a feature that wants to know of another's changes registers with it (`Lattice.follow`).
 
 ## How a fix travels
 
@@ -87,8 +104,8 @@ The far terrain, its store, its sharing between server and players, the views, t
 |---|---|---|
 | Modded liquids: their look, their colour in the far terrain, the drops they leave on the screen | `ClientPlatform.liquids()`, answered by `loader/forge`'s `ForgeLiquid` | An implementation of `platform/Liquid`: on NeoForge over its fluid types, as `ForgeLiquid` does it; on Fabric over its fluid attributes and render handlers. Until then the list is empty, and with it the fluid table |
 | Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
-| The wind of helicopters' rotors in the fog | `loader/forge`'s `SuperbWarfareRotors`, added in `ForgeClient` | Nothing, unless Superb Warfare comes to that version |
-| TaCZ's guns | `mixin/Tacz...Mixin` | Versions of the mixins in the loader's folder; NeoForge has them for 1.21.1 and 1.21.11 |
+| The wind of helicopters' rotors in the fog | `loader/forge`'s `SuperbWarfareRotors`, an `AirSources.Reader` that `ForgeClient` adds | Nothing, unless Superb Warfare comes to that version |
+| TaCZ's guns | `mixin/TaczArmMixin`, `TaczFirstPersonMixin`, `TaczGunVboMixin` | Versions of the mixins in the loader's folder. NeoForge has all three for 1.21.1 and the first two for 1.21.11. Its `TaczGunVboMixin` lacks what 1.20.1's does for the player's own gun in the shadow map; `copies.py` doesn't compare the two, as they are in different packages |
 
 A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4. The fog, the clouds, the liquids and the drops on the screen have never been seen on them, and the far terrain and the lattice not since they were rewritten for 1.20.1.
 

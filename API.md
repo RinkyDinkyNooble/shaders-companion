@@ -1,15 +1,25 @@
 # Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 3)
 
-Shaders Companion draws two views for the active shader pack and hands them over as textures:
+Shaders Companion hands the active shader pack textures, which the pack binds by name. Nothing else is needed on the pack's side, and a pack that uses them still works without the mod. Each interface is independent: bind only what you read.
 
-- the cube: a low-resolution view all around the camera, redrawn a few faces per frame;
-- the mirror view: the world mirrored in the largest reflecting surfaces on screen (water levels and glass walls, as many as the pack asks for), at screen resolution, every frame. See [Mirror view](#mirror-view).
+| Interface | Textures (`shaderscompanion:`) | What it is | Since |
+|---|---|---|---|
+| [Cube](#cube) | `cube_*` | a low-resolution view all around the camera, redrawn a few faces per frame | 0.3.0 (protocol 2) |
+| [Mirror view](#mirror-view) | `mirror_*` | the world mirrored in the largest water levels and glass walls on screen, at screen resolution, every frame | 2.0.0 (protocol 3) |
+| [Rain cover](#rain-cover) | `rain_cover` | the height rain falls to in each column | 0.9.1 |
+| [Lattice](#lattice) | `lattice_*` | the blocks around the camera: shape, light, [openness](#openness-field), [fine detail](#detail), [colour](#block-colours) | 2.0.0, colour 4.1.0 |
+| [Material classes](#material-classes) | `material_table` | glass, iron, polished stone and so on for what has no PBR maps | 2.0.0 |
+| [Fluid table](#fluid-table) | `fluid_table` | every liquid's look, the liquid the camera is in, drops on the screen | 3.1.0, Minecraft 1.20.1 only |
+| [Far terrain](#far-terrain) | `far_*` | the land past the chunk terrain, and [its shadow map](#the-far-shadow-map) | 3.0.0 |
+| [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0, Minecraft 1.20.1 only |
+| [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0, Minecraft 1.20.1 only |
+| [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0, Minecraft 1.20.1 only |
 
-A pack reads them by resource location; nothing else is needed on the pack's side, and a pack that uses them still works without the mod. The cube and the mirror view are independent: a pack can bind either or both.
+4.1.0 is in development; what changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
 
 ## Binding the textures
 
-In `shaders.properties`:
+In `shaders.properties`, with the cube as the example:
 
 ```properties
 customTexture.scAlbedo = shaderscompanion:cube_albedo
@@ -27,9 +37,9 @@ uniform sampler2D scDistance;
 uniform sampler2D scInfo;
 ```
 
-Oculus looks each name up in Minecraft's texture manager every time it binds it. Without the mod it binds Minecraft's missing texture (16 x 16, magenta and black), so the check below fails and the pack falls back to whatever it did before.
+When Oculus or Iris builds the pack's pipeline, the mod hands over its own texture for each of its names. Without the mod, or for a name it doesn't have, Minecraft's missing texture is bound (16 x 16, magenta and black), so the check below fails and the pack falls back to whatever it did before.
 
-The mod draws the cube only while the active pack binds these textures, and the mirror view only while it binds the mirror view's: a pack without the `customTexture` lines (or with them switched off by an option) costs nothing.
+The mod draws and fills an interface's textures only while the active pack binds them: a pack without the `customTexture` lines (or with them switched off by an option) costs nothing.
 
 ## Checking the link
 
@@ -37,7 +47,9 @@ The mod draws the cube only while the active pack binds these textures, and the 
 
 The same goes for everything below: each interface has a first value (its magic) that is there only while the mod keeps it up to date. While it is turned off, not read by the pack, without a world, or stopped after an error, that value is 0 (the cube's and the mirror view's magic stays, with a size of 0), and what the textures hold means nothing: fall back to whatever the pack does without the mod. Check it every frame, since an error in one interface stops that one alone, at any moment; the mod tries it again after a while, and the magic is back when it works.
 
-## Layout
+## Cube
+
+### Layout of the cube
 
 All four cube textures are one atlas of 3 x 2 faces, `3N x 2N` pixels for faces of `N` pixels (`faceSize` in the mod's config, 512 by default). Face `i` is at column `i % 3`, row `i / 3`, with row 0 at texture coordinate v = 0 (OpenGL's bottom row).
 
@@ -52,7 +64,7 @@ All four cube textures are one atlas of 3 x 2 faces, `3N x 2N` pixels for faces 
 
 Directions are world axes (the same as Oculus's player space). For a direction `d` from the face's capture origin: the face is the one whose "looks along" axis is `d`'s largest component, and within it `uv = 0.5 + 0.5 * vec2(dot(d, right), dot(d, up)) / dot(d, forward)`. The atlas coordinate is `((column + uv.x) / 3, (row + uv.y) / 2)`. Each face is a 90 degree perspective view.
 
-## Contents
+### Contents of the cube
 
 | Texture | Format | Contents |
 |---|---|---|
@@ -74,18 +86,18 @@ Faces are redrawn in turn (`facesPerFrame` in the config, 2 by default), so each
 
 `shaderscompanion:cube_preview` (RGBA8) is a debug picture for the mod's own overlay; packs shouldn't rely on it.
 
-## What is drawn in the cube (0.4.0)
+### What is drawn in the cube
 
 - Terrain from Embeddium's built chunk meshes within the render distance: solid and cut-out blocks, then translucent blocks (water, glass) over them, nearest surface first (texels with alpha below 0.1, such as clear glass, are left out). Chunks Embeddium hasn't built yet are queued for building.
-- Entities within 48 blocks (mobs, other players, items, minecarts, falling blocks; at most 48, nearest first) and block entities within 24 blocks (chests, signs, banners, blocks a piston moves, modded machines; at most 32), through Minecraft's own renderers with their textures and light. Name tags, sign text, enchantment glint and shadows are left out; of invisible ones, what the game still shows (armour, held items, an item frame's item) is drawn. Since 4.1.0 a hurt mob's red tint and the white flash of a creeper or TNT are in the albedo, blended over the texture as the game does (before, the views showed neither), and banners and patterned shields have their colour and patterns (before, they were plain): nothing for the pack to do. The local player is left out in first person (the camera is inside its head). Since 0.6.3 they are collected after the world is drawn and shown in the next frame's views, a frame late and moved to that frame's camera: entity renderers that keep animation state per frame (GeckoLib) then see the game's own draw first.
-- The mod's far terrain (3.0.0, "Far terrain" below) beyond the chunk terrain, out to the far range, while the player has far terrain on (`farStore`, `farTerrain` not off) and `farTerrainInViews` (on by default): the same nodes at the same detail levels the main view's far terrain draws (the levels follow the main camera), with each face's colour, light, the block's `block.properties` id (with its material class, as chunk blocks carry it), its own light, and its face direction; no textures. It is drawn where the chunk terrain and the entities drew nothing, so the chunk terrain stays in front wherever it reaches. The views draw it also while a Voxy mod draws the far terrain on screen (the screen's far terrain is then Voxy's): nothing else draws far terrain into the views.
+- Entities within 48 blocks (mobs, other players, items, minecarts, falling blocks; at most 48, nearest first) and block entities within 24 blocks (chests, signs, banners, blocks a piston moves, modded machines; at most 32), through Minecraft's own renderers with their textures and light. Name tags, sign text, enchantment glint and shadows are left out; of invisible ones, what the game still shows (armour, held items, an item frame's item) is drawn. A hurt mob's red tint and the white flash of a creeper or TNT are in the albedo, blended over the texture as the game does: nothing for the pack to do. The local player is left out in first person (the camera is inside its head). They are collected after the world is drawn and shown in the next frame's views, a frame late and moved to that frame's camera: entity renderers that keep animation state per frame (GeckoLib) then see the game's own draw first.
+- The mod's [far terrain](#far-terrain) beyond the chunk terrain, out to the far range, while the player has far terrain on (`farStore`, `farTerrain` not off) and `farTerrainInViews` (on by default): the same nodes at the same detail levels the main view's far terrain draws (the levels follow the main camera), with each face's colour, light, the block's `block.properties` id (with its material class, as chunk blocks carry it), its own light, and its face direction; no textures. It is drawn where the chunk terrain and the entities drew nothing, so the chunk terrain stays in front wherever it reaches. The views draw it also while a Voxy mod draws the far terrain on screen (the screen's far terrain is then Voxy's): nothing else draws far terrain into the views.
 - Not yet: particles. The local player in first person is drawn only in the mirror view (the cube's camera sits inside its head).
 
 Each face's depth comes from the distance to its origin (logarithmic), so surfaces thousands of blocks away still sort correctly (the far terrain's too); `cube_distance` holds the exact distance.
 
 ## Mirror view
 
-### Binding
+### Binding the mirror view
 
 ```properties
 customTexture.scMirrorAlbedo = shaderscompanion:mirror_albedo
@@ -94,7 +106,7 @@ customTexture.scMirrorDistance = shaderscompanion:mirror_distance
 customTexture.scMirrorInfo = shaderscompanion:mirror_info
 ```
 
-The name the info texture is bound under says how many planes the pack wants mirrored at once: `mirror_info` one, `mirror_info_2`, `mirror_info_3` or `mirror_info_4` up to that many (the same texture under each name; added in 2.0.0, mirror protocol 3). For example, from a pack option:
+The name the info texture is bound under says how many planes the pack wants mirrored at once: `mirror_info` one, `mirror_info_2`, `mirror_info_3` or `mirror_info_4` up to that many (the same texture under each name). For example, from a pack option:
 
 ```properties
 #if MIRROR_PLANES == 2
@@ -106,19 +118,19 @@ customTexture.scMirrorInfo = shaderscompanion:mirror_info
 
 `api/shaderscompanion.glsl` has the reference functions with `#define SC_MIRROR` (and `SC_NO_CUBE` for a pack that reads only the mirror view).
 
-### What it is
+### What the mirror view is
 
 Each frame the mod casts a few rays from the camera through a grid over the screen and a margin around it, and scores the reflecting surfaces they hit: water surfaces and the faces of blocks drawn in the translucent layer (stained and tinted glass, ice and similar). Minecraft's surfaces are axis-aligned, so each one lies on a plane: an axis, a side and a coordinate. The planes with the most area, weighted towards where the centre of the screen will be a moment from now (the surface you look at, or turn to), are mirrored, up to as many as the pack asks for, each in a slot of its own that it keeps while it is mirrored. An empty slot takes the best plane left at once. With every slot taken, another plane takes the weakest one's slot after it has covered more for half a second, or after 60 ms when it covers twice as much. A plane that leaves the view frees its slot. Plain glass is drawn in the cut-out layer and isn't picked.
 
-Each plane's view is then drawn from the camera mirrored in that plane, with the main view's rotation and a field of view 10% wider, at the screen's resolution (`mirrorScale` in the config; with `mirrorLod`, 75% or 50% of it while the plane covers little of the screen). Only the part of the view where the plane is on screen, with a margin, is drawn (mirror protocol 2 and later): elsewhere the distance texture holds -1. Everything on the far side of the plane, and the mirror surface itself, is cut away. Surfaces lying along the plane are cut up to 0.01 block in front of it; those that cross it are drawn up to the plane, so what touches the mirror meets its reflection. Terrain, water and glass, entities and block entities and the mod's far terrain (as in the cube) are drawn, and so is your own player in first person, which the cube can't show. Far water stands a voxel high (a whole block at the first detail level, 1/9 block above the water it continues; coarser levels round the sea up to their voxel's top), so in a level plane's view far water less than a voxel above the plane is cut with it: it is the mirror's own water. A point on the plane lands on (nearly) the same texel as on screen: the reflection of a flat mirror at a screen pixel is the mirror view's texel there. For bent rays (water waves, rough glass), trace: points along the reflected ray project into the view with the matrix below, and a point is behind a surface when it is farther from the mirrored camera than the distance stored at its texel.
+Each plane's view is then drawn from the camera mirrored in that plane, with the main view's rotation and a field of view 10% wider, at the screen's resolution (`mirrorScale` in the config; with `mirrorLod`, 75% or 50% of it while the plane covers little of the screen). Only the part of the view where the plane is on screen, with a margin, is drawn: elsewhere the distance texture holds -1. Everything on the far side of the plane, and the mirror surface itself, is cut away. Surfaces lying along the plane are cut up to 0.01 block in front of it; those that cross it are drawn up to the plane, so what touches the mirror meets its reflection. Terrain, water and glass, entities and block entities and the mod's far terrain (as in the cube) are drawn, and so is your own player in first person, which the cube can't show. Far water stands a voxel high (a whole block at the first detail level, 1/9 block above the water it continues; coarser levels round the sea up to their voxel's top), so in a level plane's view far water less than a voxel above the plane is cut with it: it is the mirror's own water. A point on the plane lands on (nearly) the same texel as on screen: the reflection of a flat mirror at a screen pixel is the mirror view's texel there. For bent rays (water waves, rough glass), trace: points along the reflected ray project into the view with the matrix below, and a point is behind a surface when it is farther from the mirrored camera than the distance stored at its texel.
 
 No mirror view is drawn while the camera is under water (or in lava or powder snow) or when no reflecting surface covers about 1% of the screen. Every plane costs about as much as the first while it is on screen: its own view of the world, and whatever the pack does with it.
 
-### Shadows
+### Shadows in the mirror view
 
-Oculus draws into a pack's shadow map only what can cast a shadow into the main view, unless the pack sets `shadow.culling = false`. While mirror views are drawn, the mod (0.6.1) also keeps whatever can cast a shadow into any of them (`mirrorShadows` in the config), within the pack's shadow distance, so a pack can look the mirror view's surfaces up in its shadow map like the screen's. The cube has no such help: its surfaces behind the camera may be missing from the shadow map.
+Oculus draws into a pack's shadow map only what can cast a shadow into the main view, unless the pack sets `shadow.culling = false`. While mirror views are drawn, the mod also keeps whatever can cast a shadow into any of them (`mirrorShadows` in the config), within the pack's shadow distance, so a pack can look the mirror view's surfaces up in its shadow map like the screen's. The cube has no such help: its surfaces behind the camera may be missing from the shadow map.
 
-### Contents
+### Contents of the mirror view
 
 `mirror_albedo` (RGBA8), `mirror_data` (RGBA16) and `mirror_distance` (R32F) hold the same fields as the cube's textures. They hold a tile for each plane mirrored now (and for a few seconds after it isn't), side by side from the left, each the size of the screen at `mirrorScale`, so their size changes while the game runs: take it from `textureSize` and a plane's tile from its info row, not from the row's number. A plane's view fills `width` x `height` texels from its tile's lower left corner (texel 0 and texel 8 of its info row), one texel per pixel of the view (1 x 1 while there is no mirror view). A view coordinate `coord` (0 to 1 across the view) is the texture coordinate `(tile + coord * size) / textureSize(...)`; keep `coord * size` within half a texel of the view's edges so filtering doesn't reach the next tile. The distance is measured from the mirrored camera (the view's origin, texel 2); 0 is open sky, and -1 marks a texel the mod didn't draw (outside the plane's part of the screen, or a tile no plane uses this frame): treat a ray that reaches one like a ray that leaves the view.
 
@@ -137,7 +149,7 @@ The view's rays don't always start at that origin: with view bobbing on, Oculus 
 
 A pixel uses a plane's view when its position lies on the plane (`abs(dot(plane.xyz, p) + plane.w)` within a few hundredths of a block, more with distance for depth precision) and its geometry normal is the plane's. Try the rows in order; at most one plane fits a pixel. Other reflecting surfaces fall back to whatever the pack did before.
 
-### What lies behind water and glass (0.9.0)
+### What lies behind water and glass
 
 ```properties
 customTexture.scMirrorBehindAlbedo = shaderscompanion:mirror_behind_albedo
@@ -147,7 +159,7 @@ customTexture.scMirrorBehindDistance = shaderscompanion:mirror_behind_distance
 
 The mirror views as they were after their opaque surfaces (terrain, entities, far terrain) and before water, glass and other translucent surfaces were drawn over them: the same three fields, in the same layout, tiles and size as `mirror_albedo`, `mirror_data` and `mirror_distance`, valid in the drawn part of each view. Where the mirror view shows a translucent surface (`mirror_albedo` alpha below 1), these show what lies behind it, so a pack can shade water over the depth to the ground under it and let glass tint what is behind it. Copied only while the pack binds them (they cost a copy of the drawn part each frame and about 16 bytes a pixel of memory); 1 x 1 while nothing is copied.
 
-## Rain cover (0.9.1)
+## Rain cover
 
 ```properties
 customTexture.scRainCover = shaderscompanion:rain_cover
@@ -163,7 +175,7 @@ Where rain falls to: Minecraft's `MOTION_BLOCKING` heightmap, the one the game s
 
 Row 512 is the header: texel 0 is 4242, texel 1 the protocol (1), texel 2 the window size (512). Check the texture's size first: while the mod isn't writing it, it is 1 x 1, and without the mod Oculus binds Minecraft's 16 x 16 missing texture. Chunks entering the window are read at once and every chunk again within 32 frames, for blocks placed or broken; written only while the pack binds it.
 
-## Lattice (2.0.0)
+## Lattice
 
 ```properties
 customTexture.abzaLatticeCells = shaderscompanion:lattice_cells
@@ -183,18 +195,18 @@ A copy of the blocks around the camera, built from the client's world rather tha
 
 **`lattice_info`** (`RGBA32I`, 8 x 1): texel 0 is `(4242, protocol 1, W, 128)` (magic 0 while the mod isn't keeping the lattice; without the mod, Oculus binds Minecraft's missing texture, which is no integer texture: check the magic), texel 1 `xyz` the window's lowest block. Blocks outside `[min, min + (W, 128, W))` are unknown. Texels 2 and 3 describe the openness field, texel 4 the detail, texel 5 the block colours (below).
 
-**`lattice_cells`** (`RG32UI`, until 4.1.0 `R32UI`), per block, in `r` (`g` holds its colour, "Block colours" below):
+**`lattice_cells`** (`RG32UI`, until 4.1.0 `R32UI`), per block, in `r` (`g` holds its colour, [Block colours](#block-colours)):
 
 - bits 0-3: block light, 4-7: sky light (the light engine's, 0 to 15; solid blocks hold 0, so light a face by the block in front of it; with the light leak fix on, the light near closed doors is the corrected light chunk meshes take)
 - bits 8-11: the block's own light emission
 - bit 12: water (waterlogged blocks too), 13: lava, 14: see-through (glass, leaves, plants: the block doesn't hide its neighbours; doors and trapdoors are never see-through, glass ones aside), 15: no collision (plants, flowers, cobwebs, torches)
-- bits 16-27: material class ("Material classes" below: the class the block's id carries in the pipeline's block state to id map, 0 for none or while the pack doesn't read the material table); it follows the pack's options, as the ids do
+- bits 16-27: material class ([Material classes](#material-classes): the class the block's id carries in the pipeline's block state to id map, 0 for none or while the pack doesn't read the material table); it follows the pack's options, as the ids do
 - bits 28-30: the window tile's parity per axis, `((x >> log2 W) & 1) | ((y >> 7) & 1) << 1 | ((z >> log2 W) & 1) << 2`; when it isn't the parity of the block you asked for, the texel holds a block a window away: unknown
 - bit 31: known. 0 where the chunk isn't loaded, below the world, or not read yet
 
 **`lattice_shape`** (`RG32UI`), per block: its outline shape in 4 x 4 x 4 quarter-block cells, bit `x + 4 z + 16 y` for the cell at `(x, y, z)`; `r` holds the bits 0 to 31 (y 0 and 1), `g` the bits 32 to 63. A cell is filled when the shape covers more than 1/64 of a block of it along every axis, so panes, carpets and thin plates keep a layer of cells. The outline shape is the one you see around a block you look at: plants are their boxes (use bit 15 to treat them as sparse), fluids have none (bits 12 and 13). In a section with more new shapes of block entities' blocks than a frame has time for (a chiselled wall), they are a shape their state has elsewhere until the section is done, some frames later.
 
-**Openness field.**
+### Openness field
 
 ```properties
 customTexture.abzaLatticeOpenA = shaderscompanion:lattice_open_a
@@ -212,7 +224,7 @@ Ambient occlusion baked from the lattice by the mod (a compute shader of its own
 - Both `RGBA8`, 128 x 128 x 128. The probe at world position `p` (a multiple of half a block) is at texel `ivec3(p * 2) & 127`. `A` = openness towards +x, -x, +y, -y; `B` = +z, -z, 1 for a probe in open space (0 inside solid matter: leave it out), and the window tile's parity + 1 over 255, the parity being `((q >> 7) & 1) | ((q.y >> 7) & 1) << 1 | ((q.z >> 7) & 1) << 2` for `q = ivec3(p * 2)`: when it doesn't match, the probe isn't baked for this place: leave it out.
 - Sample a surface point by the eight probes around it pushed a little along its normal, trilinear, leaving out probes inside solid matter, behind the surface or not baked; evaluate each with the normal `n` as `n.x^2 * (n.x > 0 ? +x : -x) + n.y^2 * ... + n.z^2 * ...`.
 
-**Detail (2.0.0-dev12).**
+### Detail
 
 ```properties
 customTexture.abzaLatticeDetail = shaderscompanion:lattice_detail
@@ -231,7 +243,9 @@ Each block's shape as it is drawn, at full resolution, for contact shading finer
 - `lattice_detail_distance` (`R8`, linear filtering, 256 x 256 x 16 per layer of 256 slots; it grows by layers): slot `s` (from 2) at texel `((s - 2) & 15, (s - 2) >> 4 & 15, (s - 2) >> 8) * 16`, 16 x 16 x 16 texels, texel `(x, y, z)` the distance in half blocks (1 = half a block or more) from the point `((x, y, z) + 0.5) / 16` of the block to its drawn surfaces. Sample with `clamp(p * 16, 0.5, 15.5)` inside the slot so the filter stays in it. Outside the block, `sqrt(|p - q|^2 + d(q)^2)` with `q` the nearest point of the block is a lower bound. A slot reads as 1 everywhere until it is baked (about 0.3 ms of processor time a frame while shapes wait; 1264 shapes of Modern Furniture Forked took about 20 seconds).
 - Block models baked again (a resource reload) work every state out again.
 
-**Block colours (4.1.0; Minecraft 1.20.1 only for now).** `lattice_cells`' `g` holds how a block looks from afar, for a ray that hits a block no view shows:
+### Block colours
+
+Since 4.1.0, Minecraft 1.20.1 only. `lattice_cells`' `g` holds how a block looks from afar, for a ray that hits a block no view shows:
 
 - bits 0-14 the average colour of its top face, bits 15-29 that of its other faces: red, green and blue, 5 bits each, red lowest, encoded as the textures are (power 2.2)
 - bits 30-31 how much of a face it covers, in thirds (full blocks 3, leaves 2, clear glass 0 or 1)
@@ -240,9 +254,11 @@ The averages are the far terrain's: the textures' pixels of the block's model we
 
 `lattice_info` texel 5: `(4245, protocol 1, 0, 0)`; magic 0 while the lattice isn't kept, and from versions before 4.1.0.
 
-**Updates.** Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures; half a second after it stops binding them their memory is freed. Video memory: 42 MB at 128, 168 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
+### Updates of the lattice
 
-## Material classes (2.0.0)
+Sections are read nearest the camera first, within `latticeBudget` microseconds a frame (1000 by default): on joining a world the whole window (512 sections at 128) took 80 frames in the dev client, about 1.2 ms a frame, 94 ms in all. After that, about 40 to 60 microseconds per changed section (a section also reads the blocks around it when a neighbour may have a fine detail), plus one section read again each frame in turn and uploaded only if it changed. Written only while the pack binds the textures; half a second after it stops binding them their memory is freed. Video memory: 42 MB at 128, 168 MB at 256, 16 MB for the openness field, and 1 MB per 256 detail shapes.
+
+## Material classes
 
 ```properties
 customTexture.scMaterials = shaderscompanion:material_table
@@ -261,11 +277,13 @@ So `mc_Entity.x` (and `blockEntityId`, for block entities), the cube and mirror 
 
 Classes come from the user's rules (`config/shaderscompanion/*.rules`, one rule per line: `[block|item|entity] <class or none> <id, id with * wildcards, or #tag> ...`; the folder gets a commented `example.rules`) and `config/shaderscompanion-materials.json` (class name -> block ids and `#tags`; `none` takes blocks out), then the mod's tables (vanilla blocks, and tech mods' blocks that inference can't read: Mekanism's and Mekanism Generators' machines, Superb Warfare's containers and radar, Ad Astra's metal blocks), then inference from a modded block's sound type, tags (`forge:glass`, `forge:storage_blocks/<metal>`, ...) and name. The classes are glass, ice, gel, polished, glazed, concrete, obsidian, gem, iron, gold, aluminum, chrome, copper, exposed_copper, silver, metal, dark_metal, sound_metal, sound_copper, sound_dark_metal, paint (numbers 1 to 21 in that order; new classes are added at the end); their values are the texture's own texels, set in `client/material/Materials.java`. Paint is a glossy coat over its colour (a dielectric), for painted vehicles. Classes 18 to 20 are modded blocks inferred as metal from their sound type alone (metal, copper or netherite sound; no tag, name word, table or block entity): their values equal metal, copper and dark_metal, so a pack that treats them like those looks the same, and a pack can give them other values (Better Blockz gives nearly every block a metal sound, painted tiles and walls included). The config's `materials` switch turns it off.
 
-**Items** (2.0.0-dev20). Oculus draws each item with an id (`currentRenderedItemId`, also through `iris_Entity`): an item's id from the pack's `item.properties`, a block item's from the block state map, so a held block carries its block's class. When the pack reads the table, items the mod classes get `16384 | class` the same way (a listed item with an id of 16384 or more and bits 0-8 at 0 gets `id | class`; other listed ids are kept). The classes: tools by their tier and armour by its material (iron and chainmail iron, gold gold, diamond gem, netherite dark_metal; a modded tier or material by its repair ingredient's `forge:ingots/<metal>` or `forge:gems/<gem>` tag), items in `forge:ingots`, `nuggets`, `plates`, `gears` or `rods/<metal>` and `forge:gems/diamond`, `emerald` or `amethyst`, guns (an item whose class or a superclass is named `...GunItem`: Superb Warfare, TaCZ) as metal, and the jar's item table for the rest (buckets, shears, flint and steel, compass, clock, minecarts, horse armour, spyglass, glass bottles and potions). Item names are not read (golden apples stay out). The config file takes an `"items"` object in the same format. `heldItemId` and `heldItemId2` keep the pack's own ids (Oculus reads its map directly for them). An item drawn outside Minecraft's item renderer has no id of its own; TaCZ draws its guns in first person itself, so the mod gives that draw the gun's item id (`currentRenderedItemId`) and takes it off again for the arms TaCZ draws inside the gun.
+**Items.** Oculus draws each item with an id (`currentRenderedItemId`, also through `iris_Entity`): an item's id from the pack's `item.properties`, a block item's from the block state map, so a held block carries its block's class. When the pack reads the table, items the mod classes get `16384 | class` the same way (a listed item with an id of 16384 or more and bits 0-8 at 0 gets `id | class`; other listed ids are kept). The classes: tools by their tier and armour by its material (iron and chainmail iron, gold gold, diamond gem, netherite dark_metal; a modded tier or material by its repair ingredient's `forge:ingots/<metal>` or `forge:gems/<gem>` tag), items in `forge:ingots`, `nuggets`, `plates`, `gears` or `rods/<metal>` and `forge:gems/diamond`, `emerald` or `amethyst`, guns (an item whose class or a superclass is named `...GunItem`: Superb Warfare, TaCZ) as metal, and the jar's item table for the rest (buckets, shears, flint and steel, compass, clock, minecarts, horse armour, spyglass, glass bottles and potions). Item names are not read (golden apples stay out). The config file takes an `"items"` object in the same format. `heldItemId` and `heldItemId2` keep the pack's own ids (Oculus reads its map directly for them). An item drawn outside Minecraft's item renderer has no id of its own; TaCZ draws its guns in first person itself, so the mod gives that draw the gun's item id (`currentRenderedItemId`) and takes it off again for the arms TaCZ draws inside the gun.
 
-**Entities** (2.0.0-dev21). When the pack reads the table, entity types the mod classes get `16384 | class` in Oculus's entity id map (`entityId`) the same way: minecarts iron (the jar's entity table), vehicles (an entity class or superclass named `...Vehicle...`, such as Superb Warfare's) paint, inferred when the first of a type is drawn, and the user's `entity` rules. Armour, items held by mobs and other players, dropped items and items in frames are drawn with their item's id, as above.
+**Entities.** When the pack reads the table, entity types the mod classes get `16384 | class` in Oculus's entity id map (`entityId`) the same way: minecarts iron (the jar's entity table), vehicles (an entity class or superclass named `...Vehicle...`, such as Superb Warfare's) paint, inferred when the first of a type is drawn, and the user's `entity` rules. Armour, items held by mobs and other players, dropped items and items in frames are drawn with their item's id, as above.
 
-## Fluid table (3.1.0, protocol 1; Minecraft 1.20.1 only for now)
+## Fluid table
+
+Since 3.1.0, Minecraft 1.20.1 only.
 
 ```properties
 customTexture.scFluids = shaderscompanion:fluid_table
@@ -294,7 +312,7 @@ The drops: a fresh set when the camera leaves a liquid that leaves drops (about 
 
 The values come from the fluid type (Forge's viscosity, density, temperature and light level), its client extension (textures, tint, fog colour and distance) and the user's `config/shaderscompanion/fluids.txt` (one liquid per line, its id then `key=value` settings: `tint`, `fog`, `sight`, `glow`, `heat`, `viscosity`, `waves`, `drops`, `look`; the mod adds a commented line with the values it read for every liquid the file doesn't name yet). A look left at `auto` is molten from 900 kelvin if the liquid gives light (or is called lava, magma or molten), else water-like when translucent, else thick. Config `fluids` turns it off.
 
-## Far terrain (3.0.0, far protocol 1)
+## Far terrain
 
 ```properties
 customTexture.scFarAlbedo = shaderscompanion:far_albedo
@@ -340,7 +358,7 @@ All layer textures use nearest filtering; read them with `texelFetch` at the pix
 
 **Not drawn:** without OpenGL 4.3, while a Voxy mod is loaded (unless the player sets `farTerrain = companion`), and while the player's far terrain is off (`farStore`, `farTerrain`). The cube and the mirror views draw the far terrain whenever it is on, Voxy or not ("What is drawn in the cube"). The mod doesn't check for Distant Horizons: with it installed, both far terrains are drawn.
 
-### The far shadow map (3.0.0, far protocol 1)
+### The far shadow map
 
 ```properties
 customTexture.scFarShadow = shaderscompanion:far_shadow
@@ -358,7 +376,7 @@ What it holds: the faces of the far terrain's opaque blocks that look away from 
 
 A cascade is redrawn (at most one a frame) when the camera has moved an eighth of its reach, when the light has turned far enough that the shadow of something 64 blocks high would move half a texel, and when new far terrain meshes arrived (at most every 30 frames for cascade 0, 120 for cascade 1); otherwise it is kept. Its centre is snapped to its texel grid in the light's plane, so a redraw after the camera moved shows the same texels and shadows don't swim.
 
-**The info texture** is 12 x 1 (texels 0 to 3 as above). A pack that also runs with test builds before 3.0.0 can check `textureSize(scFarInfo, 0).x >= 12` before reading texels 4 to 11:
+**The info texture**'s texels 4 to 11:
 
 | Texel | Contents |
 |---|---|
@@ -369,7 +387,9 @@ A cascade is redrawn (at most one a frame) when the camera has moved an eighth o
 
 The rows are written every frame for this frame's camera, also between redraws. A point lies in a cascade when `u` and `v` are within 0 and 1; use cascade 0 where it does and cascade 1 beyond, and blend over cascade 0's last stretch (its texels are about 8 times finer). A lookup moved out along the surface's normal by a texel or two and toward the light by half a texel (`reference = depth - blocks * depth per block`) shows no acne.
 
-## World clock (4.1.0; Minecraft 1.20.1 only for now)
+## World clock
+
+Since 4.1.0, Minecraft 1.20.1 only.
 
 ```glsl
 uniform float scWorldClock;
@@ -381,7 +401,9 @@ The world's own time in seconds, for motion every player should see alike, such 
 - The game time / 20 (which the server counts and sends to everyone; the server doesn't need the mod), not the time of day: it doesn't stop or jump when someone sleeps or sets the time. Modulo 65536 seconds, so it starts over every 18 hours or so of world time, at the same moment for everyone.
 - Smooth from frame to frame: it runs on real time and works off its difference from the game time by running up to twice as fast or standing still, so a slow server doesn't make things twitch. A difference of more than 5 seconds is taken over at once. It stands still while the game is paused.
 
-## Fog (experimental; 1.20.1, fog protocol 3)
+## Fog
+
+Experimental. Since 4.1.0, Minecraft 1.20.1 only.
 
 ```properties
 customTexture.scFogInfo = shaderscompanion:fog_info
@@ -435,7 +457,9 @@ The profiles: `config/shaderscompanion-fog.json` (styles; per dimension its styl
 
 **Costs.** Video memory 26 MB (near field 8 MB and 8 MB for its passages, map 10 MB), 2 MB for the lattice's air flags, and 17 MB more with the flow. The near field's passes took 0.15 ms of GPU time for 48 sections, the most a frame does, only while something changed or the camera crossed into new sections, and their passages, once after a change, 0.1 ms. A step of the flow took 0.25 ms (RTX 5050).
 
-## Clouds (experimental; 1.20.1, clouds protocol 1)
+## Clouds
+
+Experimental. Since 4.1.0, Minecraft 1.20.1 only.
 
 ```properties
 customTexture.scCloudsInfo = shaderscompanion:clouds_info
@@ -497,30 +521,21 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, whic
 
 ## Versions
 
-The same protocols and textures on every Minecraft version the mod runs on: 1.20.1 (Forge 47, Oculus 1.8.0 and Embeddium 0.3.31; version 4.0.0) and 1.21.1 to 26.3 (Iris and Sodium; version 3.0.4), except `fluid_table` and the clouds (`clouds_*`), which are on 1.20.1 only for now. Not compatible with Distant Horizons from 4.0.0 (the mod's own far terrain replaces it). The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it.
+The protocols and textures are the same on every Minecraft version the mod runs on, but for those marked 1.20.1 only in the table at the top. The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it. What a release changed for packs:
 
-- Mirror textures (in development after 4.0.0, Minecraft 1.20.1): they hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. The rain cover is 1 x 1 while it isn't written.
-- Lattice block colours (in development after 4.0.0, Minecraft 1.20.1): `lattice_cells` has a second channel, `lattice_info` texel 5 names it; the first channel and the lattice's protocol are as before.
-- Fog protocol 3 (in development after 4.0.0, Minecraft 1.20.1): `fog_*`, world-space fog ("Fog"): styles of layers, weights per biome, the flow, closed vehicles, where it rains. Protocols 1 and 2 were in test builds only.
-- Clouds protocol 1 (in development after 4.0.0, Minecraft 1.20.1): `clouds_*`, companion clouds ("Clouds").
+| Version | Change |
+|---|---|
+| 4.1.0 (in development, 1.20.1) | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
+| 4.0.0 (1.20.1) | `SC_LOD` in the reference functions is a reserved constant, so packs that name it still compile, and `sc_decode` has no `0xC000` branch. Textures the pack can't be reading go back to 1 x 1: the mirror view's while it is off or not bound, the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, the lattice's while it is unlinked (magic 0) |
+| 3.1.0 (1.20.1) | New: `fluid_table` |
+| 3.0.0 | New: `far_*`. The cube and the mirror views hold the mod's far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is that terrain's range in the views |
+| 2.0.0 | New: `lattice_*`, `material_table`. Mirror view protocol 3: up to four planes at once, as many as the name `mirror_info` is bound under asks for, a tile per plane in the textures and a row per plane in `mirror_info`, with the tile's corner in texel 8 |
+| 0.9.3 | `mirror_info` texel 8: how far a newly mirrored plane has faded in |
+| 0.9.1 | New: `rain_cover` |
+| 0.9.0 | New: `mirror_behind_*` |
+| 0.7.0 | Mirror view protocol 2: only the mirror's part of the view is drawn, -1 in the distance texture elsewhere; the view's size can change (`mirrorLod`) |
+| 0.4.0 | New: `mirror_*`, mirror view protocol 1 |
+| 0.3.0 | Cube protocol 2: `cube_data.b` tells blocks and entities apart, `cube_data.a` marks glowing entity layers |
+| 0.1.0 | Cube protocol 1: terrain only |
 
-- 4.0.0 (Minecraft 1.20.1): the same protocols and textures. Distant Horizons support removed: `SC_LOD` in the reference functions is kept as a reserved constant, so packs that name it still compile, and `sc_decode` no longer has its `0xC000` branch (nothing has been written there since 3.0.0; such a value now decodes as an entity). `farTerrain = auto` stands back only for a Voxy mod. Memory the pack can't be reading is given back: the mirror view's textures go back to 1 x 1 while the mirror view is off or not bound (the behind textures while they aren't bound), the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, and the lattice's textures when the lattice is unlinked (magic 0, as before).
-
-- 3.1.0 (Minecraft 1.20.1): `fluid_table` (protocol 1): liquids' slots, block ids and looks, and the camera's liquid ("Fluid table").
-
-- 3.0.0: `far_*` (far protocol 1): the mod's own far terrain in two layers with its depth and a 12-texel info texture, drawn while the pack binds `far_info` or `far_info_still` ("Far terrain"), and `far_shadow`, its shadow map ("The far shadow map"). The cube and the mirror views draw that far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767, as the chunk terrain's), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is the far terrain's range in the views (0 when they hold none); the cube and mirror protocols keep their numbers (2 and 3), since a pack written for them reads the far terrain as terrain. The other protocols and textures are 2.0.0's. Comes with ABZA Shader 3.0.0, which reads all of it.
-
-- 2.0.0: `lattice_*` (protocol 1): the lattice; from 2.0.0-dev12 its detail (`lattice_detail*`, `lattice_info` texel 4). From 2.0.0-dev16, mirror view protocol 3: up to four planes mirrored at once, as many as the name the pack binds `mirror_info` under asks for (`mirror_info_N`); the mirror textures hold one tile per plane, `mirror_info` one row per plane (9 x 4) with the tile's corner in texel 8. `material_table` (protocol 1): material classes for blocks, block entities, items and entities. Comes with ABZA Shader 2.0.0.
-- 1.0.0: the same protocols and textures. The plane search traces collision shapes (plants no longer stop its rays) and counts water past the chunk terrain's range; chunk terrain is drawn over Distant Horizons LODs in the views by a stencil, so far terrain no longer shows through near terrain; the entity capture frees its kept memory when mods create render types without end. Comes with ABZA Shader 1.1.0.
-- 0.9.3: the same protocols. `mirror_info` texel 8: how far a newly mirrored plane has faded in. A small or far plane is held through frames its rays miss. Comes with ABZA Shader 1.0.30.
-- 0.9.2: the same protocols and textures; comes with ABZA Shader 1.0.29.
-- 0.9.1: the same protocols. `rain_cover` (protocol 1): where rain falls to.
-- 0.9.0: the same protocols. `mirror_behind_*`: the mirror view's surfaces behind water and glass. The plane search follows rays going down past its 64 blocks to the water levels it has seen and the sea level, so a lake far below counts.
-- 0.8.0: the same protocols. The mirror's plane search runs in real time (as quick at 60 frames a second as at 260); mobs and block entities are collected for the whole mirror view, not only its drawn part; far ones are redrawn less often (`entityLod`).
-- 0.7.0: mirror view protocol 2: only the mirror's part of the view is drawn, -1 in the distance texture elsewhere; the view's size can change with `mirrorLod`. The plane is chosen ahead of the camera's turn.
-- 0.6.3: the same protocols. Mobs and block entities are a frame late in the views (collected after the world is drawn); the local player in the mirror view is not.
-- 0.6.1: the same protocols. The shadow pass keeps what can cast a shadow into the mirror view.
-- 0.4.1: the same protocols. Distant Horizons LODs carry their block and sky light the right way round (0.3.0 and 0.4.0 wrote them swapped).
-- Mirror view protocol 1 (0.4.0): first version.
-- Protocol 2 (0.3.0): `cube_data.b` tells blocks, entities and LODs apart; `cube_data.a` marks glowing entity layers; `cube_info` texel 7 w is the Distant Horizons range.
-- Protocol 1 (0.1.0, 0.2.0): terrain only.
+Everything else a release changed is in [the changelog](curseforge/changelog.md).
