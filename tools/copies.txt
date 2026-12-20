@@ -4,7 +4,7 @@ common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/client/view/CaptureBuf
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/compat/LevelCalls.java | 46b9d9e02
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/compat/ServerCalls.java | 46b9d9e02
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/mixin/GameRendererMixin.java | 46b9d9e02
-common/src/mc1_21_1/resources/shaderscompanion.mixins.json | 46b9d9e02
+common/src/mc1_21_1/resources/shaderscompanion.mixins.json | fac02ed16
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/far/TintProviders.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/ClientCalls.java | 46b9d9e02
