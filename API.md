@@ -9,11 +9,11 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [Rain cover](#rain-cover) | `rain_cover` | the height rain falls to in each column | 0.9.1 |
 | [Lattice](#lattice) | `lattice_*` | the blocks around the camera: shape, light, [openness](#openness-field), [fine detail](#detail), [colour](#block-colours) | 2.0.0, colour 4.1.0 |
 | [Material classes](#material-classes) | `material_table` | glass, iron, polished stone and so on for what has no PBR maps | 2.0.0 |
-| [Fluid table](#fluid-table) | `fluid_table` | every liquid's look, the liquid the camera is in, drops on the screen | 3.1.0, Minecraft 1.20.1 only |
+| [Fluid table](#fluid-table) | `fluid_table` | every liquid's look, the liquid the camera is in, drops on the screen | 3.1.0 (4.1.0 outside 1.20.1) |
 | [Far terrain](#far-terrain) | `far_*` | the land past the chunk terrain, and [its shadow map](#the-far-shadow-map) | 3.0.0 |
-| [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0, Minecraft 1.20.1 only |
-| [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0, Minecraft 1.20.1 only |
-| [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0, Minecraft 1.20.1 only |
+| [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0 |
+| [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0 |
+| [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0 |
 
 What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
 
@@ -245,7 +245,7 @@ Each block's shape as it is drawn, at full resolution, for contact shading finer
 
 ### Block colours
 
-Since 4.1.0, Minecraft 1.20.1 only. `lattice_cells`' `g` holds how a block looks from afar, for a ray that hits a block no view shows:
+Since 4.1.0. `lattice_cells`' `g` holds how a block looks from afar, for a ray that hits a block no view shows:
 
 - bits 0-14 the average colour of its top face, bits 15-29 that of its other faces: red, green and blue, 5 bits each, red lowest, encoded as the textures are (power 2.2)
 - bits 30-31 how much of a face it covers, in thirds (full blocks 3, leaves 2, clear glass 0 or 1)
@@ -283,7 +283,7 @@ Classes come from the user's rules (`config/shaderscompanion/*.rules`, one rule 
 
 ## Fluid table
 
-Since 3.1.0, Minecraft 1.20.1 only.
+Since 3.1.0 (4.1.0 outside 1.20.1).
 
 ```properties
 customTexture.scFluids = shaderscompanion:fluid_table
@@ -389,7 +389,7 @@ The rows are written every frame for this frame's camera, also between redraws. 
 
 ## World clock
 
-Since 4.1.0, Minecraft 1.20.1 only.
+Since 4.1.0.
 
 ```glsl
 uniform float scWorldClock;
@@ -403,7 +403,7 @@ The world's own time in seconds, for motion every player should see alike, such 
 
 ## Fog
 
-Experimental. Since 4.1.0, Minecraft 1.20.1 only.
+Experimental. Since 4.1.0.
 
 ```properties
 customTexture.scFogInfo = shaderscompanion:fog_info
@@ -459,7 +459,7 @@ The profiles: `config/shaderscompanion-fog.json` (styles; per dimension its styl
 
 ## Clouds
 
-Experimental. Since 4.1.0, Minecraft 1.20.1 only.
+Experimental. Since 4.1.0.
 
 ```properties
 customTexture.scCloudsInfo = shaderscompanion:clouds_info
@@ -521,11 +521,11 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, whic
 
 ## Versions
 
-The protocols and textures are the same on every Minecraft version the mod runs on, but for those marked 1.20.1 only in the table at the top. The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it. What a release changed for packs:
+The protocols and textures are the same on every Minecraft version the mod runs on. The versions other than 1.20.1 went from 3.0.4 to 4.1.0 and have all that 3.1.0, 4.0.0 and 4.1.0 changed. The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it. What a release changed for packs:
 
 | Version | Change |
 |---|---|
-| 4.1.0 (1.20.1) | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
+| 4.1.0 | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
 | 4.0.0 (1.20.1) | `SC_LOD` in the reference functions is a reserved constant, so packs that name it still compile, and `sc_decode` has no `0xC000` branch. Textures the pack can't be reading go back to 1 x 1: the mirror view's while it is off or not bound, the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, the lattice's while it is unlinked (magic 0) |
 | 3.1.0 (1.20.1) | New: `fluid_table` |
 | 3.0.0 | New: `far_*`. The cube and the mirror views hold the mod's far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is that terrain's range in the views |

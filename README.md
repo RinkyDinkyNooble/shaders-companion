@@ -2,7 +2,7 @@
 
 A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-The newest releases are 4.1.0-beta for Minecraft 1.20.1 and 3.0.4 for the other versions. "4.1.0" below marks what is new in 4.1.0-beta.
+The newest version is 4.1.0-beta, for every Minecraft version. "4.1.0" below marks what is new in 4.1.0-beta.
 
 | A shader pack gets | How it works | For pack authors |
 |---|---|---|
@@ -10,13 +10,13 @@ The newest releases are 4.1.0-beta for Minecraft 1.20.1 and 3.0.4 for the other 
 | The lattice: the blocks around the camera with their shapes and light, and how open each place is | [The lattice](#the-lattice) | [Lattice](API.md#lattice) |
 | Material classes for blocks, items and entities without PBR maps | [Materials](#materials) | [Material classes](API.md#material-classes) |
 | Far terrain out to 1,024 blocks by default, which a server with the mod can share with its players | [Far terrain](#far-terrain), [Servers](#servers) | [Far terrain](API.md#far-terrain) |
-| Every liquid's look, and drops on the screen (1.20.1) | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
-| World-space fog and clouds (4.1.0, 1.20.1) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
-| Where rain falls, and a clock all players share (4.1.0, 1.20.1) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
+| Every liquid's look, and drops on the screen | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
+| World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
+| Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
 The rest of this page: [Versions](#versions), [Install](#install), [Bundled shader pack](#bundled-shader-pack), [Requirements](#requirements), [Commands](#commands), [Settings](#settings), [Building](#building), [Unit tests](#unit-tests), [Dev check](#dev-check). [PORTING.md](PORTING.md) says where code goes and which package holds what.
 
-ABZA Shader comes with the mod and reads all of it (4.1.0-beta on 1.20.1, 3.0.3 on the other versions).
+ABZA Shader 4.1.0-beta comes with the mod on every version and reads all of it.
 
 **The mirror view is experimental.** In ABZA Shader it is "Planar Mirrors" (Shaders Companion screen), on in the Ultra and Max presets. That option, or `mirror = false` in the config, turns it off and leaves the cube's reflections working.
 
@@ -28,18 +28,18 @@ ABZA Shader comes with the mod and reads all of it (4.1.0-beta on 1.20.1, 3.0.3 
 
 ## Versions
 
-One jar per Minecraft version and loader. The 3.0.4 jars have the same features as 1.20.1's but for the liquids and what is marked 4.1.0, and they stand back while Distant Horizons draws.
+One jar per Minecraft version and loader, all with the same features. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
 
 | Jar | Minecraft | Loader | Shader loader |
 |---|---|---|---|
 | `shaderscompanion-4.1.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
-| `shaderscompanion-3.0.4+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
-| `shaderscompanion-3.0.4+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
-| `shaderscompanion-3.0.4+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 or later |
-| `shaderscompanion-3.0.4+mc26.2-neoforge.jar`, `-fabric.jar` | 26.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 or later |
-| `shaderscompanion-3.0.4+mc26.3-neoforge.jar`, `-fabric.jar` | 26.3 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.7 or later, Sodium 0.9.2 or later |
+| `shaderscompanion-4.1.0-beta+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
+| `shaderscompanion-4.1.0-beta+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
+| `shaderscompanion-4.1.0-beta+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 (Sodium 0.9.4 refuses Iris 1.11.4) |
+| `shaderscompanion-4.1.0-beta+mc26.2-neoforge.jar`, `-fabric.jar` | 26.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 (Sodium 0.9.4 refuses Iris 1.11.4) |
+| `shaderscompanion-4.1.0-beta+mc26.3-neoforge.jar`, `-fabric.jar` | 26.3 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.7 or a later 1.11, not 1.12; Sodium 0.9.3-beta.1 on NeoForge, 0.9.2 on Fabric (Sodium 0.9.4 refuses Iris 1.11.7) |
 
-There is no Forge version past 1.20.1: no shader loader exists for Forge on 1.21.11 or 26.x. This source builds every version's jars (see [Building](#building)). The 3.0.4 jars were built from the branches `port/1.21.1`, `port/1.21.11` and `port/26`, each with its own README.
+There is no Forge version past 1.20.1: no shader loader exists for Forge on 1.21.11 or 26.x. This source builds every version's jars (see [Building](#building)).
 
 ## Install
 
@@ -85,11 +85,11 @@ Blocks, items and entities without a resource pack's own PBR maps get a material
 
 ### Liquids
 
-Minecraft 1.20.1 only; `fluids`, on. `shaderscompanion:fluid_table` numbers every liquid, gives modded liquid blocks the pack doesn't list their own block ids (through the same hook as the materials), and holds each liquid's tint, opacity, fog colour and sight, glow, heat, viscosity, waves, look and drops, from the fluid type and its client extension and then `config/shaderscompanion/fluids.txt` (the mod adds a commented line with what it read for each liquid the file doesn't name yet; remove the `#` to change one). It also holds the liquid the camera is in or last left, and the drops on the screen: about 70 drops when you leave a liquid, each moved every frame by gravity along the screen, the air from turning and moving and the jolt of shaking, against its own hold on the glass, shrinking as it smears and dries and leaving trail parts that dry. The far terrain colours modded liquids from the same table and meshes the see-through ones as translucent. The mod only describes liquids to the pack; swimming and buoyancy are untouched.
+`fluids`, on. `shaderscompanion:fluid_table` numbers every liquid, gives modded liquid blocks the pack doesn't list their own block ids (through the same hook as the materials), and holds each liquid's tint, opacity, fog colour and sight, glow, heat, viscosity, waves, look and drops, from the fluid type and its client extension (on Fabric from the fluid's attributes and render handler, and its fog colour and sight from its colour) and then `config/shaderscompanion/fluids.txt` (the mod adds a commented line with what it read for each liquid the file doesn't name yet; remove the `#` to change one). It also holds the liquid the camera is in or last left, and the drops on the screen: about 70 drops when you leave a liquid, each moved every frame by gravity along the screen, the air from turning and moving and the jolt of shaking, against its own hold on the glass, shrinking as it smears and dries and leaving trail parts that dry. The far terrain colours modded liquids from the same table and meshes the see-through ones as translucent. The mod only describes liquids to the pack; swimming and buoyancy are untouched.
 
 ### Fog and clouds
 
-4.1.0, Minecraft 1.20.1 only. The mod says where fog and clouds are in the world; the shader pack shapes, lights and draws them.
+4.1.0. The mod says where fog and clouds are in the world; the shader pack shapes, lights and draws them.
 
 - Fog (`fog`, on): a map of 8 km says where the land collects fog, which style of fog each biome has and where rain falls. Around the camera each block has the outside air, sky light and lamp light that reach it, so rooms and caves stay clear.
 - The fog's flow: the air around the camera is simulated as a fluid on the GPU, 30 steps a second, only while the pack reads it. Wind drives it, walls and closed doors stop it, players, mobs and vehicles push it, explosions blow it apart, and the rotors of Superb Warfare's helicopters blow it down.
@@ -182,7 +182,7 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 | What is drawn into the views | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
 | The mirror view | `mirror` (on), `mirrorScale` (percent of the screen's resolution, 100), `mirrorShadows` (on), `mirrorLod` (on: lower resolution for a mirror that covers little of the screen) |
 | The lattice and light | `lattice` (on), `latticeSize` (64, 128 or 256 blocks; 128), `latticeBudget` (microseconds a frame, 1000), `lightLeakFix` (on) |
-| Materials, liquids, fog, clouds | `materials`, `fluids`, `fog`, `clouds` (all on; the last three 1.20.1 only) |
+| Materials, liquids, fog, clouds | `materials`, `fluids`, `fog`, `clouds` (all on) |
 | Far terrain: what is drawn | `farTerrain` (`auto`), `farRange` (1,024 blocks), `farPixelsPerVoxel` (2), `farEdgeFade` (on), `farShadowSize` (2,048), `farHiddenBlocks` (command, structure and jigsaw blocks), `farTerrainDebug` (off) |
 | Far terrain: the store | `farStore` (on), `farAutoImport` (on), `farStoreBudget` (microseconds a frame, 150), `farStoreCacheMb` (64), `farStoreDiskMb` (4,096), `farGpuMb` (256) |
 | Far terrain from servers | `farServerTerrain` (on), `farServerDiskMb` (2,048), `farServerKbps` (1,024) |
