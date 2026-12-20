@@ -1,5 +1,38 @@
 # Changelog
 
+## 4.1.0-beta for Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (2026-12-20)
+
+For Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3, on NeoForge and Fabric. These versions come from 3.0.4 and now have everything 1.20.1 has: what 3.1.0, 4.0.0-beta and 4.1.0-beta brought there is new for you, and the main points are below. Your settings carry over.
+
+Fog, clouds and drops on the screen are on in ABZA Shader's Max preset only. **If you play on Max, choose Max once more after the update**, or they stay off.
+
+- **World-Space Fog**: mist that belongs to the world. It lies in valleys and over water, leaves ridges clear and stays out of closed rooms, with light shafts cutting through it. Each biome has its own fog, and rain and its haze are only where it rains.
+- **Fluid Fog Dynamics**: near you the fog moves like air. Wind carries it around buildings and through open doors, players, mobs and vehicles leave a wake, and explosions blow it apart.
+- **Volumetric Cloudscapes**: low clouds that follow the biomes below. Mountains reach into them, and you can fly through them and leave a hole.
+- **World-Synced Skies**: everyone in a world sees the same clouds in the same place. The server doesn't need the mod.
+- Liquids: the mod tells the shader pack about every liquid, so modded liquids get their own colour, waves, gloss and fog in ABZA Shader, and their own colour in the far terrain. On Fabric, which doesn't say how far you see inside a liquid, the fog inside a modded liquid is worked out from its colour. Any of it can be changed in config/shaderscompanion/fluids.txt.
+- Drops on the screen: after you leave water, lava or a modded liquid, drops of it cling to the screen, slide, smear and dry as you move.
+- Distant Horizons is no longer supported: the mod's own far terrain replaces it. Remove Distant Horizons when you update, or both draw far terrain.
+
+Fixed and improved:
+- Reflections: creepers and lit TNT flash white and hurt mobs turn red, banners, patterned shields, beacon beams, falling blocks and blocks moved by pistons look right, and what touches a mirror meets its reflection without a gap.
+- NeoForge 1.21.11: lit TNT, item frames, an enderman's block and other things drawn as blocks show in reflections.
+- The mirror takes video memory only for the mirrors there are, and none on presets without it.
+- Far terrain: colours follow biomes and modded tints better; saved far terrain survives crashes and damaged or locked files without lasting holes; similar world names and LAN games no longer share far terrain; with little video memory the farthest land goes first.
+- 1.21.11 and 26.x: a world last played before 1.21.9 shows its far terrain without a visit, and iron chains are metal, as on the older versions.
+- 1.21.11 and 26.x: newer Iris versions read the textures the mod gives the shader pack without their smoothing. They are now read as the mod makes them.
+- /shaderscompanion status ends with a "Patches:" line, which says which of the mod's patches are in place, for bug reports. A mistake in a settings file changes nothing, and the chat says which line it is on.
+- Comes with ABZA Shader 4.1.0-beta (these versions had 3.0.3): fog, clouds with a Cloud quality option, the "Lava and liquids" screen with modded liquids, drops and "Molten lava", and a menu that is easier to read.
+
+Requirements:
+- 1.21.1 and 1.21.11 need the same Iris and Sodium as before.
+- 26.1 and 26.2: Sodium 0.9.2. Sodium 0.9.4 refuses Iris 1.11.4, the newest Iris for these versions.
+- 26.3: Iris 1.11.7, with Sodium 0.9.3-beta.1 on NeoForge and Sodium 0.9.2 on Fabric. Iris 1.12 isn't supported yet: the game would stop at the first frame, so the mod refuses it at start, and Sodium 0.9.4 refuses Iris 1.11.7.
+
+Known in this beta:
+- Glossy reflections leave a faint trail while you walk, most beside lamps, and reflections on far water can flicker, as on 1.20.1.
+- On NeoForge 1.21.1 and on 26.x, small specks show on water seen from above. They are the game's underwater particles, which Iris for these versions draws in front of the water.
+
 ## 4.1.0-beta (2026-12-20)
 
 For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now. Your settings carry over.
