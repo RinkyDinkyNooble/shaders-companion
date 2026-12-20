@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.neoforge;
 
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
+import com.rinkynooble.shaderscompanion.platform.Liquid;
 import java.util.List;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -35,5 +36,10 @@ public final class NeoForgeClientPlatform implements ClientPlatform {
     @Override
     public int lightEmission(BlockState state, BlockGetter level, BlockPos pos) {
         return state.getLightEmission(level, pos);
+    }
+
+    @Override
+    public List<Liquid> liquids() {
+        return NeoForgeLiquid.all();
     }
 }

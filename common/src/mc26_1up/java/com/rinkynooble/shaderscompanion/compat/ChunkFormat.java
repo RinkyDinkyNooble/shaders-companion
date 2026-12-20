@@ -42,7 +42,8 @@ public final class ChunkFormat {
     /** A saved chunk of an older game brought up to this one, as the server does when it loads it. The tag is changed. */
     public static CompoundTag upgrade(ServerLevel level, CompoundTag chunk) {
         // As ChunkMap's own upgrade on load (private there): the data fixers with the level's dimension and generator as context
-        return level.getChunkSource().chunkMap.upgradeChunkTag(chunk, -1,
-                ChunkMap.getChunkDataFixContextTag(level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()), SharedConstants.getCurrentVersion().dataVersion().version());
+        OldLight light = OldLight.of(chunk);
+        return light.into(level.getChunkSource().chunkMap.upgradeChunkTag(chunk, -1,
+                ChunkMap.getChunkDataFixContextTag(level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()), SharedConstants.getCurrentVersion().dataVersion().version()));
     }
 }

@@ -53,7 +53,7 @@ common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/compat/ChunkCoords.jav
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/compat/ChunkFormat.java | 46b9d9e02
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/mixin/SodiumChunkUpdateMixin.java | 46b9d9e02
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/platform/ClientPlatform.java | 46b9d9e02
-common/src/mc26_1up/resources/shaderscompanion.mixins.json | 46b9d9e02
+common/src/mc26_1up/resources/shaderscompanion.mixins.json | fac02ed16
 common/src/mc26_2/java/com/rinkynooble/shaderscompanion/client/game/Mc.java | 46b9d9e02
 common/src/mc26_2/java/com/rinkynooble/shaderscompanion/client/gl/GlCalls.java | 46b9d9e02
 common/src/mc26_2/java/com/rinkynooble/shaderscompanion/client/hud/OverlayTexture.java | 46b9d9e02

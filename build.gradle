@@ -267,8 +267,8 @@ configure(irisLoaderProjects.findAll { it.name == 'neoforge' }) {
         compileOnly 'org.anarres:jcpp:1.4.14'
         compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
 
-        devMods "maven.modrinth:iris:${iris_version}-neoforge"
-        // -PdevSodium=<version>: another Sodium than the one compiled against
+        // -PdevIris=<version>, -PdevSodium=<version>: another Iris or Sodium than the one compiled against
+        devMods "maven.modrinth:iris:${project.findProperty('devIris') ?: iris_version}-neoforge"
         devMods "maven.modrinth:sodium:${project.findProperty('devSodium') ?: sodium_version}-neoforge"
     }
 
@@ -390,8 +390,8 @@ configure(irisLoaderProjects.findAll { it.name == 'fabric' }) {
         }
         compileOnly 'org.anarres:jcpp:1.4.14'
         compileOnly 'io.github.douira:glsl-transformer:3.0.0-pre3'
-        prodMods "maven.modrinth:iris:${iris_version}-fabric"
-        // -PdevSodium=<version>: another Sodium than the one compiled against
+        // -PdevIris=<version>, -PdevSodium=<version>: another Iris or Sodium than the one compiled against
+        prodMods "maven.modrinth:iris:${project.findProperty('devIris') ?: iris_version}-fabric"
         prodMods "maven.modrinth:sodium:${project.findProperty('devSodium') ?: sodium_version}-fabric"
         prodMods "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
     }

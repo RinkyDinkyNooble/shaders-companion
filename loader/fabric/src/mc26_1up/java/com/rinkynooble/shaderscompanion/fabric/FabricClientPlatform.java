@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.fabric;
 
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
+import com.rinkynooble.shaderscompanion.platform.Liquid;
 import java.util.List;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -22,5 +23,10 @@ public final class FabricClientPlatform implements ClientPlatform {
     @Override
     public int lightEmission(BlockState state, BlockGetter level, BlockPos pos) {
         return state.getLightEmission();
+    }
+
+    @Override
+    public List<Liquid> liquids() {
+        return FabricLiquid.all();
     }
 }
