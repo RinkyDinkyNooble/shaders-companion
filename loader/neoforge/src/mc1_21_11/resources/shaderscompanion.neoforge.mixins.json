@@ -5,6 +5,7 @@
   "plugin": "com.rinkynooble.shaderscompanion.neoforge.mixin.NeoForgeMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "CapturedBlockModelMixin",
     "TaczArmMixin",
     "TaczFirstPersonMixin"
   ],
