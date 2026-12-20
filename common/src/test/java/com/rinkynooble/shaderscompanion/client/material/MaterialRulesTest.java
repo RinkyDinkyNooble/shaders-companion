@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,9 +73,11 @@ class MaterialRulesTest {
     @Test
     void theVanillaTableNamesOnlyBlocksOfThisVersion() {
         List<MaterialRules.Rule> vanilla = MaterialRules.resource("/assets/shaderscompanion/materials/vanilla.json", MaterialRules.Kind.BLOCK, "the vanilla table", problems);
-        MaterialRules.apply(vanilla, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, new Reference2IntOpenHashMap<>(), block -> null, false, problems);
         assertFalse(vanilla.isEmpty());
         assertEquals(List.of(), problems);
+        for (MaterialRules.Rule rule : vanilla) {
+            assertTrue(rule.target().startsWith("#") || BuiltInRegistries.BLOCK.containsKey(LevelCalls.location(rule.target())), rule.target());
+        }
     }
 
     @Test
