@@ -1,1 +1,1 @@
-Provides far terrain, high quality mirrors and reflections for any compatible shaderpack. Includes the Apocalypse Begins shaderpack.
+Adds world-space fog, volumetric clouds, far terrain and high quality mirrors for any compatible shaderpack. Includes the Apocalypse Begins shaderpack.

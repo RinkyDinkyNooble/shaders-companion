@@ -2,7 +2,7 @@
 
 A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-The newest releases are 4.0.0-beta for Minecraft 1.20.1 and 3.0.4 for the other versions. This source is 4.1.0, in development on 1.20.1. "4.1.0" below marks what no release has yet.
+The newest releases are 4.1.0-beta for Minecraft 1.20.1 and 3.0.4 for the other versions. "4.1.0" below marks what is new in 4.1.0-beta.
 
 | A shader pack gets | How it works | For pack authors |
 |---|---|---|
@@ -16,7 +16,7 @@ The newest releases are 4.0.0-beta for Minecraft 1.20.1 and 3.0.4 for the other 
 
 The rest of this page: [Versions](#versions), [Install](#install), [Bundled shader pack](#bundled-shader-pack), [Requirements](#requirements), [Commands](#commands), [Settings](#settings), [Building](#building), [Unit tests](#unit-tests), [Dev check](#dev-check). [PORTING.md](PORTING.md) says where code goes and which package holds what.
 
-ABZA Shader comes with the mod and reads all of it (4.0.0-beta on 1.20.1, 3.0.3 on the other versions).
+ABZA Shader comes with the mod and reads all of it (4.1.0-beta on 1.20.1, 3.0.3 on the other versions).
 
 **The mirror view is experimental.** In ABZA Shader it is "Planar Mirrors" (Shaders Companion screen), on in the Ultra and Max presets. That option, or `mirror = false` in the config, turns it off and leaves the cube's reflections working.
 
@@ -32,7 +32,7 @@ One jar per Minecraft version and loader. The 3.0.4 jars have the same features 
 
 | Jar | Minecraft | Loader | Shader loader |
 |---|---|---|---|
-| `shaderscompanion-4.0.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
+| `shaderscompanion-4.1.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
 | `shaderscompanion-3.0.4+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
 | `shaderscompanion-3.0.4+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
 | `shaderscompanion-3.0.4+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 or later |

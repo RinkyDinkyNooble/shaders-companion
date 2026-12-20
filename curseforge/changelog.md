@@ -1,5 +1,42 @@
 # Changelog
 
+## 4.1.0-beta (2026-12-20)
+
+For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now. Your settings carry over.
+
+This update is about fog and clouds. All three are experimental and on in ABZA Shader's Max preset only. **If you play on Max, choose Max once more after the update**, or they stay off.
+
+- **World-Space Fog**: mist that belongs to the world. It lies in valleys and over water, leaves ridges clear and stays out of closed rooms, with light shafts cutting through it. Each biome has its own fog, and rain and its haze are only where it rains.
+- **Fluid Fog Dynamics**: near you the fog moves like air. Wind carries it around buildings and through open doors, players, mobs and vehicles leave a wake, explosions blow it apart, and the rotors of Superb Warfare's helicopters push it down.
+- **Volumetric Cloudscapes**: low clouds that follow the biomes below. Mountains reach into them, and you can fly through them and leave a hole.
+- **World-Synced Skies**: everyone in a world sees the same clouds in the same place. The server doesn't need the mod.
+- Fog and clouds can be changed per dimension and biome in config/shaderscompanion-fog.json and config/shaderscompanion-clouds.json. /shaderscompanion fog status and clouds status say what there is where you stand.
+
+Reflections:
+- Creepers and lit TNT flash white and hurt mobs turn red in reflections, as they do in the game.
+- Banners, patterned shields, beacon beams, falling blocks and blocks moved by pistons look right.
+- What touches a mirror meets its reflection without a gap.
+- A block changed behind you no longer keeps its old look.
+- The mirror takes video memory only for the mirrors there are.
+- TaCZ 1.1: the muzzle flash stays at the muzzle.
+
+Far terrain:
+- Colours follow biomes, seasons and modded tints better.
+- Saved far terrain survives crashes, damaged files, locked files and restored worlds without lasting holes, and worlds saved with Starlight are read.
+- Worlds behind one server address no longer share far terrain.
+- With little video memory, the farthest land goes first, not the nearest, and no stone walls show under highways beside land that isn't generated.
+- An error or a full graphics card no longer ends it until a restart.
+
+Other:
+- Server sharing settings apply at once to players who are online.
+- A mistake in a settings file changes nothing, and the chat says which line it is on.
+- The light leak fix works beside other mods that change Embeddium's lighting.
+- Comes with ABZA Shader 4.1.0-beta: Cloud quality from Low to Extreme, a menu that is easier to read, and soft shade under mobs and vehicles again.
+
+Known in this beta:
+- Glossy reflections still leave a faint trail while you walk, most beside lamps.
+- Reflections on far water can flicker.
+
 ## 4.0.0-beta (2026-12-06)
 
 For Minecraft 1.20.1 (Forge) only; the other versions stay at 3.0.4 for now. Your settings carry over.

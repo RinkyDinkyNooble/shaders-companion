@@ -1,89 +1,15 @@
-# Shaders Companion
+<p style="text-align:center"><a href="https://www.curseforge.com/minecraft/mc-mods/oculus" rel="nofollow"><img src="https://img.shields.io/badge/Requires-Oculus%20or%20Iris-e03e2d?style=for-the-badge&amp;labelColor=131a23" alt="Requires: Oculus or Iris"></a> <img src="https://img.shields.io/badge/Loaders-Forge%2C%20NeoForge%2C%20Fabric-2b37a6?style=for-the-badge&amp;labelColor=131a23" alt="Loaders: Forge, NeoForge, Fabric"> <img src="https://img.shields.io/badge/Install%20on-Client%2C%20optional%20on%20server-2b37a6?style=for-the-badge&amp;labelColor=131a23" alt="Install on: Client, optional on server"> <a href="https://github.com/RinkyDinkyNooble/shaders-companion" rel="nofollow"><img src="https://img.shields.io/badge/Source-GitHub-2b37a6?style=for-the-badge&amp;labelColor=131a23" alt="Source: GitHub"></a></p>
 
-**Give your shaders the whole world.** Real mirrors, far terrain past your render distance and proper materials on every block. Comes with [ABZA Shader](https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork), ready to play. Made for the [ABZA modpack](https://www.curseforge.com/minecraft/modpacks/apocalypse-begins-successor).
+<div style="background-color:#131a23;border:1px solid #2a3543;color:#e6ecf1"><p style="background-color:#2b37a6;color:#e6ecf1;font-size:13px"><strong>00 // BRIEFING</strong></p><p style="font-size:17px;color:#e6ecf1"><em>Fog you can walk through. Clouds you can fly through.</em></p><p style="color:#e6ecf1">Gives your shaders the whole world: fog, clouds, far terrain and real mirrors. Comes with <a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/shaders/apocalypse-begins-sundial-lite-fork" rel="nofollow">ABZA Shader</a>, ready to play, and made for the <a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/modpacks/apocalypse-begins-successor" rel="nofollow">ABZA modpack</a>.</p></div>
 
-![A wall of dark glass reflecting the player and the city behind them](https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-distant-horizons.jpg)
+<p style="text-align:center"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/fog-light-shafts.jpg" alt="Sunlight cutting through mist over a lake, with cherry trees and low clouds" width="640"></p>
 
-***
+<div style="background-color:#131a23;border:1px solid #2a3543;color:#e6ecf1"><p style="background-color:#2b37a6;color:#e6ecf1;font-size:13px"><strong>01 // FEATURES</strong></p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>World-Space Fog.</strong></span> Mist settles in valleys and over water, the sun cuts through it in shafts, and your house stays clear.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>Fluid Fog Dynamics.</strong></span> Fog flows around buildings and through open doors, and you, mobs and vehicles leave a wake.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>Volumetric Cloudscapes.</strong></span> Clouds so low that mountains reach into them. Fly through one and leave a hole.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>Real-Time Mirrors.</strong></span> Water and glass show you, your gear, mobs and the world behind you.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>GPU-Rendered LOD Terrain.</strong></span> See far past your render distance, and let your server share its land with every player.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>Auto-PBR Material Engine.</strong></span> Metal gleams and ice shines on every block, vanilla or modded, with no resource pack.</p><p style="color:#e6ecf1"><span style="color:#a3b1ff"><strong>Modded Liquids.</strong></span> Every liquid has its own colour, waves and fog, and leaves drops on your screen.</p><p style="color:#98a5b3">Fog and clouds are experimental. Pick the Max preset in ABZA Shader to turn them on.</p></div>
 
-## Features
+<table><tr><td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/clouds-from-above.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/clouds-from-above.jpg" alt="Flying above a field of low clouds" width="400"></a><br><strong>Above The Clouds</strong><br>Volumetric Cloudscapes</td><td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-distant-horizons.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-distant-horizons.jpg" alt="A wall of dark glass reflecting the player and the city behind them" width="400"></a><br><strong>The City Behind You</strong><br>Real-Time Mirrors</td></tr></table>
 
-*   **Real-Time Mirrors:** water and glass reflect you, your gear, mobs, players and the world behind you, up to four mirrors at once.
-*   **Full-Scene Reflections:** shiny surfaces reflect what is behind and around you, not just what is on screen. <span style="color:#2dc26b"><strong>More accurate</strong></span> than the shader's own reflections, and can be <span style="color:#2dc26b"><strong>faster</strong></span> too.
-*   **GPU-Rendered LOD Terrain:** see far past your render distance, lit and shadowed by your shader and shown in every reflection. <span style="color:#2dc26b"><strong>Performant</strong></span>, and there the moment you join.
-*   **Multiplayer LOD Sharing:** put the mod on your server and every player sees the land the server has explored, with no x-ray.
-*   **Auto-PBR Material Engine:** every block, vanilla or modded, gets its material automatically. Metal gleams, glass and ice shine, no resource pack needed.
-*   **Stable Ambient Occlusion:** soft shading in corners that never shifts or flickers as you turn.
-*   **Modded Liquids:** every modded liquid gets its own colour, waves and fog, and leaves drops on your screen.
-*   **Light Leak Fixes:** no light bleeding through stairs and slabs, and no rain under glass roofs.
-*   **Zero Cost When Unused:** the mod only works while your shader pack uses it.
+<div style="background-color:#131a23;border:1px solid #2a3543;color:#e6ecf1"><p style="background-color:#2b37a6;color:#e6ecf1;font-size:13px"><strong>02 // REQUIREMENTS</strong></p><table><tr><th align="left" style="background-color:#131a23;color:#e6ecf1">Loader</th><th align="left" style="background-color:#131a23;color:#e6ecf1">Needs</th><th align="left" style="background-color:#131a23;color:#e6ecf1">Has</th></tr><tr><td align="left" style="background-color:#131a23;color:#e6ecf1"><strong>Forge</strong></td><td align="left" style="background-color:#131a23;color:#e6ecf1"><a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/mc-mods/oculus" rel="nofollow">Oculus</a> 1.8.0, <a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/mc-mods/embeddium" rel="nofollow">Embeddium</a> 0.3.31 exactly</td><td align="left" style="background-color:#131a23;color:#e6ecf1">Everything</td></tr><tr><td align="left" style="background-color:#131a23;color:#e6ecf1"><strong>NeoForge, Fabric</strong></td><td align="left" style="background-color:#131a23;color:#e6ecf1"><a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/mc-mods/irisshaders" rel="nofollow">Iris</a>, <a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/mc-mods/sodium" rel="nofollow">Sodium</a></td><td align="left" style="background-color:#131a23;color:#e6ecf1">Fog, clouds and modded liquids come later</td></tr></table><p style="color:#e6ecf1"><span style="color:#ff5a6a"><strong>Remove Distant Horizons.</strong></span> The built-in far terrain replaces it.</p><p style="color:#e6ecf1">Settings, commands and the API for shader authors are on <a style="color:#a3b1ff" href="https://github.com/RinkyDinkyNooble/shaders-companion#readme" rel="nofollow">GitHub</a>.</p></div>
 
-***
+<p style="text-align:center"><a href="https://wabbanode.com/affiliate/rinkynooble" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza4-public/main/assets/RinkyNooble-mod-banner-850.png" alt="Wabbanode"></a></p>
 
-## See The Difference
-
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/mirror-without.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/mirror-without.jpg" alt="A black glass wall without the mod: nothing behind the camera is reflected" width="400"></a></td>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/mirror-with.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/mirror-with.jpg" alt="The same wall with the mod: the player, entities, and blocks are reflected" width="400"></a></td>
-</tr>
-<tr>
-<td align="center"><span style="color:#e03e2d"><strong>Without</strong></span><br>Nothing to reflect</td>
-<td align="center"><span style="color:#2dc26b"><strong>With</strong></span><br>You, mobs and the world behind you</td>
-</tr>
-</table>
-
-***
-
-## Gallery
-
-<table>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-entities.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/shaders-companion/main/curseforge/images/reflection-entities.jpg" alt="The player and two mobs reflected in dark glass" width="400"></a></td>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/reflection-gun-armour.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/reflection-gun-armour.jpg" alt="The player's gun and armour reflected in black glass" width="400"></a></td>
-</tr>
-<tr>
-<td align="center"><strong>Mobs And Players</strong></td>
-<td align="center"><strong>Your Gun And Armour</strong></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/reflection-town.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/reflection-town.jpg" alt="A black glass wall reflecting the player, the town and a tower" width="400"></a></td>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/diner.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/diner.jpg" alt="A diner with ceiling lights and a glowing EAT sign" width="400"></a></td>
-</tr>
-<tr>
-<td align="center"><strong>The Whole Town</strong></td>
-<td align="center"><strong>Indoors</strong></td>
-</tr>
-<tr>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/neon-street-rain.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/neon-street-rain.jpg" alt="Glowing yellow lines on a wet street at night" width="400"></a></td>
-<td align="center"><a href="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/ship-rain.jpg" rel="nofollow"><img src="https://raw.githubusercontent.com/RinkyDinkyNooble/abza-shader-pack/main/curseforge/images/ship-rain.jpg" alt="A lit ship over dark water in the rain" width="400"></a></td>
-</tr>
-<tr>
-<td align="center"><strong>Wet Streets</strong></td>
-<td align="center"><strong>Ship At Night</strong></td>
-</tr>
-</table>
-
-***
-
-## Requirements
-
-<table>
-<tr><th align="left">Minecraft</th><th align="left">Needs</th></tr>
-<tr><td><strong>1.20.1</strong></td><td>Forge, <a href="https://www.curseforge.com/minecraft/mc-mods/oculus">Oculus</a> 1.8.0, <a href="https://www.curseforge.com/minecraft/mc-mods/embeddium">Embeddium</a> 0.3.31 (exactly)</td></tr>
-<tr><td><strong>1.21.1, 1.21.11, 26.1 to 26.3</strong></td><td>NeoForge or Fabric, <a href="https://www.curseforge.com/minecraft/mc-mods/irisshaders">Iris</a>, <a href="https://www.curseforge.com/minecraft/mc-mods/sodium">Sodium</a> (modded liquids coming later)</td></tr>
-<tr><td><strong>Server</strong></td><td><span style="color:#3598db"><strong>Optional</strong></span>, for LOD sharing</td></tr>
-<tr><td><strong>Distant Horizons</strong></td><td><span style="color:#e03e2d"><strong>Not supported</strong></span>, the built-in LODs replace it</td></tr>
-</table>
-
-Commands, settings and the API for shader pack authors are on [GitHub](https://github.com/RinkyDinkyNooble/shaders-companion).
-
-***
-
-[![Wabbanode](https://raw.githubusercontent.com/RinkyDinkyNooble/abza4-public/main/assets/RinkyNooble-mod-banner-850.png)](https://wabbanode.com/affiliate/rinkynooble)
-
-***
-
-## Credit
-
-ABZA Shader is included as a separate file under its own licence (GPL-3.0); it is a fork of [Sundial Lite](https://www.curseforge.com/minecraft/shaders/sundial-lite) by GeForceLegend, with its source on [GitHub](https://github.com/RinkyDinkyNooble/abza-shader-pack). [Oculus](https://www.curseforge.com/minecraft/mc-mods/oculus), [Embeddium](https://www.curseforge.com/minecraft/mc-mods/embeddium), [Iris](https://www.curseforge.com/minecraft/mc-mods/irisshaders) and [Sodium](https://www.curseforge.com/minecraft/mc-mods/sodium) are made by their own teams and aren't affiliated with this mod. The mod's code is 0BSD.
+<div style="background-color:#131a23;border:1px solid #2a3543;color:#e6ecf1"><p style="background-color:#2b37a6;color:#e6ecf1;font-size:13px"><strong>03 // CREDIT</strong></p><p style="color:#e6ecf1">ABZA Shader (GPL-3.0, <a style="color:#a3b1ff" href="https://github.com/RinkyDinkyNooble/abza-shader-pack" rel="nofollow">source</a>) is a fork of <a style="color:#a3b1ff" href="https://www.curseforge.com/minecraft/shaders/sundial-lite" rel="nofollow">Sundial Lite</a> by GeForceLegend. Not affiliated with Oculus, Embeddium, Iris or Sodium.</p></div>

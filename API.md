@@ -15,7 +15,7 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0, Minecraft 1.20.1 only |
 | [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0, Minecraft 1.20.1 only |
 
-4.1.0 is in development; what changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
+What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
 
 ## Binding the textures
 
@@ -525,7 +525,7 @@ The protocols and textures are the same on every Minecraft version the mod runs 
 
 | Version | Change |
 |---|---|
-| 4.1.0 (in development, 1.20.1) | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
+| 4.1.0 (1.20.1) | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
 | 4.0.0 (1.20.1) | `SC_LOD` in the reference functions is a reserved constant, so packs that name it still compile, and `sc_decode` has no `0xC000` branch. Textures the pack can't be reading go back to 1 x 1: the mirror view's while it is off or not bound, the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, the lattice's while it is unlinked (magic 0) |
 | 3.1.0 (1.20.1) | New: `fluid_table` |
 | 3.0.0 | New: `far_*`. The cube and the mirror views hold the mod's far terrain in place of Distant Horizons' LODs: its texels are blocks (`cube_data.b` 1 to 32767), the `0xC000` range is no longer written, and texel 7 w of `cube_info` and `mirror_info` is that terrain's range in the views |
