@@ -79,14 +79,17 @@ loader/fabric/src/mc1_21_11/resources/shaderscompanion.fabric.mixins.json | 46b9
 loader/fabric/src/mc1_21_11_to_26_1/java/com/rinkynooble/shaderscompanion/fabric/mixin/FabricMinecraftMixin.java | 46b9d9e02
 loader/fabric/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/fabric/FabricHud.java | 46b9d9e02
 loader/fabric/src/mc26_1up/java/com/rinkynooble/shaderscompanion/fabric/FabricClientPlatform.java | 46b9d9e02
+loader/fabric/src/mc26_1up/java/com/rinkynooble/shaderscompanion/fabric/FabricLiquid.java | 85f0db486
 loader/fabric/src/mc26_1up/java/com/rinkynooble/shaderscompanion/fabric/ShadersCompanionFabric.java | 46b9d9e02
 loader/fabric/src/mc26_1up/resources/fabric.mod.json | 46b9d9e02
 loader/fabric/src/mc26_1up/resources/shaderscompanion.fabric.mixins.json | 46b9d9e02
 loader/fabric/src/mc26_2up/java/com/rinkynooble/shaderscompanion/fabric/mixin/FabricMinecraftMixin.java | 46b9d9e02
 loader/neoforge/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgeClientPlatform.java | 46b9d9e02
+loader/neoforge/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgeLiquid.java | 85f0db486
 loader/neoforge/src/mc1_21_11/resources/shaderscompanion.neoforge.mixins.json | 46b9d9e02
 loader/neoforge/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgeClient.java | 46b9d9e02
 loader/neoforge/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgePlatform.java | 46b9d9e02
 loader/neoforge/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/neoforge/ShadersCompanionNeoForge.java | 46b9d9e02
 loader/neoforge/src/mc26_1up/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgeClientPlatform.java | 46b9d9e02
+loader/neoforge/src/mc26_1up/java/com/rinkynooble/shaderscompanion/neoforge/NeoForgeLiquid.java | 85f0db486
 loader/neoforge/src/mc26_1up/resources/META-INF/neoforge.mods.toml | 46b9d9e02
