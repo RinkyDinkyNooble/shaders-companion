@@ -45,6 +45,8 @@ Rules that keep them small:
 - A new method goes into every variant. If the lines agree, it doesn't belong in a seam.
 - Nothing in `compat`, `far`, `server` or `platform/Platform` may touch a client class: a dedicated server loads them (`PackagesTest`).
 
+A texture the mod gives a pack goes to Oculus or Iris through `client/pack/IrisTexture`, with a `TextureAccess` of its own: since Iris 1.10 `TextureWrapper` binds every texture with one filter, whatever the texture's own.
+
 ### The client's packages
 
 `client` starts and runs the features (`ClientInit`, `FrameHook`, `ClientCommands`, `PackTextures`). Each feature has a package of its own with as few public classes as others need. A package uses only those before it in this table; `PackagesTest` holds that order.
@@ -91,7 +93,7 @@ When `copies.py check` says two copies are equal, move the file to the folder th
 4. `gradlew :mc<version>:neoforge:compileJava`. Each error is a call that changed. If a seam has that call, give the seam a variant for the new line: move its newest file from the `...up` folder into one that ends at the line before (`mc26_1up` becomes `mc26_1_to_26_3`), and put the new variant into `mc<new>up`. If no seam has it, see "Where code goes".
 5. `compileVerifyJava`, then the same for the Fabric project, and its `test`. The tests show what no compiler does: what a call answers now (26.1 tints water another way), and which of the tests' own data has another form (26.3 saves block states anew).
 6. Mixins name Minecraft's methods in texts that no compiler checks. Look up every target in `shaderscompanion.mixins.json` and the loader's own mixin file. In the game, `/shaderscompanion status` ends with a "Patches:" line that names the ones that found nothing.
-7. The dev check (README, "Dev check") films a world on the new line. Check at least: the cube and a mirror, far terrain after joining and after a dimension change, `/shaderscompanion status`, and a server with one client.
+7. The dev check (README, "Dev check") films a world on the new line. The world must already be in that line's format where the game asks before it converts one (26.1 does). Check at least: the cube and a mirror, far terrain after joining and after a dimension change, `/shaderscompanion status`, and a server with one client.
 8. `README.md`: the table under "Versions".
 
 A line that is dropped goes the other way: its entry, its `versions/` folder, its shim folders, and then `copies.py check`.
@@ -102,12 +104,12 @@ The far terrain, its store, its sharing between server and players, the views, t
 
 | What | Where it is on 1.20.1 | What it takes |
 |---|---|---|
-| Modded liquids: their look, their colour in the far terrain, the drops they leave on the screen | `ClientPlatform.liquids()`, answered by `loader/forge`'s `ForgeLiquid` | An implementation of `platform/Liquid`: on NeoForge over its fluid types, as `ForgeLiquid` does it; on Fabric over its fluid attributes and render handlers. Until then the list is empty, and with it the fluid table |
 | Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
 | The wind of helicopters' rotors in the fog | `loader/forge`'s `SuperbWarfareRotors`, an `AirSources.Reader` that `ForgeClient` adds | Nothing, unless Superb Warfare comes to that version |
 | TaCZ's guns | `mixin/TaczArmMixin`, `TaczFirstPersonMixin`, `TaczGunVboMixin`, `TaczShellMixin` (`TaczMuzzleFlashMixin` and `TaczGunModelMixin` are for TaCZ 1.1 only) | Versions of the mixins in the loader's folder. NeoForge has the first three for 1.21.1 and the first two for 1.21.11; without `TaczShellMixin`, casings fly from the wrong place while the mirror view shows the player. Its `TaczGunVboMixin` lacks what 1.20.1's does for the player's own gun in the shadow map; `copies.py` doesn't compare the two, as they are in different packages |
+| Iris 1.12 on 26.3 | `client/pack/IrisTexture` hands every texture to the shader loader as a GL name, some of them 3D | Iris 1.12 binds a pack's textures as the game's own texture objects (`TextureAccess.getTextureView()` and a sampler), and stops at the first frame with a GL name. The 26.3 jars accept Iris below 1.12 until the mod's textures can be handed over as `GpuTextureView`s |
 
-A line has a feature only once somebody has seen it there. The newer lines were last tried in the game with 3.0.4. The fog, the clouds, the liquids and the drops on the screen have never been seen on them, and the far terrain and the lattice not since they were rewritten for 1.20.1.
+A line has a feature only once somebody has seen it there. With 4.1.0-beta every line and loader was filmed with ABZA Shader 4.1.0-beta: the cube and the mirror view, far terrain (also in reflections), fog, clouds, water and lava with drops on the screen, rain and a closed room were seen as on 1.20.1. Not seen on any line but 1.20.1: a modded liquid, TaCZ, Quilt, and far terrain shared by a dedicated server. On Fabric a liquid has no fog colour or sight of its own, so `FabricLiquid` leaves them to the fluid table, which works them out from the liquid's colour.
 
 ## Checks before a release
 
