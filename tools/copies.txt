@@ -4,6 +4,7 @@ common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/client/view/CaptureBuf
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/compat/LevelCalls.java | 46b9d9e02
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/compat/ServerCalls.java | 46b9d9e02
 common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/mixin/GameRendererMixin.java | 46b9d9e02
+common/src/mc1_21_1/resources/assets/shaderscompanion/materials/vanilla.json | 46b9d9e02
 common/src/mc1_21_1/resources/shaderscompanion.mixins.json | fac02ed16
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/far/TintProviders.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | 46b9d9e02
@@ -28,6 +29,7 @@ common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/mixin/ClientLevelMi
 common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/mixin/EntityRenderDispatcherMixin.java | 46b9d9e02
 common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/mixin/ExplosionPacketMixin.java | 46b9d9e02
 common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/mixin/FogRendererMixin.java | 46b9d9e02
+common/src/mc1_21_11up/resources/assets/shaderscompanion/materials/vanilla.json | 46b9d9e02
 common/src/mc1_21_1_to_1_21_11/java/com/rinkynooble/shaderscompanion/client/view/SodiumAccess.java | 46b9d9e02
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/client/far/ShaderLoader.java | 46b9d9e02
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/client/view/EntitySink.java | 46b9d9e02
@@ -35,7 +37,6 @@ common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/client/view/SodiumTe
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/AoFaceDataMixin.java | 46b9d9e02
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/LightDataAccessMixin.java | 46b9d9e02
 common/src/mc1_21_1up/java/com/rinkynooble/shaderscompanion/mixin/ShadowCullingMixin.java | 46b9d9e02
-common/src/mc1_21_1up/resources/assets/shaderscompanion/materials/vanilla.json | 46b9d9e02
 common/src/mc1_21_1up/resources/assets/shaderscompanion/shaders/cube_terrain.fsh | 8c9829128
 common/src/mc1_21_1up/resources/assets/shaderscompanion/shaders/cube_terrain.vsh | 46b9d9e02
 common/src/mc1_21_1up/resources/pack.mcmeta | 46b9d9e02

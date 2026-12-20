@@ -70,6 +70,14 @@ class MaterialRulesTest {
     }
 
     @Test
+    void theVanillaTableNamesOnlyBlocksOfThisVersion() {
+        List<MaterialRules.Rule> vanilla = MaterialRules.resource("/assets/shaderscompanion/materials/vanilla.json", MaterialRules.Kind.BLOCK, "the vanilla table", problems);
+        MaterialRules.apply(vanilla, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, new Reference2IntOpenHashMap<>(), block -> null, false, problems);
+        assertFalse(vanilla.isEmpty());
+        assertEquals(List.of(), problems);
+    }
+
+    @Test
     void laterRulesWinAndOneThatDoesNothingIsReported() {
         read("metal iron_* gold_block", "none minecraft:iron_bars", "glass water", "glass somemod:block");
         Reference2IntOpenHashMap<Block> classes = new Reference2IntOpenHashMap<>();
