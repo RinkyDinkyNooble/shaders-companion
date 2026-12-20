@@ -16,7 +16,7 @@ common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/view/EntityDra
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/compat/ChunkFormat.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/mixin/GameRendererMixin.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/platform/ClientPlatform.java | 46b9d9e02
-common/src/mc1_21_11/resources/shaderscompanion.mixins.json | 46b9d9e02
+common/src/mc1_21_11/resources/shaderscompanion.mixins.json | 8ceb24c61
 common/src/mc1_21_11_to_26_1/java/com/rinkynooble/shaderscompanion/client/view/CaptureBufferSource.java | 46b9d9e02
 common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/client/material/ItemCalls.java | 46b9d9e02
 common/src/mc1_21_11up/java/com/rinkynooble/shaderscompanion/client/view/GameTexture.java | 46b9d9e02

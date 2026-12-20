@@ -2,10 +2,10 @@ package com.rinkynooble.shaderscompanion.mixin;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.PackTextures;
+import com.rinkynooble.shaderscompanion.client.pack.IrisTexture;
 import java.util.function.IntSupplier;
 import net.irisshaders.iris.gl.texture.TextureAccess;
 import net.irisshaders.iris.gl.texture.TextureType;
-import net.irisshaders.iris.gl.texture.TextureWrapper;
 import net.irisshaders.iris.pipeline.CustomTextureManager;
 import net.irisshaders.iris.shaderpack.texture.CustomTextureData;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,7 +28,7 @@ public abstract class CustomTextureMixin {
             IntSupplier volume = PackTextures.volume(resource.getLocation());
             IntSupplier flat = volume != null ? null : PackTextures.flat(resource.getLocation());
             if (volume != null || flat != null) {
-                cir.setReturnValue(volume != null ? new TextureWrapper(volume, TextureType.TEXTURE_3D) : new TextureWrapper(flat, TextureType.TEXTURE_2D));
+                cir.setReturnValue(volume != null ? new IrisTexture(TextureType.TEXTURE_3D, volume) : new IrisTexture(TextureType.TEXTURE_2D, flat));
             }
         }
     }
