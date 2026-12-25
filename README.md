@@ -117,6 +117,20 @@ With the jar in a server's `mods` folder (a dedicated server, or a singleplayer 
 - Players: `farServerTerrain` (on) in the client config; `/shaderscompanion far server deny` turns one server down (kept in `shaderscompanion/lod/servers.txt`) and `allow` turns it back on. The first time a server shares, a chat line says so, with a click that turns it down.
 - The channel is `shaderscompanion:far`, far protocol 1 (described in `FarNet`'s class comment). A client and a server with different protocols share nothing and can still join.
 
+### Distant entities
+
+4.2.0, Minecraft 1.20.1 only. With the mod on the server and on their own game, players see other players and vehicles far past the view distance, as far as their far terrain reaches. In singleplayer it shows the vehicles you left behind.
+
+- They are drawn with their own models, skins and gear into the far terrain's picture, so hills hide them and the shader pack lights them with the land. The game's own entity takes over where the game shows it.
+- The server decides which: `entities` in its settings takes ids (`minecraft:boat`), whole mods (`minecraft:*`), tags (`#minecraft:raiders`) and `@superbwarfare_vehicles` (Superb Warfare's vehicles and its addons'); an entry with `!` in front leaves out. By default players and Superb Warfare vehicles. What a chosen entity rides is shown with it.
+- No chunk is loaded for it. Players, and what they ride, are where the server has them; a vehicle whose chunk is unloaded stays where it was last seen until the server stops.
+- Turrets, wheels, rotors, walking, swimming and gliding move; shots, particles, sounds and shadows on the ground don't reach that far.
+- How large something looks decides whether it is drawn: under a pixel it isn't. At 1080p and a field of view of 70 that is about 1,400 blocks for a player and 6,000 for a vehicle 8 blocks long; a spyglass or scope shows more.
+- It tells a player's game where others are. Spectators and invisible players are never sent, and by default nobody whom no sky light reaches (`hideUnderground`). Where players hide from each other, turn it off (`enabled`) or leave the dimension out (`excludedDimensions`).
+- Server settings, in the same file under `distantEntities`: `enabled`, `entities`, `range` (4,096 blocks, at most 8,192), `maxPerPlayer` (64), `kbpsPerPlayer` (64), `hideUnderground`, `excludedDimensions`. `/farshare` lists what each player is shown. In the client's settings: `distantEntities` (on).
+- With Superb Horizons installed on the server, vehicles are left to it.
+- The channel is `shaderscompanion:entities`, distant entities protocol 1 (described in `DistantNet`'s class comment). Either side may lack it, or speak another protocol, and can still join.
+
 ## Bundled shader pack
 
 The jar carries ABZA Shader (the version in `bundled/pack.properties` inside it) and installs it as `shaderpacks/ABZA Shader.zip` when the game launches, so a modpack only needs the mod. The name has no version, so the selected pack and its settings (`shaderpacks/ABZA Shader.zip.txt`) carry over to the next version.
@@ -169,7 +183,7 @@ On a server, `/farshare` (operators) lists the sharing settings, the thread and 
 The files are in `config/` and are read again whenever they change.
 
 - `shaderscompanion-client.toml`: the client's settings, below. What each does is written in the file.
-- `shaderscompanion-common.toml`: the server's far terrain sharing, see [Servers](#servers).
+- `shaderscompanion-common.toml`: the server's far terrain sharing and distant entities, see [Servers](#servers).
 - `shaderscompanion-fog.json` and `shaderscompanion-clouds.json` (4.1.0): the fog's and the clouds' settings per dimension and biome. Each holds only what you change; everything else follows the mod's own settings, so they can improve with an update. `shaderscompanion/fog-defaults.json` and `clouds-defaults.json` list those with what they do. Saving a file doesn't start the fog or the sky over, and the chat says what is wrong in it and at which line.
 - `shaderscompanion/*.rules`: material classes, see [Materials](#materials). `shaderscompanion/fluids.txt`: liquids, see [Liquids](#liquids).
 

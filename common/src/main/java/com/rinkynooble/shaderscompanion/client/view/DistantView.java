@@ -69,12 +69,13 @@ public final class DistantView {
         if (seen == null || !Config.ENABLED.get() || FarTerrain.drawMode() == FarTerrain.MODE_NONE) {
             return;
         }
-        List<Distant.Stand> stands = Distant.stands.get();
-        if (stands.isEmpty()) {
-            return;
-        }
         long start = System.nanoTime();
-        feature.run(() -> collect(Minecraft.getInstance(), camera, partialTick, stands, seen));
+        feature.run(() -> {
+            List<Distant.Stand> stands = Distant.stands.get();
+            if (!stands.isEmpty()) {
+                collect(Minecraft.getInstance(), camera, partialTick, stands, seen);
+            }
+        });
         nanos = System.nanoTime() - start;
     }
 

@@ -80,6 +80,7 @@ public final class DistantShare {
         sessions.clear();
         sources.clear();
         chosenTypes.clear();
+        DistantSource.failed.clear();
     }
 
     public static void levelUnloaded(ServerLevel level) {
@@ -91,7 +92,7 @@ public final class DistantShare {
 
     /** A player logged in, changed dimension or respawned. */
     public static void playerEnteredLevel(ServerPlayer player) {
-        if (server == null || turns == null || player.connection == null || !transport.present(player)) {
+        if (server == null || turns == null || player.connection == null || !ServerCalls.isHost(server, player) && !transport.present(player)) {
             return;
         }
         DistantTurns.Session session = sessions.computeIfAbsent(player.getUUID(), DistantTurns.Session::new);
@@ -129,11 +130,22 @@ public final class DistantShare {
         }
     }
 
-    /** The end of each server tick. */
+    /** The end of each server tick. A failure ends this for the server's run, never the server. */
     public static void serverTick() {
         if (server == null || turns == null) {
             return;
         }
+        try {
+            turn();
+        } catch (RuntimeException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion distant entities: stopped after an error, until the server starts again", e);
+            turns = null;
+            sessions.clear();
+            sources.clear();
+        }
+    }
+
+    private static void turn() {
         // The settings changed: every player hears of it anew
         List<Object> settings = List.of(ShareConfig.showsEntities(), ShareConfig.DISTANT_RANGE.get(), ShareConfig.DISTANT_EXCLUDED_DIMENSIONS.get(),
                 ShareConfig.DISTANT_CHOICE.get());
@@ -207,7 +219,7 @@ public final class DistantShare {
         public Collection<DistantTurns.Source> entities(Object level) {
             Set<DistantTurns.Source> found = new java.util.LinkedHashSet<>();
             for (Entity entity : ((ServerLevel) level).getAllEntities()) {
-                if (entity == null || entity.isRemoved() || !chosen(entity)) {
+                if (entity == null || entity.isRemoved() || DistantSource.failed.contains(entity.getType()) || !chosen(entity)) {
                     continue;
                 }
                 // What it rides comes with it, down to what stands on the ground

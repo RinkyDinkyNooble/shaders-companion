@@ -12,12 +12,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +33,9 @@ final class DistantSource implements DistantTurns.Source {
     /** Synced data that can't be written, told once each. */
     private static final Set<String> unwritable = new HashSet<>();
 
+    /** Other mods' code threw while one was read: such types are left alone until the server stops. */
+    static final Set<EntityType<?>> failed = new HashSet<>();
+
     private final Entity entity;
     private final ServerLevel level;
     private final EntityParts parts;
@@ -43,6 +48,20 @@ final class DistantSource implements DistantTurns.Source {
         this.parts = EntityParts.of(entity);
         Arrays.fill(this.worn, ItemStack.EMPTY);
         Arrays.fill(this.gear, new byte[0]);
+    }
+
+    /** Asks other mods' code, which must not stop the server's tick: when it throws, the entity counts as gone. */
+    private <T> T ask(Supplier<T> question, T otherwise) {
+        if (failed.contains(this.entity.getType())) {
+            return otherwise;
+        }
+        try {
+            return question.get();
+        } catch (RuntimeException | LinkageError e) {
+            failed.add(this.entity.getType());
+            ShadersCompanion.LOGGER.warn("Shaders Companion distant entities: {} can't be read and is no longer shown from afar", EntityType.getKey(this.entity.getType()), e);
+            return otherwise;
+        }
     }
 
     @Override
@@ -97,17 +116,21 @@ final class DistantSource implements DistantTurns.Source {
     public int seat() {
         Entity vehicle = this.entity.getVehicle();
         EntityParts seats = vehicle == null ? null : EntityParts.of(vehicle);
-        return seats == null ? 0 : seats.seat(vehicle, this.entity);
+        return seats == null ? 0 : this.ask(() -> seats.seat(vehicle, this.entity), 0);
     }
 
     @Override
     public float[] parts() {
-        return this.parts == null ? null : this.parts.read(this.entity);
+        return this.parts == null ? null : this.ask(() -> this.parts.read(this.entity), null);
     }
 
     /** Its item stacks as Minecraft sends them; one with more data than fits goes without it. */
     @Override
     public byte[][] gear() {
+        return this.ask(this::dressed, this.gear.clone());
+    }
+
+    private byte[][] dressed() {
         if (this.entity instanceof LivingEntity living) {
             for (int slot = 0; slot < DistantNet.SLOTS; slot++) {
                 ItemStack stack = living.getItemBySlot(SLOTS[slot]);
@@ -169,6 +192,10 @@ final class DistantSource implements DistantTurns.Source {
 
     @Override
     public boolean hidden() {
+        return this.ask(this::unseen, true);
+    }
+
+    private boolean unseen() {
         if (this.entity.isInvisible() || this.entity.isSpectator()) {
             return true;
         }
@@ -186,7 +213,7 @@ final class DistantSource implements DistantTurns.Source {
 
     @Override
     public DistantTurns.State state() {
-        if (this.entity.level() != this.level) {
+        if (this.entity.level() != this.level || failed.contains(this.entity.getType())) {
             return DistantTurns.State.GONE;
         }
         Entity.RemovalReason reason = this.entity.getRemovalReason();
