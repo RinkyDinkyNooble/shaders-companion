@@ -60,9 +60,9 @@ A texture the mod gives a pack goes to Oculus or Iris through `client/pack/IrisT
 | `client/far` | the far terrain: store, meshes, drawing, shadow map (shared with the server: `far`, `far/net`, `server`) |
 | `client/world` | what follows the camera for more than one feature: windows, the clock, the rain cover, what moves (`Movers`) and what blows air (`AirSources`) |
 | `client/light` | light leaks through stairs, slabs and closed doors |
-| `client/material` | material classes and the ids they reach a pack by |
+| `client/material` | material classes and the ids they reach a pack by; how hot blocks are (`BlockHeat`) and what other mods say of heat (`HeatReader`) |
 | `client/lattice` | the blocks around the camera, their fine shapes, the openness field |
-| `client/fog`, `client/cloud` | where fog and clouds are, and how the air moves |
+| `client/fog`, `client/heat`, `client/cloud` | where fog, hot air and clouds are, and how the air moves |
 | `client/view` | the cube and the mirror views, with the entities in them |
 
 Something two features need goes into the earlier of them or into a package before both; a feature that wants to know of another's changes registers with it (`Lattice.follow`).
@@ -106,6 +106,7 @@ The far terrain, its store, its sharing between server and players, the views, t
 |---|---|---|
 | Glowing parts of mobs under Flerovium | `EmissiveParts`, `mixin/FleroviumEntityMixin` | Nothing, unless Flerovium comes to that version |
 | The wind of helicopters' rotors in the fog | `loader/forge`'s `SuperbWarfareRotors`, an `AirSources.Reader` that `ForgeClient` adds | Nothing, unless Superb Warfare comes to that version |
+| Heat from Cold Sweat, Ad Astra and Mekanism in the hot air (`heat_*`; the hot air itself is shared code) | `loader/forge`'s `HeatMods`, a `HeatReader` for each mod, which `ForgeClient` adds | The same class in the other loader's code, after a look at what those mods' versions there are called and tell a client; the list of machines (`heat/blocks.txt`) already counts everywhere |
 | TaCZ's guns | `mixin/TaczArmMixin`, `TaczFirstPersonMixin`, `TaczGunVboMixin`, `TaczShellMixin` (`TaczMuzzleFlashMixin` and `TaczGunModelMixin` are for TaCZ 1.1 only) | Versions of the mixins in the loader's folder. NeoForge has the first three for 1.21.1 and the first two for 1.21.11; without `TaczShellMixin`, casings fly from the wrong place while the mirror view shows the player. Its `TaczGunVboMixin` lacks what 1.20.1's does for the player's own gun in the shadow map; `copies.py` doesn't compare the two, as they are in different packages |
 | Iris 1.12 on 26.3 | `client/pack/IrisTexture` hands every texture to the shader loader as a GL name, some of them 3D | Iris 1.12 binds a pack's textures as the game's own texture objects (`TextureAccess.getTextureView()` and a sampler), and stops at the first frame with a GL name. The 26.3 jars accept Iris below 1.12 until the mod's textures can be handed over as `GpuTextureView`s |
 

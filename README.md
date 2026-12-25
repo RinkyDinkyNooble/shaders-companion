@@ -11,6 +11,7 @@ The newest version is 4.1.0-beta, for every Minecraft version. "4.1.0" below mar
 | Material classes for blocks, items and entities without PBR maps | [Materials](#materials) | [Material classes](API.md#material-classes) |
 | Far terrain out to 1,024 blocks by default, which a server with the mod can share with its players | [Far terrain](#far-terrain), [Servers](#servers) | [Far terrain](API.md#far-terrain) |
 | Every liquid's look, and drops on the screen | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
+| Hot air (4.2.0) | [Hot air](#hot-air) | [Heat](API.md#heat) |
 | World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
 | Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
@@ -87,6 +88,14 @@ Blocks, items and entities without a resource pack's own PBR maps get a material
 
 `fluids`, on. `shaderscompanion:fluid_table` numbers every liquid, gives modded liquid blocks the pack doesn't list their own block ids (through the same hook as the materials), and holds each liquid's tint, opacity, fog colour and sight, glow, heat, viscosity, waves, look and drops, from the fluid type and its client extension (on Fabric from the fluid's attributes and render handler, and its fog colour and sight from its colour) and then `config/shaderscompanion/fluids.txt` (the mod adds a commented line with what it read for each liquid the file doesn't name yet; remove the `#` to change one). It also holds the liquid the camera is in or last left, and the drops on the screen: about 70 drops when you leave a liquid, each moved every frame by gravity along the screen, the air from turning and moving and the jolt of shaking, against its own hold on the glass, shrinking as it smears and dries and leaving trail parts that dry. The far terrain colours modded liquids from the same table and meshes the see-through ones as translucent. The mod only describes liquids to the pack; swimming and buoyancy are untouched.
 
+### Hot air
+
+4.2.0, on Minecraft 1.20.1. `heat`, on. The air around hot blocks is simulated on the GPU, a cell per block, 20 steps a second, only while the pack reads it and a hot block is near: it rises, spreads, gathers under ceilings, leans with the wind and cools in rain. The mod also says how hot the open ground and the Nether's air are; the shader pack makes the picture shimmer there.
+
+- Hot blocks are lava and other liquids by their temperature, fire, campfires, magma, lit furnaces, and running machines of Mekanism, Cold Sweat, Ad Astra and Create (`heat/blocks.txt` in the jar). More can be named in `config/shaderscompanion/heat.txt`.
+- `HeatMods` (`loader/forge`) asks Cold Sweat for the biome's temperature and the blocks its settings call hot, Ad Astra for the planet's temperature, and Mekanism which reactors and boilers run. Another mod needs a `HeatReader` (`client/material/HeatReader.java`) added at the client's start.
+- The strength follows Minecraft's Distortion Effects setting.
+
 ### Fog and clouds
 
 4.1.0. The mod says where fog and clouds are in the world; the shader pack shapes, lights and draws them.
@@ -147,6 +156,7 @@ Client commands, all under `/shaderscompanion`:
 | `dump` | Saves the faces to `screenshots/shaderscompanion-<time>-preview.png`, `-albedo.png` and `-distance.png`, and the mirror view to `-mirror.png` |
 | `off`, `on` | Stops all of the mod's drawing at once, without a restart or a shader reload (reflections fall back to the pack's own), and starts it again, with it anything that stopped after an error. Both set `enabled` in the config |
 | `fog status`, `clouds status` | What the fog and the clouds have where you stand: whether rain or snow falls there, how much outside air gets in, how the air moves (4.1.0, as the next four) |
+| `heat status`, `heat reload` | How hot the place and the air where you stand are; reads `heat.txt` again (4.2.0) |
 | `fog reload`, `clouds reload` | Reads the settings file again |
 | `fog dump`, `clouds dump` | Saves their maps as pictures (the clouds' noise and wakes too) |
 | `fog flow` | Shows the air's movement around you in the top right corner, until you type it again |
@@ -182,7 +192,7 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 | What is drawn into the views | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
 | The mirror view | `mirror` (on), `mirrorScale` (percent of the screen's resolution, 100), `mirrorShadows` (on), `mirrorLod` (on: lower resolution for a mirror that covers little of the screen) |
 | The lattice and light | `lattice` (on), `latticeSize` (64, 128 or 256 blocks; 128), `latticeBudget` (microseconds a frame, 1000), `lightLeakFix` (on) |
-| Materials, liquids, fog, clouds | `materials`, `fluids`, `fog`, `clouds` (all on) |
+| Materials, liquids, fog, hot air, clouds | `materials`, `fluids`, `fog`, `heat`, `clouds` (all on) |
 | Far terrain: what is drawn | `farTerrain` (`auto`), `farRange` (1,024 blocks), `farPixelsPerVoxel` (2), `farEdgeFade` (on), `farShadowSize` (2,048), `farHiddenBlocks` (command, structure and jigsaw blocks), `farTerrainDebug` (off) |
 | Far terrain: the store | `farStore` (on), `farAutoImport` (on), `farStoreBudget` (microseconds a frame, 150), `farStoreCacheMb` (64), `farStoreDiskMb` (4,096), `farGpuMb` (256) |
 | Far terrain from servers | `farServerTerrain` (on), `farServerDiskMb` (2,048), `farServerKbps` (1,024) |

@@ -34,11 +34,16 @@ const uint NO_AIR = 8u;
 const uint UNDER_SKY = 16u;
 
 // What a cell gives on in a second: upward, to its sides, to the cell over or under it by mixing, and away
-const float RISE = 2.6;
-const float SIDES = 1.1;
+const float RISE = 2.4;
+const float SIDES = 1.5;
 const float MIX_UP = 0.25;
-const float COOL = 0.3;
+const float COOL = 0.45;
 const float COOL_IN_RAIN = 1.0;
+// Under a ceiling it turns to the sides, and keeps its heat longer
+const float SIDES_UNDER = 4.0;
+// Air rises freely where it is this much hotter than the air over it, as a share of its heat
+const float LIFTS = 0.12;
+const float COOL_UNDER = 0.12;
 // How fast air beside a hot block takes its heat
 const float WARM = 5.0;
 // What the air takes of the heat of a block beside it, and of one over it
@@ -98,10 +103,13 @@ void main() {
     source = max(source, max(below.heat, above.heat * FROM_ABOVE));
     // Over a floor the air that rises comes in from the sides
     float fed = ((below.flags | here.flags) & (NO_AIR | STOPS_Y)) == 0u ? heatAt(block - ivec3(0, 1, 0)) : sides;
-    float over = ((above.flags | here.flags) & (NO_AIR | STOPS_Y)) == 0u ? heatAt(block + ivec3(0, 1, 0)) : heat;
+    bool ceiling = ((above.flags | here.flags) & (NO_AIR | STOPS_Y)) != 0u;
+    float over = ceiling ? heat : heatAt(block + ivec3(0, 1, 0));
 
-    float change = RISE * (fed - heat) + SIDES * (sides - heat) + MIX_UP * (over - heat);
-    float cool = COOL;
+    // Cooler air follows from below only as far as this air rises: a hot layer under a ceiling, or under hotter air, stays
+    float follows = fed > heat ? 1.0 : clamp((heat - over) / max(LIFTS * heat, 1e-4), 0.0, 1.0);
+    float change = RISE * follows * (fed - heat) + (ceiling ? SIDES_UNDER : SIDES) * (sides - heat) + MIX_UP * (over - heat);
+    float cool = ceiling ? COOL_UNDER : COOL;
     if ((here.flags & UNDER_SKY) != 0u) {
         cool += COOL_IN_RAIN * u_Rain;
         vec2 wind = clamp(u_Wind * WIND, vec2(-4.0), vec2(4.0));

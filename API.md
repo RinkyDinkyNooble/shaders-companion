@@ -1,4 +1,4 @@
-# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 3)
+# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 3, heat protocol 1)
 
 Shaders Companion hands the active shader pack textures, which the pack binds by name. Nothing else is needed on the pack's side, and a pack that uses them still works without the mod. Each interface is independent: bind only what you read.
 
@@ -13,6 +13,7 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [Far terrain](#far-terrain) | `far_*` | the land past the chunk terrain, and [its shadow map](#the-far-shadow-map) | 3.0.0 |
 | [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0 |
 | [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0 |
+| [Heat](#heat) | `heat_*` | the hot air around hot blocks, and how hot the place is | 4.2.0 (1.20.1) |
 | [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0 |
 
 What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
@@ -519,12 +520,48 @@ The profile's values, per dimension (`config/shaderscompanion-clouds.json`, whic
 
 **Costs and memory.** Video memory about 16 MB: the shape 9.6 MB with its mips, the wakes 4 MB, the map and the 2D noise 1 MB each, the detail 0.15 MB. On the heap 5 MB (copies of the wakes and the map), and about 45 MB for a moment while the noise is made. The render thread spent about 0.03 ms a frame on the clouds in the dev client (the info texture, the map's uploads, the wakes' boxes), the wakes about 0.01 ms a client tick with the camera flying through the layer.
 
+## Heat
+
+Since 4.2.0, on Minecraft 1.20.1.
+
+```properties
+customTexture.scHeatInfo = shaderscompanion:heat_info
+customTexture.scHeatField = shaderscompanion:heat_field
+```
+
+```glsl
+uniform sampler2D scHeatInfo;
+uniform sampler3D scHeatField;
+```
+
+Hot air, for a pack that bends the picture where it rises. The mod works out where it is and how hot; how it looks is the pack's.
+
+**`heat_info`** (`RGBA32F`, 4 x 1, `texelFetch`):
+
+- texel 0: `(4247, protocol 1, W, H)`: the field's width and height in blocks. Magic 0 while the heat isn't kept; without the mod the texture has another size: check it first.
+- texel 1: `xyz` the lowest block of the box that holds hot air, counted from the camera's block (the floor of its position); `w` the strength of what is in the field, 0 while there is no hot block near: then don't read the field.
+- texel 2: `xyz` the block past the box's highest, counted the same way; `w` how hot the ground under the open sky is, 0 to 1.
+- texel 3: `xy` the wind along x and z in blocks a second, `z` how hot the air is everywhere (the Nether), 0 to 1, `w` a clock in seconds that runs with the world and starts over after 4096.
+
+All three strengths carry Minecraft's Distortion Effects setting: at 0 nothing may be bent.
+
+**`heat_field`** (`R16F`, `W x H x W`, linear, repeating): the heat of the air in the block at world position `(x, y, z)`, at texel `(x & (W - 1), y & (H - 1), z & (W - 1))`: 0 for air like the air around it, 1 right over lava. Sample it at `position / (W, H, W)`, only inside the box, and fade it out before the box ends and before about 47 blocks from the camera, where the window can end.
+
+The field is simulated 20 times a second from the blocks in the [lattice](#lattice) (binding it keeps the lattice too): a block heats the air over it most, less the air beside and under it; hot air rises, mixes with the air beside it and cools. Walls, glass and closed doors stop it, so it gathers under ceilings and leaves by openings. The wind leans it and rain cools it under the open sky. The air over a lake of lava stays hot much higher than over one block. It needs OpenGL 4.4 and costs nothing while no hot block is near.
+
+**Hot blocks.** Lava and other liquids by their temperature (from 340 kelvin on), fire, lit campfires and furnaces, magma, and running machines of Mekanism, Mekanism Generators, Cold Sweat, Ad Astra and Create. Mekanism's fission and fusion reactors and boiler heat the air around them while they run. Then the blocks Cold Sweat's settings call hot, and the user's `config/shaderscompanion/heat.txt`, whose lines win: how hot from 0 to 1, then block ids, ids with `*` or `#tags`, each with `[name=value]` for one state (`0.5 somemod:boiler[lit=true]`).
+
+**Hot places.** The ground under the open sky is hot by Cold Sweat's temperature of the biome at this hour or the planet's of Ad Astra, whichever is higher (from 30 degrees Celsius on, fully from 45), else in hot biomes; by day, less after rain, not over the sea, and by night only from 55 degrees on. In a world with a ceiling (the Nether) the air is hot everywhere instead. There is none in Ad Astra's orbits, which have no air.
+
+Config `heat` turns it off.
+
 ## Versions
 
 The protocols and textures are the same on every Minecraft version the mod runs on. The versions other than 1.20.1 went from 3.0.4 to 4.1.0 and have all that 3.1.0, 4.0.0 and 4.1.0 changed. The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it. What a release changed for packs:
 
 | Version | Change |
 |---|---|
+| 4.2.0 (1.20.1) | New: `heat_*` |
 | 4.1.0 | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
 | 4.0.0 (1.20.1) | `SC_LOD` in the reference functions is a reserved constant, so packs that name it still compile, and `sc_decode` has no `0xC000` branch. Textures the pack can't be reading go back to 1 x 1: the mirror view's while it is off or not bound, the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, the lattice's while it is unlinked (magic 0) |
 | 3.1.0 (1.20.1) | New: `fluid_table` |
