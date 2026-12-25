@@ -60,8 +60,24 @@ final class SceneLand {
         return states;
     }
 
-    private int height(int x, int z) {
+    /** The highest block of the land there. */
+    int height(int x, int z) {
         return (int) Math.floor(70 + 22 * Math.sin(x / 71.0 + phase) * Math.cos(z / 93.0) + 9 * Math.sin((x + z) / 23.0));
+    }
+
+    /** Whether no tree or glass is over the land there, nor within a few blocks. */
+    boolean open(int x, int z) {
+        for (int dx = -4; dx <= 4; dx += 2) {
+            for (int dz = -4; dz <= 4; dz += 2) {
+                int height = height(x + dx, z + dz);
+                for (int y = height + 2; y < height + 14; y++) {
+                    if (state(x + dx, y, z + dz, height) != StateIds.AIR) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private static boolean tunnel(int x, int y, int z) {

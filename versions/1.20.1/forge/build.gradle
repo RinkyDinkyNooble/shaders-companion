@@ -40,6 +40,16 @@ legacyForge {
                 jvmArgument "-XX:StartFlightRecording=filename=${rootProject.file(project.property('devJfr'))},settings=profile"
             }
         }
+        // -PdevDistant: a server without players that checks distant entities (DistantProbe in loader/forge/src/verify),
+        // in run/probe (eula.txt, and Kotlin for Forge in its mods folder for -PdevSbw)
+        if (project.hasProperty('devDistant')) {
+            server {
+                server()
+                gameDirectory = rootProject.file('run/probe')
+                systemProperty 'shaderscompanion.devDistant', 'true'
+                programArgument 'nogui'
+            }
+        }
     }
 
     mods {
@@ -98,8 +108,10 @@ dependencies {
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     // Compiled against, and loaded in the dev runs (remapped to official names). Never packed into this mod's jar.
-    modImplementation "maven.modrinth:oculus:${oculus_modrinth}"
-    modImplementation "maven.modrinth:embeddium:${embeddium_modrinth}"
+    // A server doesn't start with Oculus
+    var shaderLoader = project.hasProperty('devDistant') ? 'modCompileOnly' : 'modImplementation'
+    add(shaderLoader, "maven.modrinth:oculus:${oculus_modrinth}")
+    add(shaderLoader, "maven.modrinth:embeddium:${embeddium_modrinth}")
     // TaCZ is optional too: compiled against so the mixin processor finds its first-person gun renderer
     // (TaczFirstPersonMixin, applied only when TaCZ is installed); loaded in dev runs only with -PdevTacz. 1.1.8 for
     // the first-person mixins, then 1.2.0-hotfix for TaczGunVboMixin's static gun mesh renderer, which 1.1.8 doesn't

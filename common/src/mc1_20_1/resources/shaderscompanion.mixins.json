@@ -5,6 +5,9 @@
   "plugin": "com.rinkynooble.shaderscompanion.mixin.MixinPlugin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "shaderscompanion.refmap.json",
+  "mixins": [
+    "SynchedEntityDataAccessor"
+  ],
   "client": [
     "AoFaceDataMixin",
     "BiomeManagerAccessor",
@@ -16,12 +19,14 @@
     "CustomTextureMixin",
     "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
+    "EntityRidingAccessor",
     "ExplosionPacketMixin",
     "ExplosionParticleMixin",
     "FleroviumEntityMixin",
     "GameRendererMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
+    "LivingEntityPoseAccessor",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
     "RenderStateShardAccessor",

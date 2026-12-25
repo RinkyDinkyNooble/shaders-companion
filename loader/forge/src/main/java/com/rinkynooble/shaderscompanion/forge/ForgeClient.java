@@ -8,6 +8,7 @@ import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
+import com.rinkynooble.shaderscompanion.client.world.StandIns;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;
@@ -33,6 +34,7 @@ final class ForgeClient {
     }
 
     static void init(IEventBus modBus) {
+        StandIns.init(DistantChannel::sendToServer);
         modBus.addListener(ForgeClient::onClientSetup);
         modBus.addListener(ForgeClient::onRegisterOverlays);
         modBus.addListener(ForgeClient::onModelsBaked);
@@ -117,6 +119,7 @@ final class ForgeClient {
     private static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
+            StandIns.tick(Minecraft.getInstance());
         }
     }
 }

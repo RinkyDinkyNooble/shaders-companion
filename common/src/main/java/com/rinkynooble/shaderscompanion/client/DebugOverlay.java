@@ -16,6 +16,7 @@ import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
 import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import com.rinkynooble.shaderscompanion.client.material.Materials;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
+import com.rinkynooble.shaderscompanion.client.view.DistantView;
 import com.rinkynooble.shaderscompanion.client.view.ViewPictures;
 import com.rinkynooble.shaderscompanion.client.world.RainCover;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
@@ -61,6 +62,10 @@ public final class DebugOverlay {
                 "Bundled shader pack: " + BundledPack.status
                         + (Gl.mismatches == 0 ? "" : "; GL state out of step with Minecraft's record " + Gl.mismatches + " times (see the log)"),
                 "Patches: " + MixinReport.status()));
+        String distant = DistantView.status();
+        if (distant != null) {
+            lines.add(lines.size() - 2, distant);
+        }
         return lines.toArray(String[]::new);
     }
 

@@ -10,6 +10,7 @@ import com.rinkynooble.shaderscompanion.client.heat.Heat;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
+import com.rinkynooble.shaderscompanion.client.view.DistantView;
 import com.rinkynooble.shaderscompanion.client.world.RainCover;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import net.minecraft.client.Camera;
@@ -50,12 +51,13 @@ public final class FrameHook {
         CubeView.renderFrame(camera, partialTick, new Matrix4f(view));
     }
 
-    /** Just after the world is drawn: shows the far terrain's debug view and collects the entities for the next frame's views. */
+    /** Just after the world is drawn: shows the far terrain's debug view and collects the entities for the next frame's views and far terrain. */
     public static void after(Camera camera, float partialTick) {
         if (!Backend.openGl()) {
             return;
         }
         FarRenderer.overlay();
         CubeView.collectEntitiesAfterFrame(camera, partialTick);
+        DistantView.collectAfterFrame(camera, partialTick);
     }
 }

@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.far;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.rinkynooble.shaderscompanion.client.gl.StagingRing;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
+import com.rinkynooble.shaderscompanion.client.view.DistantScene;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
@@ -20,6 +21,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
@@ -239,6 +241,123 @@ public final class FarScene {
         return out;
     }
 
+    // Distant entities
+
+    /** The distance the far depth of a pixel stands for along the view, infinite for none. */
+    private static double distance(ScenePictures.Picture depth, int x, int y) {
+        float value = java.nio.ByteBuffer.wrap(depth.data(), (y * depth.width() + x) * 8, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getFloat();
+        double near = FarRenderer.depthNear(HILLS.far());
+        double far = FarRenderer.depthFar(HILLS.far());
+        return value >= 1.0F ? Double.POSITIVE_INFINITY : 2 * far * near / (far + near - (2 * value - 1) * (far - near));
+    }
+
+    /**
+     * Players and vehicles on the land: one the camera has a free sight of shows about as many pixels as it should, one
+     * behind a hill none, at every detail level of the ground they stand on.
+     */
+    private static void figures(Path folder, SceneLand land) throws Exception {
+        int width = 960;
+        int height = 540;
+        Map<String, ScenePictures.Picture> empty = screen(HILLS, width, height);
+        ScenePictures.Picture before = empty.get("depth");
+        Matrix4f matrix = new Matrix4f().setPerspective((float) Math.toRadians(70), (float) width / height, 0.05f, 2000).mul(HILLS.view());
+        float pixels = (float) (height / 2.0 / Math.tan(Math.toRadians(35)));
+        List<DistantScene.Figure> figures = new ArrayList<>();
+        List<Boolean> free = new ArrayList<>();
+        List<Double> along = new ArrayList<>();
+        List<int[]> places = new ArrayList<>();
+        int[][] count = new int[4][2];
+        Random random = new Random(3);
+        for (int i = 0; i < 60_000 && figures.size() < 60; i++) {
+            int x = (int) HILLS.x + random.nextInt(900) - 450;
+            int z = (int) HILLS.z + random.nextInt(480);
+            double ground = land.height(x, z) + 1.0;
+            Vector4f clip = matrix.transform(new Vector4f((float) (x + 0.5 - HILLS.x), (float) (ground + 1.0 - HILLS.y), (float) (z + 0.5 - HILLS.z), 1.0f));
+            int px = (int) ((clip.x / clip.w * 0.5 + 0.5) * width);
+            int py = (int) ((clip.y / clip.w * 0.5 + 0.5) * height);
+            double away = Math.sqrt(Math.pow(x - HILLS.x, 2) + Math.pow(ground - HILLS.y, 2) + Math.pow(z - HILLS.z, 2));
+            if (clip.w < 90 || away > ScenePictures.FAR_RANGE * 0.88 || ground <= SceneLand.SEA + 2 || px < 20 || py < 20 || px >= width - 20 || py >= height - 20) {
+                continue;
+            }
+            boolean open = land.open(x, z);
+            // Free: under no tree, and nothing nearer than it where it will be in the picture; hidden: all of that much nearer
+            boolean seen = true;
+            boolean hidden = true;
+            int reach = (int) Math.ceil(4.5 * pixels / clip.w);
+            for (int dy = -reach / 3; dy <= reach; dy++) {
+                for (int dx = -reach; dx <= reach; dx++) {
+                    double there = distance(before, px + dx, py + dy);
+                    seen &= there > clip.w - 4;
+                    hidden &= there < clip.w - 40;
+                }
+            }
+            int band = FarRings.levelAt(HILLS.far(), x, ground, z);
+            int kind = seen ? 0 : 1;
+            seen &= open;
+            // Not where another stands already
+            boolean taken = false;
+            for (int[] other : places) {
+                taken |= Math.abs(other[0] - px) < 40 && Math.abs(other[1] - py) < 30;
+            }
+            if (taken) {
+                continue;
+            }
+            if (seen == hidden || count[band][kind] >= 12) {
+                continue;
+            }
+            count[band][kind]++;
+            places.add(new int[]{px, py});
+            int n = figures.size();
+            // Every other one a vehicle; each in a colour the land doesn't have
+            boolean vehicle = n % 2 == 1;
+            figures.add(new DistantScene.Figure(x + 0.5, ground, z + 0.5, vehicle ? 5.0f : 0.8f, vehicle ? 2.5f : 1.8f, 255, n * 4, 255 - n * 4, true));
+            free.add(seen);
+            along.add((double) clip.w);
+        }
+        FarRenderer.guest = new DistantScene(figures);
+        Map<String, ScenePictures.Picture> with = screen(HILLS, width, height);
+        FarRenderer.guest = null;
+        with.get("albedo").writePng(folder.resolve("figures.png"));
+        byte[] albedo = with.get("albedo").data();
+        Map<Integer, Integer> shown = new HashMap<>();
+        for (int i = 0; i < albedo.length; i += 4) {
+            if ((albedo[i] & 0xFF) == 255 && (albedo[i + 1] & 0xFF) + (albedo[i + 2] & 0xFF) == 255 && (albedo[i + 1] & 3) == 0) {
+                shown.merge((albedo[i + 1] & 0xFF) / 4, 1, Integer::sum);
+                double at = distance(with.get("depth"), i / 4 % width, i / 4 / width);
+                int n = (albedo[i + 1] & 0xFF) / 4;
+                if (n < figures.size() && Math.abs(at - along.get(n)) > 6) {
+                    check.fail("figure " + n + " has the depth of " + at + " blocks instead of " + along.get(n));
+                }
+            }
+        }
+        int[][] result = new int[4][3];
+        for (int n = 0; n < figures.size(); n++) {
+            DistantScene.Figure figure = figures.get(n);
+            double scale = pixels / along.get(n);
+            // The box from the side, at least; from a corner and from above it covers more
+            double least = figure.width() * scale * figure.height() * scale;
+            int found = shown.getOrDefault(n, 0);
+            int band = FarRings.levelAt(HILLS.far(), figure.x(), figure.y(), figure.z());
+            result[band][free.get(n) ? 0 : 1]++;
+            if (free.get(n) ? found < least * 0.6 - 1 : found > 0) {
+                result[band][2]++;
+                check.fail(String.format("figure %d, %s, %.0f blocks away on ground of level %d, shows %d pixels of at least %.1f", n, free.get(n) ? "in free sight" : "behind a hill",
+                        along.get(n), band, found, least));
+            }
+        }
+        System.out.println("figures per level of the ground (in free sight, behind a hill, wrong): " + Arrays.deepToString(result));
+        // Water and glass are the same but behind the figures
+        byte[] water = empty.get("translucent data").data();
+        byte[] water2 = with.get("translucent data").data();
+        byte[] bare = empty.get("albedo").data();
+        for (int i = 0; i < water.length; i++) {
+            if (water[i] != water2[i] && Arrays.equals(bare, i / 8 * 4, i / 8 * 4 + 4, albedo, i / 8 * 4, i / 8 * 4 + 4)) {
+                check.fail("water or glass changed where no figure is, at pixel " + i / 8 % width + ", " + i / 8 / width);
+                break;
+            }
+        }
+    }
+
     // Ways that mustn't matter
 
     /** What another mod may leave behind; returns a buffer that is bound everywhere. */
@@ -409,6 +528,8 @@ public final class FarScene {
         } else {
             check.compareWithReference(pictures);
         }
+
+        figures(folder, new SceneLand(0));
 
         int strange = strangeState();
         Map<String, ScenePictures.Picture> strangely = hills();

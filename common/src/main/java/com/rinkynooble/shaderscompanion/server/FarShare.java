@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -47,6 +48,8 @@ public final class FarShare implements FarNet.ServerSide {
     /** The dimensions never shared, and the setting's value they were read from. */
     private static Set<String> excluded = Set.of();
     private static List<? extends String> excludedFrom;
+    /** More lines for the {@code /farshare} command: the distant entities', on the lines that have them. */
+    public static Supplier<List<String>> more = List::of;
 
     private FarShare() {
     }
@@ -300,6 +303,7 @@ public final class FarShare implements FarNet.ServerSide {
                     s.pushesOffered, s.skippedNotFar, s.skippedOffered, s.wantedTotal, s.toOffer(), s.wanted.size(), s.epoch, s.plans.size(),
                     s.plans.stream().map(pl -> Integer.toString(pl.epoch())).toList(), s.player.isRemoved(), s.ticked));
         }
+        lines.addAll(more.get());
         return lines.toArray(new String[0]);
     }
 }

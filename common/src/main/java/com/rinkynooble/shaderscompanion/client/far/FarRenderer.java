@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.game.Frame;
+import com.rinkynooble.shaderscompanion.client.gl.Gl;
 import com.rinkynooble.shaderscompanion.client.gl.GlState;
 import com.rinkynooble.shaderscompanion.client.gl.GpuReadback;
 import com.rinkynooble.shaderscompanion.client.gl.Program;
@@ -50,6 +51,8 @@ public final class FarRenderer {
     /** For nodes clear of the chunk terrain and the fade, and for those with fragments to leave out; made when first drawn. */
     private static final Program[] programs = new Program[2];
     private static FarGpuBuffers buffers;
+    /** What draws into the opaque layer with the far terrain (null for nothing). */
+    public static LayerGuest guest;
     /** Regions: opaque, opaque with fragments to leave out, translucent, translucent with some to leave out. */
     static final FarCommands commands = new FarCommands("the far terrain", 1, 4, 6, 5);
     static final FarLayers layers = new FarLayers();
@@ -272,6 +275,15 @@ public final class FarRenderer {
         buffers.bind();
         for (int pass = 0; pass < 2; pass++) {
             if (pass == 1) {
+                if (guest != null) {
+                    guest.draw(new LayerGuest.Layers(matrix, new float[]{view.m02(), view.m12(), view.m22(), view.m32()}, jitterX, jitterY, NEAR,
+                            FarGl.hasClipControl() ? 0.0F : logDepth, (far + near) / (far - near), 2.0F * far * near / (far - near), near, from.x(), from.y(), from.z(),
+                            (float) from.k(), (x, y, z) -> 1 << FarRings.levelAt(from, x, y, z), from.chunkRadius(), layers.height() * projection.m11() / 2.0F));
+                    // The guest leaves its own program, vertex array and culling
+                    buffers.bind();
+                    Gl.enableCull();
+                    Gl.depthFunc(FarGl.hasClipControl() ? GL11C.GL_GREATER : GL11C.GL_LESS);
+                }
                 layers.beginTranslucent();
             }
             for (int variant = 0; variant < 2; variant++) {

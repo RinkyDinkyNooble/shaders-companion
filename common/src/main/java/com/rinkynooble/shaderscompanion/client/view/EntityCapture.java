@@ -78,6 +78,8 @@ final class EntityCapture {
     private final LayerOrder order = new LayerOrder();
     private final Map<Object, Integer> failures = new HashMap<>();
     private final List<Entity> candidates = new ArrayList<>();
+    /** What was said of the candidates, when the caller chose them. */
+    private final Map<Entity, Placed> places = new IdentityHashMap<>();
     private final List<BlockEntity> blockCandidates = new ArrayList<>();
     private int currentId;
     private int currentLight;
@@ -190,6 +192,31 @@ final class EntityCapture {
         }
     }
 
+    /** An entity to draw, whether a level has it or not: in this light, and raised by this many blocks. */
+    record Placed(Entity entity, int light, double raise) {
+    }
+
+    /** Draws these entities into the sinks, in their order; once the time budget is spent, only kept vertices are copied in. */
+    void collect(Minecraft mc, Camera camera, float partialTick, List<Placed> placed, long budgetNanos) {
+        this.entitiesDrawn = 0;
+        if (mc.level == null || !EntityDraw.ready(mc)) {
+            return;
+        }
+        this.candidates.clear();
+        for (Placed one : placed) {
+            if (!this.gaveUp(one.entity().getType())) {
+                this.candidates.add(one.entity());
+                this.places.put(one.entity(), one);
+            }
+        }
+        try {
+            this.drawCandidates(mc, camera, partialTick, this.candidates.size(), budgetNanos);
+        } finally {
+            this.candidates.clear();
+            this.places.clear();
+        }
+    }
+
     /**
      * Draws the first candidates into the sinks, relative to {@code origin}, until the count runs out. Once the time
      * budget is spent, only kept vertices are copied in (entity LOD).
@@ -203,8 +230,9 @@ final class EntityCapture {
             int count = Math.min(maxCount, this.candidates.size());
             for (int i = 0; i < count; i++) {
                 Entity entity = this.candidates.get(i);
+                Placed placed = this.places.get(entity);
                 double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
-                double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y;
+                double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y + (placed == null ? 0.0 : placed.raise());
                 double z = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - origin.z;
                 int left = this.reuseOrSkip(entity, x, y, z, System.nanoTime() - start < budgetNanos);
                 if (left != DRAW) {
@@ -214,7 +242,7 @@ final class EntityCapture {
                 this.currentId = ENTITY_ID_BIT | idOf(entityIds, entity);
                 int[] marks = this.markSinks();
                 try {
-                    this.currentLight = dispatcher.getPackedLightCoords(entity, partialTick);
+                    this.currentLight = placed != null ? placed.light() : dispatcher.getPackedLightCoords(entity, partialTick);
                     draw.entity(entity, partialTick, x, y, z, this.currentLight);
                     this.dropPartialQuads();
                     this.entitiesDrawn++;
@@ -421,7 +449,7 @@ final class EntityCapture {
     private void countFailure(Object type, String name, Throwable t) {
         int failed = this.failures.merge(type, 1, Integer::sum);
         if (failed == 1 || failed == MAX_FAILURES) {
-            ShadersCompanion.LOGGER.warn("Shaders Companion: drawing {} into the cube failed{}", name,
+            ShadersCompanion.LOGGER.warn("Shaders Companion: drawing {} into the cube or the far terrain failed{}", name,
                     failed == MAX_FAILURES ? "; leaving it out from now on" : "", t);
         }
     }
