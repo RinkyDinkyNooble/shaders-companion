@@ -79,6 +79,11 @@ final class HeatField {
             return this.maxX <= this.minX || this.maxY <= this.minY || this.maxZ <= this.minZ;
         }
 
+        /** Whether two boxes have a block in common: not after a teleport. */
+        boolean meets(Box box) {
+            return this.minX < box.maxX && box.minX < this.maxX && this.minY < box.maxY && box.minY < this.maxY && this.minZ < box.maxZ && box.minZ < this.maxZ;
+        }
+
         void clear() {
             this.set(0, 0, 0, 0, 0, 0);
         }
@@ -202,7 +207,7 @@ final class HeatField {
             allocate(wantedWidth);
         }
         feature.link();
-        if (held.empty()) {
+        if (!held.meets(wanted)) {
             firstSteps = FIRST_STEPS;
         }
         owed = Math.min(owed + passed, 3.0 * STEP);

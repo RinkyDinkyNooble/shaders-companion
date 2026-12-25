@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.heat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,14 @@ class HeatBoxTest {
         box.clip(64, 0, 64, 128, 64, 128);
         assertTrue(box.empty());
         is(box, 0, 0, 0, 0, 0, 0);
+    }
+
+    @Test
+    void boxesMeetWhereTheyShareABlock() {
+        HeatField.Box box = box(0, 0, 0, 16, 16, 16);
+        assertTrue(box.meets(box(8, 8, 8, 32, 32, 32)));
+        assertFalse(box.meets(box(16, 0, 0, 32, 16, 16)));
+        assertFalse(new HeatField.Box().meets(box));
     }
 
     @Test

@@ -93,7 +93,7 @@ public final class Heat {
         double passed = Mth.clamp(seconds - lastSeconds, 0.0, 1.0);
         lastSeconds = seconds;
         if (BlockHeat.changed()) {
-            Lattice.modelsChanged();
+            Lattice.heatChanged();
         }
         Vec3 at = ClientCalls.position(camera);
         float rain = level.getRainLevel(partialTick);
@@ -175,7 +175,7 @@ public final class Heat {
     /** {@code /shaderscompanion heat reload}: the user's file of hot blocks. */
     public static String reload() {
         String said = BlockHeat.reload();
-        Lattice.modelsChanged();
+        Lattice.heatChanged();
         return said;
     }
 }

@@ -57,6 +57,18 @@ class BlockLooksTest {
     }
 
     @Test
+    void heatIsTakenAgainWithoutLookingAtTheBlocksAgain() {
+        int stone = looks.of(STONE, 3, 0, 0);
+        chest(1);
+        int variant = chest(2);
+        assertTrue(looks.reheat(state -> state == CHEST ? 200 : 0));
+        assertEquals(5, looks.air(stone));
+        assertEquals(5 | 200 << BlockLooks.HEAT_SHIFT, looks.air(variant));
+        assertFalse(looks.reheat(state -> state == CHEST ? 200 : 0));
+        assertEquals(3, described);
+    }
+
+    @Test
     void eachShapeOfAStateIsALookOfItsOwn() {
         int first = chest(1);
         int second = chest(2);

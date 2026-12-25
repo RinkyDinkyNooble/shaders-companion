@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -228,6 +229,21 @@ final class BlockLooks {
         int before = this.bits[look];
         this.bits[look] = this.withClass(before, state);
         return this.bits[look] != before;
+    }
+
+    /** Takes how much each block known so far heats the air anew; whether a look changed. */
+    boolean reheat(ToIntFunction<BlockState> heat) {
+        boolean changed = false;
+        for (int look = 0; look < this.known.length + this.variants.size(); look++) {
+            if (look < this.known.length && !this.known[look]) {
+                continue;
+            }
+            BlockState state = look < this.known.length ? Block.BLOCK_STATE_REGISTRY.byId(look) : this.variants.get(look - this.known.length);
+            short before = this.air[look];
+            this.air[look] = (short) (before & (1 << HEAT_SHIFT) - 1 | heat.applyAsInt(state) << HEAT_SHIFT);
+            changed |= this.air[look] != before;
+        }
+        return changed;
     }
 
     /** The map the classes were last taken from. */

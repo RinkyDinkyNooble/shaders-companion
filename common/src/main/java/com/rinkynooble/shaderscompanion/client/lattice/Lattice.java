@@ -6,6 +6,7 @@ import com.rinkynooble.shaderscompanion.client.gl.Gl;
 import com.rinkynooble.shaderscompanion.client.gl.PixelTransfer;
 import com.rinkynooble.shaderscompanion.client.gl.Program;
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
+import com.rinkynooble.shaderscompanion.client.material.BlockHeat;
 import com.rinkynooble.shaderscompanion.client.pack.CompanionTexture;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.pack.TextureDemand;
@@ -131,6 +132,7 @@ public final class Lattice {
     private static int refreshCursor;
     /** Set when Minecraft's block models were baked again (the looks follow the models). */
     private static volatile boolean modelsChanged;
+    private static boolean heatChanged;
 
     // The info texture as last written: the window's lowest corner, and the openness field's middle
     private static int infoX;
@@ -333,7 +335,12 @@ public final class Lattice {
         }
     }
 
-    /** Minecraft's block models were baked again (resource reload), or a block's heat changed: every block state is worked out again. */
+    /** Blocks heat the air otherwise than before ({@link BlockHeat}): their heat is taken again, the rest of what is known of them stays. */
+    public static void heatChanged() {
+        heatChanged = true;
+    }
+
+    /** Minecraft's block models were baked again (resource reload): every block state is worked out again. */
     public static void modelsChanged() {
         modelsChanged = true;
     }
@@ -363,6 +370,12 @@ public final class Lattice {
                 looks.reset();
                 colours.reset();
                 markAll();
+            }
+            if (heatChanged) {
+                heatChanged = false;
+                if (looks.reheat(BlockHeat::of)) {
+                    markAll();
+                }
             }
             Object2IntMap<BlockState> ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
             if (ids != looks.classIds()) {
