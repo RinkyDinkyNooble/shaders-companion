@@ -58,7 +58,7 @@ final class MaterialRules {
     static final String RULES_FOLDER = "shaderscompanion";
 
     /** A comment in a rules file, and the byte order mark some editors put first. */
-    private static final Pattern COMMENT = Pattern.compile("^\\uFEFF?\\s*#.*|^\\uFEFF|\\s#(\\s.*)?$");
+    static final Pattern COMMENT = Pattern.compile("^\\uFEFF?\\s*#.*|^\\uFEFF|\\s#(\\s.*)?$");
 
     private MaterialRules() {
     }
@@ -247,7 +247,7 @@ final class MaterialRules {
     }
 
     /** What a target names in a registry. */
-    private static <T> List<T> entries(String target, Registry<T> registry) {
+    static <T> List<T> entries(String target, Registry<T> registry) {
         List<T> entries = new ArrayList<>();
         if (target.startsWith("#")) {
             TagKey<T> tag = LevelCalls.tag(registry.key(), target.substring(1));

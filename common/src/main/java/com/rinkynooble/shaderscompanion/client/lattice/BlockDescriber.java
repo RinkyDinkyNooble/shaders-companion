@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.lattice;
 
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
+import com.rinkynooble.shaderscompanion.client.material.BlockHeat;
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -64,7 +65,7 @@ final class BlockDescriber implements BlockLooks.Describer {
         if (cells != 0 && !collides) {
             bits |= BlockLooks.NO_COLLISION;
         }
-        return new BlockLooks.Look(cells, bits, detail, air(state, cells, collides));
+        return new BlockLooks.Look(cells, bits, detail, air(state, cells, collides) | BlockHeat.of(state) << BlockLooks.HEAT_SHIFT);
     }
 
     /** A block's air flags from its shape's cells: what it stops, whether any air is in it. */

@@ -12,6 +12,7 @@ import com.rinkynooble.shaderscompanion.client.gl.Backend;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
 import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
+import com.rinkynooble.shaderscompanion.client.material.BlockHeat;
 import com.rinkynooble.shaderscompanion.client.material.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
@@ -102,6 +103,7 @@ public final class ClientInit {
     /** The game's tags were replaced: by the server's, or in singleplayer by a reload (any thread). */
     public static void tagsChanged() {
         PipelineIds.tagsChanged();
+        BlockHeat.tagsChanged();
     }
 
     /** A level is unloaded (either side; only the client's counts). */

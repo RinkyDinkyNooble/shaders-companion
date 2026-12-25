@@ -11,6 +11,7 @@ import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.heat.Heat;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.client.view.ViewPictures;
@@ -28,7 +29,8 @@ import net.minecraft.network.chat.Style;
  * reload} (config/shaderscompanion-clouds.json) and {@code clouds dump} (the clouds' textures as pictures) are the
  * companion clouds', {@code fog status}, {@code reload}, {@code dump} and {@code flow} (shows the air's movement around
  * you in the corner, the same again hides it) the fog's; {@code fog rotors} turns the wind of helicopters' rotors off and
- * on, to compare. {@code lod map <level> [radius]}
+ * on, to compare. {@code heat status} says how hot it is here, {@code heat reload} reads the user's hot blocks again.
+ * {@code lod map <level> [radius]}
  * saves a map of the far store's level around you, {@code lod stats} prints its sizes and {@code lod import [radius]}
  * (singleplayer) adds the world's saved chunks within that many chunks of you to it, {@code lod import stop} stops
  * that. {@code far reset} offers to delete this world's far terrain in the current dimension and build it again,
@@ -69,6 +71,7 @@ public final class ClientCommands<S> {
                 })))
                 .then(clouds())
                 .then(fog())
+                .then(heat())
                 .then(lod())
                 .then(far()));
     }
@@ -79,6 +82,12 @@ public final class ClientCommands<S> {
                 .then(literal("reload").executes(context -> say(context.getSource(), Clouds.reload())))
                 .then(literal("dump").executes(context -> save(context.getSource(),
                         () -> "Saved screenshots/" + Clouds.dump() + "-map.png, -noise.png, -shape.png, -detail.png and -disturb.png (those there are)")));
+    }
+
+    private LiteralArgumentBuilder<S> heat() {
+        return literal("heat")
+                .then(literal("status").executes(context -> say(context.getSource(), Heat.statusLines().toArray(String[]::new))))
+                .then(literal("reload").executes(context -> say(context.getSource(), Heat.reload())));
     }
 
     private LiteralArgumentBuilder<S> fog() {

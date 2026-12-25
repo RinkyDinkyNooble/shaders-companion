@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
  * last. What a dedicated server loads uses none of them.
  */
 class PackagesTest {
-    private static final List<String> ORDER = List.of("game", "gl", "settings", "pack", "hud", "liquid", "far", "world", "light", "material", "lattice", "fog", "cloud",
+    private static final List<String> ORDER = List.of("game", "gl", "settings", "pack", "hud", "liquid", "far", "world", "light", "material", "lattice", "fog", "heat", "cloud",
             "view", "");
     private static final Set<String> ON_SERVERS = Set.of("compat", "config", "far", "server");
     /** A class of the client's as class files name it. */

@@ -8,6 +8,7 @@ import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.gl.Backend;
 import com.rinkynooble.shaderscompanion.client.gl.Gl;
+import com.rinkynooble.shaderscompanion.client.heat.Heat;
 import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
@@ -48,6 +49,7 @@ public final class DebugOverlay {
                 "World clock: " + WorldClock.status(),
                 "Clouds: " + Clouds.status(),
                 "Fog: " + Fog.status(),
+                "Heat: " + Heat.status(),
                 "Lattice: " + Lattice.status(),
                 "Materials: " + Materials.status,
                 "Fluids: " + Fluids.statusLine(),

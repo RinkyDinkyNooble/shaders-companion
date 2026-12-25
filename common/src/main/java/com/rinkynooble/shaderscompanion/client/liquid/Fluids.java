@@ -35,6 +35,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -78,6 +79,9 @@ public final class Fluids {
      * enough: mods give acids and fuels any temperature. A molten one without light is told by its name.
      */
     private static final float MOLTEN_HEAT = 900.0F;
+    /** Where the loader's liquids aren't read. */
+    private static final float LAVA_KELVIN = 1300.0F;
+    private static final float WATER_KELVIN = 300.0F;
     private static final List<String> MOLTEN_NAMES = List.of("lava", "magma", "molten");
     private static final String FILE = "fluids.txt";
     /** The pack's drops on the screen and its _AMOUNT and _SIZE sliders: the mod simulates drops while it is on. */
@@ -492,6 +496,23 @@ public final class Fluids {
             return look(spriteColour(liquid.texture()), liquid.tint(), clear(liquid));
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /** A liquid's temperature in kelvin: its table entry's (the user's file applied), or else what the liquid itself says (render thread). */
+    public static float temperature(FluidState fluid) {
+        Liquid liquid = liquid(fluid.getType());
+        if (liquid == null) {
+            return fluid.is(FluidTags.LAVA) ? LAVA_KELVIN : WATER_KELVIN;
+        }
+        Integer slot = slots.get(liquid);
+        if (slot != null && slot <= entries.size()) {
+            return entries.get(slot - 1).heat;
+        }
+        try {
+            return liquid.temperature();
+        } catch (RuntimeException | LinkageError t) {
+            return WATER_KELVIN;
         }
     }
 

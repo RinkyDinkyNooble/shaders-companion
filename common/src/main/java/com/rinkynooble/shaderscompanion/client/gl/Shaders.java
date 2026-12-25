@@ -17,13 +17,18 @@ public final class Shaders {
 
     /** A file from assets/shaderscompanion/shaders; a part several shaders share goes in with their defines. */
     public static String source(String name) {
-        try (InputStream in = Shaders.class.getResourceAsStream("/assets/shaderscompanion/shaders/" + name)) {
+        return text("shaders/" + name);
+    }
+
+    /** A text file of the mod's, from assets/shaderscompanion. */
+    public static String text(String name) {
+        try (InputStream in = Shaders.class.getResourceAsStream("/assets/shaderscompanion/" + name)) {
             if (in == null) {
-                throw new IllegalStateException("missing shader " + name);
+                throw new IllegalStateException("missing " + name);
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
-            throw new IllegalStateException("can't read shader " + name, e);
+            throw new IllegalStateException("can't read " + name, e);
         }
     }
 

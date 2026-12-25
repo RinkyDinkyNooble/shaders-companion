@@ -30,6 +30,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue FLUIDS;
     public static final ConfigSpec.BooleanValue CLOUDS;
     public static final ConfigSpec.BooleanValue FOG;
+    public static final ConfigSpec.BooleanValue HEAT;
     public static final ConfigSpec.BooleanValue FAR_STORE;
     public static final ConfigSpec.IntValue FAR_STORE_BUDGET;
     public static final ConfigSpec.IntValue FAR_STORE_CACHE_MB;
@@ -125,6 +126,9 @@ public final class Config {
         FOG = builder
                 .comment("World-space fog, for a shader pack that reads it: the mod keeps where fog is in the world (valleys and water that collect it, rooms and caves outside air doesn't reach, the light there, the hour and weather it forms in; per dimension and biome from config/shaderscompanion-fog.json) and the pack draws and lights it. Off, or for a pack that doesn't read it, the pack draws its own fog. /shaderscompanion fog reload reads the JSON file again.")
                 .define("fog", true);
+        HEAT = builder
+                .comment("Hot air, for a shader pack that shows it (ABZA Shader's Thermal Air Simulation): the mod works out how heat rises from lava, fire and other hot blocks and how hot the place is, and the pack makes the air shimmer there. Which blocks are hot can be changed in config/shaderscompanion/heat.txt; /shaderscompanion heat reload reads it again.")
+                .define("heat", true);
         FAR_STORE = builder
                 .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);

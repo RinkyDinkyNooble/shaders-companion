@@ -26,7 +26,8 @@ final class LatticeReader {
     final IntBuffer cells = MemoryUtil.memAllocInt(8192);
     final IntBuffer shapes = MemoryUtil.memAllocInt(8192);
     final IntBuffer details = MemoryUtil.memAllocInt(4096);
-    final ByteBuffer air = MemoryUtil.memAlloc(4096);
+    /** Per block its air flags and its heat ({@link BlockLooks#air}). */
+    final ByteBuffer air = MemoryUtil.memAlloc(8192);
 
     private final BlockLooks looks;
     private final BlockColours colours;
@@ -37,6 +38,7 @@ final class LatticeReader {
     private final boolean[] fineAround = new boolean[18 * 18 * 18];
     private final LevelChunkSection[] around = new LevelChunkSection[27];
     private boolean fine;
+    private boolean hot;
 
     LatticeReader(BlockLooks looks, BlockColours colours, OpenSky openSky) {
         this.looks = looks;
@@ -47,6 +49,11 @@ final class LatticeReader {
     /** Whether the section read last has a block with a fine detail ({@link LatticeDetail#fine}). */
     boolean fine() {
         return this.fine;
+    }
+
+    /** Whether the section read last has a block that heats the air. */
+    boolean hot() {
+        return this.hot;
     }
 
     /** Whether a block's colour was missing in the section read last. */
@@ -62,6 +69,7 @@ final class LatticeReader {
     /** Fills the buffers with a section; {@code tag} is the valid bit and the window's parity of its texels. */
     void read(ClientLevel level, int sectionX, int sectionY, int sectionZ, int tag) {
         this.fine = false;
+        this.hot = false;
         this.looks.beginSection();
         this.colours.beginSection(level, sectionX, sectionY, sectionZ);
         LevelChunk chunk = level.getChunkSource().getChunk(sectionX, sectionZ, false);
@@ -135,7 +143,9 @@ final class LatticeReader {
                     this.shapes.put(2 * i, (int) shape);
                     this.shapes.put(2 * i + 1, (int) (shape >>> 32));
                     this.details.put(i, tag | detail);
-                    this.air.put(i, (byte) flags);
+                    this.air.put(2 * i, (byte) flags);
+                    this.air.put(2 * i + 1, (byte) (flags >> BlockLooks.HEAT_SHIFT));
+                    this.hot |= flags >> BlockLooks.HEAT_SHIFT != 0;
                 }
             }
         }
@@ -152,7 +162,8 @@ final class LatticeReader {
             this.shapes.put(2 * i, 0);
             this.shapes.put(2 * i + 1, 0);
             this.details.put(i, detail);
-            this.air.put(i, (byte) flags);
+            this.air.put(2 * i, (byte) flags);
+            this.air.put(2 * i + 1, (byte) 0);
         }
     }
 
@@ -238,7 +249,7 @@ final class LatticeReader {
         }
         for (int i = 0; i < 4096; i++) {
             h = (h ^ this.details.get(i)) * PRIME;
-            h = (h ^ this.air.get(i)) * PRIME;
+            h = (h ^ this.air.getShort(2 * i)) * PRIME;
         }
         return h;
     }

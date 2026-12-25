@@ -157,6 +157,12 @@ public final class Fog {
         return FogGround.filled() && !Float.isNaN(weather.rainHere()) ? 1.0F + weather.rainHere() : 0.0F;
     }
 
+    /** A world's wind by the fog's settings, in blocks a second along x and z; none where they have no fog. */
+    public static double[] wind(ClientLevel world) {
+        FogConfig.Profile p = FogConfig.FILE.get().dimensions().of(LevelCalls.dimension(world));
+        return p == null ? new double[2] : p.wind(1.0, 0.0);
+    }
+
     /** The worker couldn't make the ground map: the fog stops, and is tried again as after any error. */
     static void failed(Throwable t) {
         Minecraft.getInstance().execute(() -> feature.fail(t));

@@ -41,6 +41,8 @@ final class BlockLooks {
     static final int AIR_NONE = 8;
     static final int AIR_UNDER_SKY = 16;
     static final int AIR_PARTIAL = 32;
+    /** Above the air flags: how much the block heats the air (BlockHeat, 0 to 255), the texture's second channel. */
+    static final int HEAT_SHIFT = 8;
 
     /** Looks at a block where it stands ({@link BlockDescriber}; the tests have their own). */
     interface Describer {
@@ -59,7 +61,7 @@ final class BlockLooks {
     private long[] shape = new long[0];
     private int[] bits = new int[0];
     private int[] detail = new int[0];
-    private byte[] air = new byte[0];
+    private short[] air = new short[0];
     /** Which states' own looks are worked out, and how many. */
     private boolean[] known = new boolean[0];
     private int knownStates;
@@ -145,8 +147,9 @@ final class BlockLooks {
         return this.detail[look];
     }
 
+    /** Its air flags, and from {@link #HEAT_SHIFT} on its heat. */
     int air(int look) {
-        return this.air[look];
+        return this.air[look] & 0xFFFF;
     }
 
     /** The look of a block whose block entity may shape it: the state's own, or the one for the shape it has here. */
@@ -195,7 +198,7 @@ final class BlockLooks {
         this.shape[look] = found.shape();
         this.bits[look] = this.withClass(found.bits(), state);
         this.detail[look] = found.detail();
-        this.air[look] = (byte) found.air();
+        this.air[look] = (short) found.air();
     }
 
     private int withClass(int bits, BlockState state) {

@@ -6,6 +6,7 @@ import com.rinkynooble.shaderscompanion.client.far.FarStore;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.game.Frame;
 import com.rinkynooble.shaderscompanion.client.gl.Backend;
+import com.rinkynooble.shaderscompanion.client.heat.Heat;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
@@ -42,6 +43,7 @@ public final class FrameHook {
         RainCover.update(camera);
         Clouds.frame(camera, partialTick);
         Fog.frame(camera, partialTick);
+        Heat.frame(camera, partialTick);
         Fluids.update(camera);
         FarStore.frame(camera);
         FarRenderer.render(camera, new Matrix4f(view));

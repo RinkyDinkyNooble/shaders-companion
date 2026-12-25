@@ -48,7 +48,7 @@ public final class Lattice {
     static final int PROTOCOL = 1;
     static final int MAGIC = 4242;
     /** Window height in blocks; the width is the config's {@code latticeSize}. */
-    static final int HEIGHT = 128;
+    public static final int HEIGHT = 128;
     private static final int SECTIONS_Y = HEIGHT / 16;
     /** Cell bit: the texel holds a block (API.md, "lattice_cells"). */
     private static final int VALID = 1 << 31;
@@ -95,8 +95,8 @@ public final class Lattice {
     private static final Layer CELLS = new Layer("lattice_cells", GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, 8);
     private static final Layer SHAPE = new Layer("lattice_shape", GL30C.GL_RG32UI, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_INT, 8);
     private static final Layer DETAIL = new Layer("lattice_detail", GL30C.GL_R32UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, 4);
-    /** The blocks' air flags ({@link BlockLooks}), for the mod's own fog. */
-    private static final Layer AIR = new Layer(null, GL30C.GL_R8UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_BYTE, 1);
+    /** The blocks' air flags and their heat ({@link BlockLooks}), for the mod's own fog and hot air. */
+    private static final Layer AIR = new Layer(null, GL30C.GL_RG8UI, GL30C.GL_RG_INTEGER, GL11C.GL_UNSIGNED_BYTE, 2);
     private static final List<Layer> LAYERS = List.of(CELLS, SHAPE, DETAIL, AIR);
 
     /** What the lattice knows of the section in one of the window's slots. */
@@ -111,6 +111,8 @@ public final class Lattice {
         boolean colourless;
         /** It has a block with a fine detail ({@link LatticeDetail#fine}). */
         boolean fine;
+        /** It has a block that heats the air. */
+        boolean hot;
     }
 
     /** Window width in blocks. */
@@ -197,7 +199,7 @@ public final class Lattice {
         return SHAPE.texture;
     }
 
-    /** The air flags (R8UI, the window and addressing of the cells); 0 while there is no lattice. */
+    /** The air flags and the blocks' heat (RG8UI, the window and addressing of the cells); 0 while there is no lattice. */
     public static int airTexture() {
         return AIR.texture;
     }
@@ -205,6 +207,15 @@ public final class Lattice {
     /** Whether the window holds this section as the world has it now. */
     public static boolean holds(int x, int y, int z) {
         return upToDate(x, y, z) != null;
+    }
+
+    /** Whether the window holds this section and a block in it heats the air (as it was read last, though it may have changed since). */
+    public static boolean hot(int x, int y, int z) {
+        if (level == null) {
+            return false;
+        }
+        int slot = window.find(x, y, z);
+        return slot >= 0 && slots[slot].hot;
     }
 
     /** Whether the window holds this section as the world has it now, and it has no block with a fine detail. */
@@ -229,6 +240,19 @@ public final class Lattice {
 
     public static int width() {
         return size;
+    }
+
+    /** The window's lowest block while the lattice is {@link #kept}. */
+    public static int minX() {
+        return infoX;
+    }
+
+    public static int minY() {
+        return infoY;
+    }
+
+    public static int minZ() {
+        return infoZ;
     }
 
     /**
@@ -309,7 +333,7 @@ public final class Lattice {
         }
     }
 
-    /** Minecraft's block models were baked again (resource reload): every block state is worked out again. */
+    /** Minecraft's block models were baked again (resource reload), or a block's heat changed: every block state is worked out again. */
     public static void modelsChanged() {
         modelsChanged = true;
     }
@@ -564,6 +588,7 @@ public final class Lattice {
         boolean wasFine = here && slot.fine;
         slot.colourless = reader.colourless();
         slot.fine = reader.fine();
+        slot.hot = reader.hot();
         if (slot.fine != wasFine) {
             // The neighbours' blocks next to this section may have a fine detail beside them now, or no longer
             for (int dy = -1; dy <= 1; dy++) {

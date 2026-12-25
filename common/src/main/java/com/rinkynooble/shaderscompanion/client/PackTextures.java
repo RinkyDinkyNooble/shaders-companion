@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client;
 import com.rinkynooble.shaderscompanion.client.cloud.Clouds;
 import com.rinkynooble.shaderscompanion.client.far.FarTextures;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
+import com.rinkynooble.shaderscompanion.client.heat.Heat;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import com.rinkynooble.shaderscompanion.client.material.Materials;
@@ -51,6 +52,7 @@ public final class PackTextures {
         FarTextures.name(names);
         Clouds.name(names);
         Fog.name(names);
+        Heat.name(names);
     }
 
     /** A 2D texture by its name, or null for a name the mod doesn't have. */
@@ -75,5 +77,6 @@ public final class PackTextures {
         FarTextures.allocate();
         Clouds.allocate();
         Fog.allocate();
+        Heat.allocate();
     }
 }

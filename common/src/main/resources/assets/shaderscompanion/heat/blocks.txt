@@ -1,0 +1,15 @@
+# Machines and burners of other mods that heat the air while they run, in the format of the user's heat.txt (BlockHeat.java).
+# Mekanism: "active" of the boiler's, the fusion reactor's and the evaporation tower's controllers means built, not hot
+0.55 mekanismgenerators:heat_generator[active=true] mekanism:fuelwood_heater[active=true] mekanism:resistive_heater[active=true]
+0.4 mekanismgenerators:gas_burning_generator[active=true] mekanismgenerators:bio_generator[active=true]
+0.3 mekanism:energized_smelter[active=true] mekanism:*_smelting_factory[active=true]
+0.5 mekanism:superheating_element[active=true]
+# A melting point, not how hot the liquid is kept
+0 mekanism:uranium_oxide
+0.35 cold_sweat:boiler[lit=true] cold_sweat:hearth_bottom[lit=true]
+0.5 ad_astra:etrionic_blast_furnace[lit=true]
+0.4 ad_astra:coal_generator[lit=true]
+0.25 create:blaze_burner[blaze=smouldering]
+0.45 create:blaze_burner[blaze=fading] create:blaze_burner[blaze=kindled]
+0.65 create:blaze_burner[blaze=seething]
+0.6 create:lit_blaze_burner
