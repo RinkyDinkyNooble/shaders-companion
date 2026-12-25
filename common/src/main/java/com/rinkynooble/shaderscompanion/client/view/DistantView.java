@@ -6,8 +6,6 @@ import com.rinkynooble.shaderscompanion.client.far.LayerGuest;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.gl.Gl;
 import com.rinkynooble.shaderscompanion.client.gl.GlState;
-import com.rinkynooble.shaderscompanion.client.gl.Program;
-import com.rinkynooble.shaderscompanion.client.gl.Shaders;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.client.world.Distant;
@@ -21,16 +19,13 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.GL32C;
 
 /**
  * Distant entities ({@link Distant}) in the far terrain's picture: their own renderers' vertices ({@link EntityCapture}),
- * collected after the world is drawn, for the next frame, and drawn into the far terrain's opaque layer with a program of
- * their own ({@code far_entity}). There far hills hide them, and the shader pack lights them with the land. Only those the
+ * collected after the world is drawn, for the next frame, and drawn into the far terrain's opaque layer
+ * ({@link DistantPass}). There far hills hide them, and the shader pack lights them with the land. Only those the
  * camera can see that cover a pixel or more; the farther ones' vertices are made anew every few frames and moved in
  * between. Render thread only.
  */
@@ -49,7 +44,6 @@ public final class DistantView {
     private static Object collectedIn;
     /** The last frame's layer, which says what the camera saw; null when none was drawn since the last collection. */
     private static LayerGuest.Layers layers;
-    private static Program program;
     private static int vertexArray;
     private static int buffer;
     private static int drawn;
@@ -97,7 +91,7 @@ public final class DistantView {
                 continue;
             }
             boolean far = Math.hypot(entity.getX() - origin.x, entity.getZ() - origin.z) > seen.chunkRadius() + 16.0;
-            placed.add(new EntityCapture.Placed(entity, stand.light(), far ? raise(stand.ground(), distance, seen.k()) : 0.0));
+            placed.add(new EntityCapture.Placed(entity, stand.light(), far ? raise(stand.ground(), seen.voxels().at(entity.getX(), entity.getY(), entity.getZ())) : 0.0));
         }
         placed.sort(Comparator.comparingDouble(one -> one.entity().distanceToSqr(origin)));
         capture.begin(mc.level, true);
@@ -130,13 +124,9 @@ public final class DistantView {
      * How far something on the ground is raised to stand on the far terrain's: that is made of whole voxels, 2^L blocks at
      * level L, and flat ground reaches its voxel's top. 0 for what isn't on the ground (NaN).
      */
-    static double raise(double ground, double distance, double k) {
-        if (Double.isNaN(ground)) {
-            return 0.0;
-        }
-        double voxel = Math.pow(2.0, Math.max(0.0, Math.floor(Math.log(Math.max(1.0, distance / k)) / Math.log(2.0))));
+    static double raise(double ground, int voxel) {
         // Places are sent in 32nds of a block: what stands a hair above its block's top stands on it
-        return Math.max(0.0, Math.ceil((ground - 0.05) / voxel) * voxel - ground);
+        return Double.isNaN(ground) ? 0.0 : Math.max(0.0, Math.ceil((ground - 0.05) / voxel) * voxel - ground);
     }
 
     // In the far terrain's draw
@@ -150,26 +140,7 @@ public final class DistantView {
     }
 
     private static void drawInto(LayerGuest.Layers now) {
-        if (program == null) {
-            String depth = now.logDepth() == 0.0F ? "" : "#define LOG_DEPTH\n";
-            program = new Program("distant entities", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_entity.vsh", EntityVertices.DEFINES + depth),
-                    Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "far_entity.fsh", depth));
-        }
-        program.use();
-        program.setMatrix("u_ViewProjection", now.viewProjection());
-        program.set("u_Offset", (float) (collectedAt.x - now.cameraX()), (float) (collectedAt.y - now.cameraY()), (float) (collectedAt.z - now.cameraZ()));
-        program.set("u_Jitter", now.jitterX(), now.jitterY());
-        program.set("u_ViewZ", now.viewZ()[0], now.viewZ()[1], now.viewZ()[2], now.viewZ()[3]);
-        program.set("u_K", now.k());
-        program.set("u_LogDepth", now.logDepth());
-        program.set("u_Near", now.near());
-        program.set("u_DepthMapping", now.depthA(), now.depthB());
-        program.set("u_FarNear", now.depthNear());
-        program.set("u_Texture", 0);
-        Gl.disableCull();
-        // Overlay layers (eyes, armour, clothing) lie exactly on the model's surface
-        Gl.depthFunc(now.logDepth() == 0.0F ? GL11C.GL_GEQUAL : GL11C.GL_LEQUAL);
-        Gl.bindVertexArray(vertexArray);
+        DistantPass.begin(now, collectedAt.x, collectedAt.y, collectedAt.z, vertexArray);
         GameTexture.filterAsGame();
         quads = 0;
         GameTexture bound = null;
@@ -183,7 +154,7 @@ public final class DistantView {
                 }
             }
             if (texture != 0) {
-                GL32C.glDrawElementsBaseVertex(GL11C.GL_TRIANGLES, batch.vertexCount() / 4 * 6, GL11C.GL_UNSIGNED_INT, 0L, batch.firstVertex());
+                DistantPass.draw(batch.firstVertex(), batch.vertexCount());
                 quads += batch.vertexCount() / 4;
             }
         }

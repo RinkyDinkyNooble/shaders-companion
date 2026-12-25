@@ -278,7 +278,7 @@ public final class FarRenderer {
                 if (guest != null) {
                     guest.draw(new LayerGuest.Layers(matrix, new float[]{view.m02(), view.m12(), view.m22(), view.m32()}, jitterX, jitterY, NEAR,
                             FarGl.hasClipControl() ? 0.0F : logDepth, (far + near) / (far - near), 2.0F * far * near / (far - near), near, from.x(), from.y(), from.z(),
-                            (float) from.k(), from.chunkRadius(), layers.height() * projection.m11() / 2.0F));
+                            (float) from.k(), (x, y, z) -> 1 << FarRings.levelAt(from, x, y, z), from.chunkRadius(), layers.height() * projection.m11() / 2.0F));
                     // The guest leaves its own program, vertex array and culling
                     buffers.bind();
                     Gl.enableCull();

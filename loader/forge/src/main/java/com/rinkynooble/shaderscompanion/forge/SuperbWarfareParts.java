@@ -75,6 +75,15 @@ final class SuperbWarfareParts implements EntityParts {
         }
     }
 
+    /** Throws unless the vehicles have every part (for the test). */
+    void all() {
+        for (int i = 0; i < PARTS.length; i++) {
+            if (this.parts[i] == null) {
+                throw new IllegalStateException("no " + PARTS[i][0]);
+            }
+        }
+    }
+
     /** Work on a vehicle of the mod's, whose methods declare no exceptions. */
     private interface Call<T> {
         T run() throws Throwable;

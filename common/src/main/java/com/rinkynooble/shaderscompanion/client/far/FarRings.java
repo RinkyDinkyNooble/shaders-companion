@@ -44,6 +44,19 @@ final class FarRings {
                 && (level == top || distance(c, level + 1, x >> 1, y >> 1, z >> 1) < c.k() * (2 << level));
     }
 
+    /** The level the land at a place is drawn at from exactly this camera. */
+    static int levelAt(FarCamera c, double x, double y, double z) {
+        int level = c.topLevel();
+        while (level > 0) {
+            int size = Node.SIZE << level;
+            if (distance(c, level, (int) Math.floor(x / size), (int) Math.floor(y / size), (int) Math.floor(z / size)) >= c.k() * (1 << level)) {
+                return level;
+            }
+            level--;
+        }
+        return 0;
+    }
+
     /** The distance from the camera to a node's box. */
     static double distance(FarCamera c, int level, int x, int y, int z) {
         int size = Node.SIZE << level;

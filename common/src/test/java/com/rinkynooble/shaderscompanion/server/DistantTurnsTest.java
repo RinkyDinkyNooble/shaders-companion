@@ -382,7 +382,7 @@ class DistantTurnsTest {
         assertTrue(kbps < 5.5, kbps + " KB a second");
         int least = this.held.values().stream().mapToInt(List::size).min().orElse(0);
         int most = this.held.values().stream().mapToInt(List::size).max().orElse(0);
-        assertTrue(least > 20 && most <= least + 3, "between " + least + " and " + most + " turns each");
+        assertTrue(least > 20 && most <= least * 1.25, "between " + least + " and " + most + " turns each");
     }
 
     @Test

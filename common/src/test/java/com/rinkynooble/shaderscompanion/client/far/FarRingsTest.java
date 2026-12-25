@@ -43,6 +43,11 @@ class FarRingsTest {
                 assertTrue(times <= 1, "drawn " + times + " times");
                 double distance = FarCamera.distance(x - c.x(), y - c.y(), z - c.z());
                 boolean inChunks = out < c.chunkRadius() && Math.abs(y - c.y()) < c.chunkRadius();
+                if (times == 1) {
+                    int level = FarRings.levelAt(c, x, y, z);
+                    int size = Node.SIZE << level;
+                    assertTrue(FarRings.drawn(c, level, (int) Math.floor(x / size), (int) Math.floor(y / size), (int) Math.floor(z / size)), "not drawn at level " + level);
+                }
                 if (distance < c.farRange() && !inChunks) {
                     assertEquals(1, times, "nothing drawn " + distance + " blocks away, far range " + c.farRange() + ", K " + c.k());
                 }

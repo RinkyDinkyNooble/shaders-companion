@@ -21,12 +21,19 @@ public interface LayerGuest {
      * @param depthB         as above
      * @param depthNear      nearer than this the protocol's depth is 0
      * @param cameraX        the camera, like y and z
-     * @param k              level L of the far terrain is drawn from {@code k * 2^L} blocks on: its voxels are 2^L blocks
+     * @param k              level L of the far terrain is drawn from about {@code k * 2^L} blocks on: its voxels are 2^L blocks
+     * @param voxels         the size of the voxels at a place
      * @param chunkRadius    inside this radius, across and up, the pack shows the chunk terrain where it has drawn anything
      * @param pixels         how many pixels something a block high, a block away, covers
      */
     record Layers(float[] viewProjection, float[] viewZ, float jitterX, float jitterY, float near, float logDepth, float depthA, float depthB, float depthNear,
-                  double cameraX, double cameraY, double cameraZ, float k, float chunkRadius, float pixels) {
+                  double cameraX, double cameraY, double cameraZ, float k, Voxels voxels, float chunkRadius, float pixels) {
+    }
+
+    /** How large the far terrain's voxels are, in blocks, where it draws a place. */
+    @FunctionalInterface
+    interface Voxels {
+        int at(double x, double y, double z);
     }
 
     void draw(Layers layers);
