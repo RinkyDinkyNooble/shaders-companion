@@ -4,7 +4,7 @@ import com.rinkynooble.shaderscompanion.config.ConfigSpec;
 import java.util.List;
 
 /**
- * The server's far terrain sharing settings, saved in config/shaderscompanion-common.toml (a dedicated server's, or the
+ * The server's settings for sharing far terrain and showing distant entities, saved in config/shaderscompanion-common.toml (a dedicated server's, or the
  * game's own for a singleplayer world opened to LAN). The file is read again when it changes (checked about once a
  * second while a server runs) and every setting applies at once, to the players online too.
  */
@@ -19,6 +19,13 @@ public final class ShareConfig {
     public static final ConfigSpec.BooleanValue LAN;
     public static final ConfigSpec.ConfigValue<List<? extends String>> EXCLUDED_DIMENSIONS;
     public static final ConfigSpec.IntValue CACHE_MB;
+    public static final ConfigSpec.BooleanValue DISTANT_ENTITIES;
+    public static final ConfigSpec.ConfigValue<List<? extends String>> DISTANT_CHOICE;
+    public static final ConfigSpec.IntValue DISTANT_RANGE;
+    public static final ConfigSpec.IntValue DISTANT_MOST;
+    public static final ConfigSpec.IntValue DISTANT_KBPS;
+    public static final ConfigSpec.BooleanValue DISTANT_HIDE_UNDERGROUND;
+    public static final ConfigSpec.ConfigValue<List<? extends String>> DISTANT_EXCLUDED_DIMENSIONS;
 
     static {
         ConfigSpec.Builder builder = new ConfigSpec.Builder();
@@ -59,7 +66,37 @@ public final class ShareConfig {
                 .comment("Memory for columns already packed for sending, in MB (players near each other get the same columns).")
                 .defineInRange("cacheMb", 32, 0, 1024);
         builder.pop();
-        SPEC = builder.build("No far terrain is shared");
+        builder.comment("Distant entities (Minecraft 1.20.1): players who have Shaders Companion see other players and vehicles far past the view distance,",
+                "as far as their far terrain reaches. Such a player's game is told where those are, so set enabled to false where nobody may",
+                "know. Entities are only shown where the server has them loaded anyway: no chunk is loaded for it. A vehicle whose chunk is",
+                "unloaded stays where it was last seen. Invisible players and spectators are never shown. Also used in singleplayer.",
+                "The file is read again when you save it, and changes apply at once to the players online.").push("distantEntities");
+        DISTANT_ENTITIES = builder
+                .comment("Show distant entities to players who have Shaders Companion.")
+                .definePermission("enabled", true);
+        DISTANT_CHOICE = builder
+                .comment("Which entities: an id (minecraft:boat), every entity of a mod (minecraft:*), a tag (#minecraft:raiders) or",
+                        "@superbwarfare_vehicles for the vehicles of Superb Warfare and its addons. An entry with ! in front leaves out what the others",
+                        "choose (!superbwarfare:drone). What a chosen entity rides is shown with it.")
+                .defineListAllowEmpty(List.of("entities"), () -> List.of("minecraft:player", "@superbwarfare_vehicles"), entry -> entry instanceof String);
+        DISTANT_RANGE = builder
+                .comment("How far away they are shown, in blocks (each player sees at most as far as their own farRange).")
+                .defineInRange("range", 4096, 64, 8192);
+        DISTANT_MOST = builder
+                .comment("Most entities shown to one player at a time: players first, then the nearest.")
+                .defineInRange("maxPerPlayer", 64, 1, 512);
+        DISTANT_KBPS = builder
+                .comment("Most KB a second sent to one player for this.")
+                .defineInRange("kbpsPerPlayer", 64, 4, 1 << 20);
+        DISTANT_HIDE_UNDERGROUND = builder
+                .comment("Don't show entities that no sky light reaches: in caves, cellars and closed rooms. Nobody could see them from afar, and a",
+                        "cheating client can't learn where they are.")
+                .definePermission("hideUnderground", true);
+        DISTANT_EXCLUDED_DIMENSIONS = builder
+                .comment("Dimensions where none are shown, by id: [\"minecraft:the_nether\"].")
+                .defineExclusions("excludedDimensions", entry -> entry instanceof String);
+        builder.pop();
+        SPEC = builder.build("No far terrain is shared and no distant entities are shown");
     }
 
     private ShareConfig() {
@@ -68,5 +105,10 @@ public final class ShareConfig {
     /** Whether far terrain is shared, as far as the file says: not while it could never be read, for it may say no. */
     static boolean shares() {
         return SPEC.known() && SHARE.get();
+    }
+
+    /** Whether distant entities are shown; not while the file could never be read either. */
+    static boolean showsEntities() {
+        return SPEC.known() && DISTANT_ENTITIES.get();
     }
 }

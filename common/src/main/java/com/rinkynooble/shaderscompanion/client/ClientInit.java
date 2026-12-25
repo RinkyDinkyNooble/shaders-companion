@@ -17,6 +17,7 @@ import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
 import com.rinkynooble.shaderscompanion.client.settings.LiveSettings;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
+import com.rinkynooble.shaderscompanion.client.view.DistantView;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
 import com.rinkynooble.shaderscompanion.compat.ChunkCoords;
 import com.rinkynooble.shaderscompanion.far.net.FarNet;
@@ -67,6 +68,7 @@ public final class ClientInit {
         setupPending = false;
         if (Backend.openGl()) {
             PackTextures.allocate();
+            DistantView.init();
         }
     }
 

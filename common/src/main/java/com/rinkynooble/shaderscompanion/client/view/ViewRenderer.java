@@ -76,7 +76,7 @@ final class ViewRenderer {
     }
 
     /** A vertex array over an entity buffer, in {@link EntityVertices}' layout, with the shared quad indices. */
-    private static int createEntityVertexArray(int buffer) {
+    static int createEntityVertexArray(int buffer) {
         int array = GL30C.glGenVertexArrays();
         Gl.bindVertexArray(array);
         Gl.bindBuffer(GL15C.GL_ARRAY_BUFFER, buffer);
@@ -149,7 +149,7 @@ final class ViewRenderer {
     }
 
     /** Uploads a collection's vertices to its buffer and returns its batches. */
-    private static List<EntityCapture.Batch> upload(EntityCapture capture, int array, int buffer) {
+    static List<EntityCapture.Batch> upload(EntityCapture capture, int array, int buffer) {
         int vertices = capture.vertexCount();
         if (vertices == 0) {
             return List.of();

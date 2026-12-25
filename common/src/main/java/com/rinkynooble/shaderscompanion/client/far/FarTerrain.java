@@ -323,7 +323,7 @@ public final class FarTerrain {
         }
     }
 
-    static int farRange() {
+    public static int farRange() {
         return Config.FAR_RANGE.get();
     }
 

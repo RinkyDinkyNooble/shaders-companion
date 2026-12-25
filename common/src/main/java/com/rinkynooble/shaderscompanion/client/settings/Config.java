@@ -47,6 +47,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue FAR_SERVER_TERRAIN;
     public static final ConfigSpec.IntValue FAR_SERVER_DISK_MB;
     public static final ConfigSpec.IntValue FAR_SERVER_KBPS;
+    public static final ConfigSpec.BooleanValue DISTANT_ENTITIES;
 
     static {
         ConfigSpec.Builder builder = new ConfigSpec.Builder();
@@ -179,6 +180,9 @@ public final class Config {
         FAR_SERVER_KBPS = builder
                 .comment("Most KB a second a server may send you far terrain at (the server has its own limit too).")
                 .defineInRange("farServerKbps", 1024, 16, 1 << 20);
+        DISTANT_ENTITIES = builder
+                .comment("Minecraft 1.20.1: show the players and vehicles a server with Shaders Companion tells you of beyond what the game shows, as far as your far terrain reaches (farRange). Also works in singleplayer. Needs the far terrain; what is shown is the server's choice (its config/shaderscompanion-common.toml).")
+                .define("distantEntities", true);
         SPEC = builder.build("The defaults are used");
     }
 
