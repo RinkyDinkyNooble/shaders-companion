@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.2.0-beta (2026-12-25)
+
+For Minecraft 1.20.1 (Forge) only; the other versions stay at 4.1.0-beta for now. Your settings carry over.
+
+- **Long-Range Entity LODs**: players, what they ride and Superb Warfare vehicles stay in sight far past the render distance, as far as your far terrain reaches. They keep their real models, skins and gear, turrets and wheels move, and hills hide them. In singleplayer you see the vehicles you left behind.
+- On a server, the mod has to be on the server and in each player's game. The server decides who and what is shown: add any mob or vehicle to the entities list under distantEntities in config/shaderscompanion-common.toml, such as a boss.
+- **For server owners:** this is on by default, and it tells players' games where others are. Spectators and invisible players are never sent, nor by default anyone no sky light reaches. To turn it off, set enabled to false under distantEntities in the same file.
+- **Thermal Air Simulation**: the air over lava, fire and running machines shimmers, and so do hot ground by day and the Nether. It works with the temperatures of Cold Sweat and Ad Astra and the machines of Mekanism. More hot blocks can be named in config/shaderscompanion/heat.txt.
+- Comes with ABZA Shader 4.2.0-beta. The shimmer is on in its Max preset only. **If you play on Max, choose Max once more after the update**, or it stays off.
+
+Known in this beta:
+- Far players and vehicles cast no shadows and don't show in reflections, and shots and explosions don't show from afar. Very far away they can stand a little too high.
+- After a server restart, a parked vehicle shows only once someone has been near it.
+- Reflections and mirrors don't show the shimmer, and lava far away has none.
+- Glossy reflections still leave a faint trail while you walk, and reflections on far water can flicker.
+
 ## 4.1.0-beta for Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (2026-12-20)
 
 For Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3, on NeoForge and Fabric. These versions come from 3.0.4 and now have everything 1.20.1 has: what 3.1.0, 4.0.0-beta and 4.1.0-beta brought there is new for you, and the main points are below. Your settings carry over.

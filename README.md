@@ -2,7 +2,7 @@
 
 A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-The newest version is 4.1.0-beta, for every Minecraft version. "4.1.0" below marks what is new in 4.1.0-beta.
+The newest version is 4.2.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the others. "4.1.0" and "4.2.0" below mark what is new in those betas.
 
 | A shader pack gets | How it works | For pack authors |
 |---|---|---|
@@ -17,7 +17,7 @@ The newest version is 4.1.0-beta, for every Minecraft version. "4.1.0" below mar
 
 The rest of this page: [Versions](#versions), [Install](#install), [Bundled shader pack](#bundled-shader-pack), [Requirements](#requirements), [Commands](#commands), [Settings](#settings), [Building](#building), [Unit tests](#unit-tests), [Dev check](#dev-check). [PORTING.md](PORTING.md) says where code goes and which package holds what.
 
-ABZA Shader 4.1.0-beta comes with the mod on every version and reads all of it.
+ABZA Shader comes with the mod in the same version and reads all of it.
 
 **The mirror view is experimental.** In ABZA Shader it is "Planar Mirrors" (Shaders Companion screen), on in the Ultra and Max presets. That option, or `mirror = false` in the config, turns it off and leaves the cube's reflections working.
 
@@ -29,11 +29,11 @@ ABZA Shader 4.1.0-beta comes with the mod on every version and reads all of it.
 
 ## Versions
 
-One jar per Minecraft version and loader, all with the same features. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
+One jar per Minecraft version and loader, all with the same features but for what is marked 4.2.0, which only 1.20.1 has so far. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
 
 | Jar | Minecraft | Loader | Shader loader |
 |---|---|---|---|
-| `shaderscompanion-4.1.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
+| `shaderscompanion-4.2.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
 | `shaderscompanion-4.1.0-beta+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
 | `shaderscompanion-4.1.0-beta+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
 | `shaderscompanion-4.1.0-beta+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 (Sodium 0.9.4 refuses Iris 1.11.4) |
