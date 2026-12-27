@@ -17,8 +17,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * The far terrain's colour table for the store's state and biome ids ({@link ColourTable}), filled on the render thread
  * (model and atlas access) as ids appear, within {@link ColourTable#BUDGET_NANOS} a frame.
  * <ul>
- * <li>{@link ColourTable#colours}: at {@code id * 6 + face} (Direction ordinal) the face's colour ({@link FaceColours}), RGBA8
- * with red in the low byte.</li>
+ * <li>{@link ColourTable#colours}: at {@code id * 8 + face} (Direction ordinal) the face's colour ({@link FaceColours}), RGBA8
+ * with red in the low byte; at {@code id * 8 + 6} the faces' own block light, 4 bits a face, and after it their own sky
+ * light: the least light the state's model draws them with, whatever the light in front of them.</li>
  * <li>{@link ColourTable#info}: per state id, bits 0 to 11 whose biome colour each face is multiplied by (2 bits a face,
  * {@link BlockTints#GRASS} and so on), bits 12 to 15 the state's own light emission, bits 16 to 31 the shader pack's
  * {@code block.properties} id plus one (0: none; the shader loader's table, read again when the pack reloads).</li>
@@ -84,10 +85,12 @@ public final class StateColors {
     private static final class Game implements ColourTable.Game {
         @Override
         public int[] faces(BlockState state) {
-            int[] faces = new int[7];
+            int[] faces = new int[ColourTable.INFO + 1];
             boolean baked = false;
             try {
-                faces[6] = FaceColours.of(state, faces, 0) & KINDS_MASK;
+                faces[ColourTable.INFO] = FaceColours.of(state, faces, 0) & KINDS_MASK;
+                faces[ColourTable.BLOCK_LIGHT] = FaceColours.blockLight();
+                faces[ColourTable.SKY_LIGHT] = FaceColours.skyLight();
                 baked = FaceColours.bakedTint();
             } catch (Throwable t) {
                 // A model or tint provider that needs more than is at hand, or was made for another version of its mod: grey, untinted
@@ -95,11 +98,11 @@ public final class StateColors {
                     loggedFailure = true;
                     ShadersCompanion.LOGGER.warn("Shaders Companion far terrain: no colour for {}; grey instead (logged once)", state, t);
                 }
+                Arrays.fill(faces, 0);
                 Arrays.fill(faces, 0, 6, GREY);
-                faces[6] = 0;
             }
-            faces[6] |= emission(state) << EMISSION_SHIFT;
-            return baked ? Arrays.copyOf(faces, 8) : faces;
+            faces[ColourTable.INFO] |= emission(state) << EMISSION_SHIFT;
+            return baked ? Arrays.copyOf(faces, faces.length + 1) : faces;
         }
 
         /** A state's own light emission, 0 to 15 (Forge's, which modded blocks may override; 0 if it needs more than is at hand). */
@@ -146,7 +149,7 @@ public final class StateColors {
         if (state >= TABLE.resolved()) {
             return -1;
         }
-        int rgba = TABLE.colours()[state * 6 + 1];
+        int rgba = TABLE.colours()[state * ColourTable.STATE_INTS + 1];
         int kind = TABLE.info()[state] >> 2 & 3;
         int[] b = TABLE.biomeColours();
         if (kind != BlockTints.NONE) {

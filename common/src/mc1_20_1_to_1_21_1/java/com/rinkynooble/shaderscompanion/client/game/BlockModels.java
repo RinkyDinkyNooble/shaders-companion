@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -30,8 +31,10 @@ public final class BlockModels {
      * @param corners   its four corners in the block, x y z each
      * @param uvs       the texture coordinates there (in its sprite's atlas), u v each
      * @param tintIndex what its tint provider is asked for, or -1 for none
+     * @param light     the least light it is drawn with, whatever the light around it: block light in the low four bits, sky
+     *                  light in the four above
      */
-    public record Quad(Direction face, float[] corners, float[] uvs, TextureAtlasSprite sprite, int tintIndex) {
+    public record Quad(Direction face, float[] corners, float[] uvs, TextureAtlasSprite sprite, int tintIndex, int light) {
     }
 
     private BlockModels() {
@@ -109,7 +112,19 @@ public final class BlockModels {
                 uvs[v * 2] = Float.intBitsToFloat(vertices[v * stride + 4]);
                 uvs[v * 2 + 1] = Float.intBitsToFloat(vertices[v * stride + 5]);
             }
-            quads.add(new Quad(side != null ? side : quad.getDirection(), corners, uvs, quad.getSprite(), quad.getTintIndex()));
+            quads.add(new Quad(side != null ? side : quad.getDirection(), corners, uvs, quad.getSprite(), quad.getTintIndex(), light(vertices, stride)));
         }
+    }
+
+    /** The light a quad's vertices hold, its corners' mean: a model file's or a model loader's, 0 for most. */
+    static int light(int[] vertices, int stride) {
+        int block = 0;
+        int sky = 0;
+        for (int v = 0; v < 4; v++) {
+            int packed = vertices[v * stride + 6];
+            block += LightTexture.block(packed) & 15;
+            sky += LightTexture.sky(packed) & 15;
+        }
+        return (block + 2) / 4 | (sky + 2) / 4 << 4;
     }
 }

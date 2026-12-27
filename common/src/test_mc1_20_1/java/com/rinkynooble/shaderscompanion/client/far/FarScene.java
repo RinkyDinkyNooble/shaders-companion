@@ -39,7 +39,7 @@ import org.lwjgl.opengl.GLDebugMessageCallback;
  * and drawn by the mod's own classes in a hidden window ({@code gradlew :mc1_20_1:forge:farScene}; about a minute, the GPU
  * for a few seconds of it). The pictures must be the same in all the ways that mustn't matter: with the GL state another
  * mod left behind, after another world, without a draw count from the GPU or a mapped upload ring, with the geometry
- * buffer full and its meshes moved about. And they must be those of the reference ({@link ScenePictures}).
+ * buffer full and its meshes moved about; blocks with a light of their own must change their light alone. And they must be those of the reference ({@link ScenePictures}).
  * <p>
  * Arguments: the folder for the pictures; then {@code save} to make the reference anew, or {@code same <folder>}: the first
  * time the pictures are kept there, from then on compared with them byte for byte, for a change that should change none.
@@ -70,16 +70,24 @@ public final class FarScene {
     private static final Camera HIGHWAY = new Camera(160.2, 92.7, -120.4, 1, -0.03f, 0.2f);
     private static final Camera TUNNEL = new Camera(66.4, 52.1, -228.3, 1, 0, 0.02f);
 
-    /** Colours that tell the states and their faces apart. */
-    private static final class Colours implements ColourTable.Game {
+    /** The faces' own light of the states that have one in {@link #ownLight}, 4 bits a face: another on every face. */
+    private static final int OWN_BLOCK_LIGHT = 0xDB9753;
+    private static final int OWN_SKY_LIGHT = 0x2468AC;
+
+    /** Colours that tell the states and their faces apart; with {@code lit}, stone and grass blocks are drawn with a light of their own. */
+    private record Colours(boolean lit) implements ColourTable.Game {
         @Override
         public int[] faces(BlockState state) {
             int id = SceneLand.id(state);
-            int[] out = new int[7];
+            int[] out = new int[ColourTable.INFO + 1];
             for (int f = 0; f < 6; f++) {
                 out[f] = (id == SceneLand.WATER ? 0xA0 : id == SceneLand.GLASS ? 0x50 : 0xFF) << 24 | id * 0x1B2537 + f * 0x060903 & 0xFFFFFF;
             }
-            out[6] = id == SceneLand.GRASS_BLOCK ? BlockTints.GRASS << 2 : id == SceneLand.LEAVES ? 0xAAA : id == SceneLand.WATER ? 0xFFF : id == SceneLand.GLASS ? 7 << 12 : 0;
+            if (lit && (id == SceneLand.STONE || id == SceneLand.GRASS_BLOCK)) {
+                out[ColourTable.BLOCK_LIGHT] = OWN_BLOCK_LIGHT;
+                out[ColourTable.SKY_LIGHT] = OWN_SKY_LIGHT;
+            }
+            out[ColourTable.INFO] = id == SceneLand.GRASS_BLOCK ? BlockTints.GRASS << 2 : id == SceneLand.LEAVES ? 0xAAA : id == SceneLand.WATER ? 0xFFF : id == SceneLand.GLASS ? 7 << 12 : 0;
             return out;
         }
 
@@ -94,11 +102,11 @@ public final class FarScene {
         }
     }
 
-    private static FarGpuBuffers newBuffers() throws Exception {
+    private static FarGpuBuffers newBuffers(boolean lit) throws Exception {
         BiomeIds biomes = new BiomeIds();
         biomes.load(List.of("#unknown", "scene:1", "scene:2"));
         StateIds states = SceneLand.states();
-        ColourTable table = new ColourTable(new Colours(), System::nanoTime);
+        ColourTable table = new ColourTable(new Colours(lit), System::nanoTime);
         table.begin(states, biomes);
         while (table.resolved() < states.size()) {
             table.frame();
@@ -239,6 +247,54 @@ public final class FarScene {
         out.putAll(shadowMap(HILLS));
         out.putAll(views(HILLS));
         return out;
+    }
+
+    /** The land with a light of its own on stone and grass blocks: the more of it and the light in front on their faces, all else the same. */
+    private static void ownLight(Map<String, ScenePictures.Picture> plain, Map<String, ScenePictures.Picture> lit) {
+        Map<String, ScenePictures.Picture> expected = new TreeMap<>(plain);
+        int raised = 0;
+        for (Map.Entry<String, ScenePictures.Picture> entry : plain.entrySet()) {
+            if (!entry.getKey().endsWith(" data")) {
+                continue;
+            }
+            ScenePictures.Picture before = entry.getValue();
+            byte[] data = before.data().clone();
+            for (int at = 0; at < data.length; at += 8) {
+                // Little-endian 16-bit channels: normal, light (block light high, sky light low), id + 1, own emission
+                int state = (data[at + 4] & 0xFF | (data[at + 5] & 0xFF) << 8) - 100;
+                if (state != SceneLand.STONE && state != SceneLand.GRASS_BLOCK) {
+                    continue;
+                }
+                int face = face(data[at + 1] & 0xFF, data[at] & 0xFF);
+                int block = (OWN_BLOCK_LIGHT >> 4 * face & 15) * 17;
+                int sky = (OWN_SKY_LIGHT >> 4 * face & 15) * 17;
+                raised += block > (data[at + 3] & 0xFF) || sky > (data[at + 2] & 0xFF) ? 1 : 0;
+                data[at + 3] = (byte) Math.max(data[at + 3] & 0xFF, block);
+                data[at + 2] = (byte) Math.max(data[at + 2] & 0xFF, sky);
+            }
+            expected.put(entry.getKey(), new ScenePictures.Picture(before.width(), before.height(), before.channels(), before.bytesPerChannel(), data));
+        }
+        System.out.println(raised + " pixels take a block's own light");
+        if (raised == 0) {
+            check.fail("no block's own light shows: the check says nothing");
+        }
+        check.same("with blocks that have a light of their own", expected, lit);
+    }
+
+    /** The face (Direction ordinal) an octahedral normal belongs to. */
+    private static int face(int high, int low) {
+        double x = high / 127.5 - 1;
+        double y = low / 127.5 - 1;
+        double z = 1 - Math.abs(x) - Math.abs(y);
+        if (z < 0) {
+            double fold = (1 - Math.abs(y)) * (x >= 0 ? 1 : -1);
+            y = (1 - Math.abs(x)) * (y >= 0 ? 1 : -1);
+            x = fold;
+        }
+        if (Math.abs(y) > 0.5) {
+            return y > 0 ? 1 : 0;
+        }
+        return Math.abs(z) > 0.5 ? z > 0 ? 3 : 2 : x > 0 ? 5 : 4;
     }
 
     // Distant entities
@@ -515,7 +571,7 @@ public final class FarScene {
         Long2ObjectOpenHashMap<NodeMesh> meshes = new SceneLand(0).meshes(HILLS.far(), HIGHWAY.far(), TUNNEL.far());
         System.out.println(meshes.size() + " meshes, " + meshes.values().stream().mapToLong(mesh -> mesh.quadCount).sum() + " quads");
 
-        FarGpuBuffers buffers = newBuffers();
+        FarGpuBuffers buffers = newBuffers(false);
         upload(buffers, new Long2ObjectOpenHashMap<>(meshes));
         Map<String, ScenePictures.Picture> pictures = all();
         for (Map.Entry<String, ScenePictures.Picture> entry : pictures.entrySet()) {
@@ -555,8 +611,13 @@ public final class FarScene {
         set(FarGl.class, null, "countFromGpu", counts);
         FarRenderer.release();
 
+        buffers = newBuffers(true);
+        upload(buffers, new Long2ObjectOpenHashMap<>(meshes));
+        ownLight(pictures, all());
+        FarRenderer.release();
+
         Config.FAR_GPU_MB.set(32);
-        buffers = newBuffers();
+        buffers = newBuffers(false);
         fillUp(buffers, meshes);
         check.same("with the geometry buffer full", pictures, all());
         FarRenderer.release();

@@ -35,8 +35,10 @@ public final class BlockModels {
      * @param corners   its four corners in the block, x y z each
      * @param uvs       the texture coordinates there (in its sprite's atlas), u v each
      * @param tintIndex what its tint provider is asked for, or -1 for none
+     * @param light     the least light it is drawn with, whatever the light around it: block light in the low four bits, sky
+     *                  light in the four above
      */
-    public record Quad(Direction face, float[] corners, float[] uvs, TextureAtlasSprite sprite, int tintIndex) {
+    public record Quad(Direction face, float[] corners, float[] uvs, TextureAtlasSprite sprite, int tintIndex, int light) {
     }
 
     private BlockModels() {
@@ -131,7 +133,8 @@ public final class BlockModels {
                 uvs[v * 2] = UVPair.unpackU(quad.packedUV(v));
                 uvs[v * 2 + 1] = UVPair.unpackV(quad.packedUV(v));
             }
-            quads.add(new Quad(side != null ? side : quad.direction(), corners, uvs, quad.materialInfo().sprite(), quad.materialInfo().tintIndex()));
+            quads.add(new Quad(side != null ? side : quad.direction(), corners, uvs, quad.materialInfo().sprite(), quad.materialInfo().tintIndex(),
+                    quad.materialInfo().lightEmission() * 0x11));
         }
     }
 }

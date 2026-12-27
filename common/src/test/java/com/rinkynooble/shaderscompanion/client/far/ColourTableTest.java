@@ -16,6 +16,10 @@ import org.junit.jupiter.api.Test;
 class ColourTableTest {
     private static final Block[] STONES = {Blocks.STONE, Blocks.GRANITE, Blocks.DIORITE, Blocks.ANDESITE, Blocks.DEEPSLATE, Blocks.TUFF, Blocks.CALCITE};
 
+    /** What every other state's model draws its faces with: light 15 on top and 3 below, sky light 7 to the east. */
+    private static final int OWN_BLOCK_LIGHT = 0xF3;
+    private static final int OWN_SKY_LIGHT = 0x700000;
+
     /** A game whose season, shader pack and clock the test moves. */
     private static final class Game implements ColourTable.Game {
         int season;
@@ -35,12 +39,12 @@ class ColourTableTest {
             if (state.is(Blocks.BIRCH_LEAVES)) {
                 // A tint of its own, which the season changes
                 colour += season;
-                return new int[]{colour, colour, colour, colour, colour, colour, 0, 0};
+                return new int[]{colour, colour, colour, colour, colour, colour, 0, 0, 0, 0};
             }
             if (state.is(Blocks.LAVA)) {
                 colour += pack;
             }
-            return new int[]{colour, colour + 1, colour, colour, colour, colour, state.is(Blocks.GRASS_BLOCK) ? BlockTints.GRASS << 2 : 0};
+            return new int[]{colour, colour + 1, colour, colour, colour, colour, OWN_BLOCK_LIGHT, OWN_SKY_LIGHT, state.is(Blocks.GRASS_BLOCK) ? BlockTints.GRASS << 2 : 0};
         }
 
         @Override
@@ -71,7 +75,7 @@ class ColourTableTest {
     }
 
     private int colour(int id) {
-        return table.colours()[id * 6];
+        return table.colours()[id * ColourTable.STATE_INTS];
     }
 
     @Test
@@ -100,6 +104,19 @@ class ColourTableTest {
         assertEquals(version, table.version(), "nothing new, nothing changed");
         assertEquals(100 << 16, table.info()[2]);
         assertEquals(0, table.info()[StateIds.AIR]);
+    }
+
+    @Test
+    void theFacesOwnLightStandsBehindTheirColours() {
+        add(Blocks.STONE);
+        int granite = add(Blocks.GRANITE);
+        table.begin(states, biomes);
+        frames(2);
+        int at = granite * ColourTable.STATE_INTS;
+        assertEquals(colour(granite) + 1, table.colours()[at + 1]);
+        assertEquals(OWN_BLOCK_LIGHT, table.colours()[at + ColourTable.BLOCK_LIGHT]);
+        assertEquals(OWN_SKY_LIGHT, table.colours()[at + ColourTable.SKY_LIGHT]);
+        assertEquals(0, table.colours()[StateIds.AIR * ColourTable.STATE_INTS + ColourTable.BLOCK_LIGHT]);
     }
 
     @Test

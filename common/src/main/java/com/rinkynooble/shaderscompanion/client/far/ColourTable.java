@@ -15,11 +15,18 @@ import net.minecraft.world.level.block.state.BlockState;
  * {@link #resolved} and the biomes as it finds them.
  */
 final class ColourTable {
+    /** The ints a state has in {@link #colours}: its faces' colours, their own block light and their own sky light. */
+    static final int STATE_INTS = 8;
+    static final int BLOCK_LIGHT = 6;
+    static final int SKY_LIGHT = 7;
+    /** In {@link Game#faces}, behind those: the state's info. */
+    static final int INFO = STATE_INTS;
+
     /** Where the colours come from. */
     interface Game {
         /**
-         * A state's six face colours, then its info without the property id, and an eighth number (any) when a tint that
-         * changes with the seasons is in the colours.
+         * A state's {@link #STATE_INTS} numbers, then its info without the property id, and one more number (any) when a
+         * tint that changes with the seasons is in the colours.
          */
         int[] faces(BlockState state);
 
@@ -130,7 +137,7 @@ final class ColourTable {
         seasonalDone = 0;
         asking = null;
         askedAt = clock.getAsLong();
-        known.values().removeIf(faces -> faces.length > 7);
+        known.values().removeIf(faces -> faces.length > INFO + 1);
         version++;
     }
 
@@ -145,7 +152,7 @@ final class ColourTable {
         }
         if (info.length < size) {
             int capacity = Math.max(size, info.length * 2);
-            colours = Arrays.copyOf(colours, capacity * 6);
+            colours = Arrays.copyOf(colours, capacity * STATE_INTS);
             info = Arrays.copyOf(info, capacity);
         }
         // One state at least
@@ -228,7 +235,7 @@ final class ColourTable {
     private void resolve(int id) {
         BlockState state = ids.state(id);
         if (state == null || state.isAir()) {
-            Arrays.fill(colours, id * 6, id * 6 + 6, 0);
+            Arrays.fill(colours, id * STATE_INTS, (id + 1) * STATE_INTS, 0);
             info[id] = 0;
             changed(id);
             return;
@@ -246,7 +253,7 @@ final class ColourTable {
         if (state == Blocks.WATER.defaultBlockState()) {
             waterState = id;
         }
-        if (faces.length > 7) {
+        if (faces.length > INFO + 1) {
             // Up to date, if the ones before it are
             seasonalDone += seasonalDone == seasonal.size() ? 1 : 0;
             seasonal.add(id);
@@ -254,8 +261,8 @@ final class ColourTable {
     }
 
     private void write(int id, int[] faces) {
-        System.arraycopy(faces, 0, colours, id * 6, 6);
-        info[id] = faces[6] | propertyId(ids.state(id));
+        System.arraycopy(faces, 0, colours, id * STATE_INTS, STATE_INTS);
+        info[id] = faces[INFO] | propertyId(ids.state(id));
         changed(id);
     }
 

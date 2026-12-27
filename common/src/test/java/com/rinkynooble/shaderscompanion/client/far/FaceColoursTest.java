@@ -80,7 +80,12 @@ class FaceColoursTest {
 
     /** A quad's share: its area, a colour in encoded channels and how much of it is opaque. */
     private static void add(FaceColours.Sum sum, double area, int red, int green, int blue, double alpha, int tintIndex) {
-        sum.add(area, new float[]{(float) (LinearLight.linear(red) * alpha), (float) (LinearLight.linear(green) * alpha), (float) (LinearLight.linear(blue) * alpha), (float) alpha}, tintIndex);
+        add(sum, area, red, green, blue, alpha, tintIndex, 0);
+    }
+
+    /** The same with the light its model draws it with: block light, and sky light times 16. */
+    private static void add(FaceColours.Sum sum, double area, int red, int green, int blue, double alpha, int tintIndex, int light) {
+        sum.add(area, new float[]{(float) (LinearLight.linear(red) * alpha), (float) (LinearLight.linear(green) * alpha), (float) (LinearLight.linear(blue) * alpha), (float) alpha}, tintIndex, light);
     }
 
     @Test
@@ -102,6 +107,30 @@ class FaceColoursTest {
         FaceColours.Shown top = FaceColours.Shown.of(log, leaves, true);
         assertEquals(rgba(140, 140, 140, Math.round(0.82f * 255)), top.rgba(), "the leaves' colour, as much as both cover");
         assertEquals(1, top.tintIndex());
+    }
+
+    /** A model's own light, and none for the quads that give none. */
+    @Test
+    void aFacesOwnLightIsTheMeanOfWhatItShows() {
+        FaceColours.Sum hull = new FaceColours.Sum();
+        add(hull, 1, 38, 45, 64, 1, -1, 0xFF);
+        FaceColours.Shown full = FaceColours.Shown.of(hull, new FaceColours.Sum(), true);
+        assertEquals(15, full.block());
+        assertEquals(15, full.sky());
+
+        // A machine's side: dark all over, a glowing picture over it that is clear but for a tenth
+        FaceColours.Sum machine = new FaceColours.Sum();
+        add(machine, 1, 90, 90, 90, 1, -1);
+        add(machine, 1, 255, 60, 60, 0.1, -1, 0xFF);
+        assertEquals(1, FaceColours.Shown.of(machine, new FaceColours.Sum(), true).block());
+
+        // Of two kinds of quads, the light of the kind whose colour shows
+        FaceColours.Sum tinted = new FaceColours.Sum();
+        add(tinted, 0.2, 140, 140, 140, 1, 0, 0x0F);
+        FaceColours.Sum plain = new FaceColours.Sum();
+        add(plain, 0.8, 90, 90, 90, 1, -1);
+        assertEquals(0, FaceColours.Shown.of(plain, tinted, true).block());
+        assertEquals(0, FaceColours.Shown.of(new FaceColours.Sum(), new FaceColours.Sum(), true).block());
     }
 
     /** A face without quads of its own shows the whole model's average, as dense as the model is. */
