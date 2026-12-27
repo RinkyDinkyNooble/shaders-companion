@@ -620,8 +620,8 @@ final class FarNodes {
     }
 
     /**
-     * Puts the section just read into its node, its hidden voxels replaced and its sky light repaired ({@code hash} is
-     * that of the copy as captured), and lets the stored sections around it take what it means for them.
+     * Puts the section just read into its node, its hidden voxels replaced and, the first time, its sky light repaired
+     * ({@code hash} is that of the copy as captured), and lets the stored sections around it take what it means for them.
      */
     private void store(int sx, int sy, int sz, Node node, int slot, long hash, long now) {
         long start = System.nanoTime();
@@ -630,11 +630,14 @@ final class FarNodes {
         if (old != 0) {
             // What opened next to the stored sections around, while the node still holds the old copy
             hidden.invalidateOpened(sx, sy, sz, node, section.ids);
+            skyRepair.wentDown(sx, sy, sz, node, section.ids, section.light);
         }
         hiddenReplaced += hidden.normalize(section.ids, section.light);
         hiddenSections++;
         long replaced = System.nanoTime();
-        skyRaised += skyRepair.own(sx, sy, sz, section.ids, section.light);
+        if (old == 0) {
+            skyRaised += skyRepair.own(sx, sy, sz, section.ids, section.light);
+        }
         long repaired = System.nanoTime();
         if (old == 0) {
             node.known += 4096;
@@ -650,17 +653,18 @@ final class FarNodes {
         copyIn(sx, sy, sz, node);
         long copied = System.nanoTime();
         // The faces of the stored sections around that face this one, then their sky light where it was left unspread
-        hiddenLate += hidden.late(sx, sy, sz);
+        hiddenLate += hidden.late(sx, sy, sz, now);
         long late = System.nanoTime();
-        skyRaisedNext += skyRepair.push(sx, sy, sz, section.ids, section.light, now);
+        if (old == 0) {
+            skyRaisedNext += skyRepair.push(sx, sy, sz, section.ids, section.light, now);
+        }
         skyNanos += System.nanoTime() - late + repaired - replaced;
         hiddenNanos += replaced - start + late - copied;
         if (node.known == Node.VOXELS && section.uniform()) {
             // Complete, and the section was one state: perhaps the whole node is (open sky, solid rock)
             resize(node, Node::tryCompact);
         }
-        markParent(node, now);
-        changedWithoutIngest(node);
+        changedVoxels(node, now);
     }
 
     /** Writes the section just read into its part of the node. */
@@ -709,14 +713,9 @@ final class FarNodes {
         recaptures.add(SectionPos.asLong(sectionX, sectionY, sectionZ));
     }
 
-    /** A node's light changed outside an ingest (sky light repaired next to a new section): written, folded again and meshed again. */
-    void lightChanged(Node node, long now) {
+    /** A node's voxels or light changed, by a section stored in it or next to it: written with the next batch, folded into the coarser levels and meshed again. */
+    void changedVoxels(Node node, long now) {
         markParent(node, now);
-        changedWithoutIngest(node);
-    }
-
-    /** A node's voxels changed (hidden voxels next to a new section, say): written with the next batch and meshed again. */
-    void changedWithoutIngest(Node node) {
         node.dirty = true;
         changedSinceWrite = true;
         changed(node.key);

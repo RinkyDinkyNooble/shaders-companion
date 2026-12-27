@@ -7,13 +7,17 @@ package com.rinkynooble.shaderscompanion.client.far;
  * edge. The far mesher takes air with sky light 0 for a closed cave ({@link VoxelClass#FILL})
  * and closed it with stone, a grey wall under the deck as far as the far terrain reached.
  * <p>
- * When a section is stored, its clear voxels (air and decorations, {@link FarNodes#CLEAR}) take at least the sky light
+ * When a section is stored for the first time, its clear voxels (air and decorations, {@link FarNodes#CLEAR}) take at least the sky light
  * of a clear neighbour less one, spread through the section as the light engine spreads it, from its own lit voxels
  * and from the stored sections around it that are in memory ({@link #own}); then those stored sections take the same
  * from it ({@link #push}), so the order sections arrive in doesn't matter while both are in memory. Light only goes up,
  * and only where the rule was broken, so a correctly lit section is left exactly as it was. The repair stays inside one
  * section at a time (a voxel raised next to a further section doesn't carry on into it). The section's stored hash stays
- * the hash of what was captured, as with {@link HiddenVoxels}. Worker thread only.
+ * the hash of what was captured, as with {@link HiddenVoxels}.
+ * <p>
+ * A section stored again keeps the light it was captured with. Its world has changed, and what is stored around it may be
+ * from before: under a new roof, the daylight still stored beside it would light it again, and it in turn the next. Where
+ * its light went down, the sections that may hold light from it are copied again ({@link #wentDown}). Worker thread only.
  */
 final class SkyRepair {
     /** For the tests: no repair, as where the sections next to each other are never in memory together. */
@@ -133,10 +137,53 @@ final class SkyRepair {
                     n.light[from + inNode(k)] = otherLight[k];
                 }
             }
-            nodes.lightChanged(n, now);
+            nodes.changedVoxels(n, now);
             raised += changed;
         }
         return raised;
+    }
+
+    /**
+     * Before a section is stored again ({@code own} still holds its last copy): where its sky light went down, as under a new
+     * roof, a stored section beside it may still hold light that came from here. One that is brighter than it can be beside
+     * the new light is marked stale: it is stored in full the next time it is copied or imported, and the main thread is asked
+     * to copy it. Returns the sections marked.
+     */
+    int wentDown(int sx, int sy, int sz, Node own, int[] ids, byte[] light) {
+        int marked = 0;
+        for (int face = 0; !off && face < 6; face++) {
+            int axis = face >> 1;
+            int d = (face & 1) != 0 ? 1 : -1;
+            int nsx = sx + (axis == 0 ? d : 0);
+            int nsy = sy + (axis == 1 ? d : 0);
+            int nsz = sz + (axis == 2 ? d : 0);
+            int slot = Node.sectionSlot(nsx, nsy, nsz);
+            int from = Node.index((sx & 1) * 16, (sy & 1) * 16, (sz & 1) * 16);
+            int across = Node.index((nsx & 1) * 16, (nsy & 1) * 16, (nsz & 1) * 16);
+            Node beside = null;
+            for (int m = 0; m < 256; m++) {
+                int i = index(axis, d > 0 ? 15 : 0, m & 15, m >> 4);
+                int before = own.light(from + inNode(i)) >> 4;
+                int now = (light[i] & 0xFF) >> 4;
+                if (before < now + 2 || !clearId(ids[i])) {
+                    continue;
+                }
+                if (beside == null) {
+                    beside = nodes.levelZeroIfStored(nsx >> 1, nsy >> 1, nsz >> 1);
+                    if (beside == null || beside.sectionHash[slot] == 0 || beside.sectionHash[slot] == FarNodes.STALE) {
+                        break;
+                    }
+                }
+                int u = across + inNode(index(axis, d > 0 ? 0 : 15, m & 15, m >> 4));
+                int theirs = beside.light(u) >> 4;
+                if (clearId(beside.state(u)) && theirs >= now + 2 && theirs <= spread(before, axis == 1 && d < 0)) {
+                    nodes.markStale(beside, slot, nsx, nsy, nsz);
+                    marked++;
+                    break;
+                }
+            }
+        }
+        return marked;
     }
 
     /** Where a section's voxel lies in its node, from the section's first one on. */
