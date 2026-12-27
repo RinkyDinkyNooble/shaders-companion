@@ -2,11 +2,18 @@ package com.rinkynooble.shaderscompanion.client.view;
 
 import com.rinkynooble.shaderscompanion.client.game.BlockModels;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
+import com.rinkynooble.shaderscompanion.client.material.Materials;
+import com.rinkynooble.shaderscompanion.client.material.MirrorSurfaces;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,8 +34,9 @@ import org.joml.Vector4f;
 
 /**
  * Finds the planes {@link MirrorView} mirrors. Each frame a few rays from the camera through a grid over the screen and
- * a margin around it find the reflecting surfaces in and near view (water and blocks drawn in the translucent layer:
- * stained and tinted glass, ice). Every Minecraft surface is axis-aligned, so a surface's plane is an axis, a side and a
+ * a margin around it find the reflecting surfaces in and near view (water, blocks drawn in the translucent layer:
+ * stained and tinted glass, ice; and the mirrors on blocks of the mirror class, {@link MirrorSurfaces}, which count
+ * MIRROR_WEIGHT times their area). Every Minecraft surface is axis-aligned, so a surface's plane is an axis, a side and a
  * coordinate, packed into a long (see {@link #key}). Each grid cell remembers the plane its last ray hit, and the planes
  * with the most area, weighted towards where the view will be a moment from now (the screen's centre, moved along the
  * camera's turn), are chosen, one per slot (as many slots as the shader pack asks for), so a surface the camera turns
@@ -99,6 +107,12 @@ final class MirrorPlaneSearch {
      * share: its far water may go on there, or land.
      */
     private static final float PAST_TERRAIN_WEIGHT = 0.5F;
+    /**
+     * A plane with a mirror on it counts this many times its area: a mirror shows all it reflects, glass a few percent of
+     * it, and with one plane the window beside a mirror would take it. The same factor holds for its whole time, so the
+     * margins below hold the planes chosen as they do among windows.
+     */
+    private static final float MIRROR_WEIGHT = 2.0F;
     /** Share of the weighted screen a plane must cover to be mirrored; a chosen one stays down to half of it. */
     private static final float MIN_SCORE = 0.01F;
     /**
@@ -171,6 +185,10 @@ final class MirrorPlaneSearch {
     /** The same shares smoothed over STEADY_SECONDS, which switches between chosen planes compare. */
     private static final Map<Long, Float> steadyScores = new HashMap<>();
     private static final Map<BlockState, Boolean> translucent = new IdentityHashMap<>();
+    /** The mirrors on each block state seen, by the classes in the pipeline's block ids; and the planes rays met some in. */
+    private static final Map<BlockState, List<MirrorSurfaces.Surface>> mirrors = new IdentityHashMap<>();
+    private static Object2IntMap<BlockState> classIds;
+    private static final Set<Long> mirrorPlanes = new HashSet<>();
     /** Set when Minecraft's block models were baked again: a resource pack can change which blocks are translucent. */
     private static volatile boolean modelsChanged;
     private static final ArrayDeque<Double> waterLevels = new ArrayDeque<>();
@@ -212,13 +230,19 @@ final class MirrorPlaneSearch {
 
     /**
      * Starts over in a new world: block states are looked at again and nothing seen so far counts. After a resource
-     * reload only the block states are looked at again.
+     * reload only the block states are looked at again, and with other block ids those with mirrors.
      */
     static void checkLevel(ClientLevel level) {
         if (level != scoredLevel) {
             scoredLevel = level;
             translucent.clear();
             forget();
+        }
+        Object2IntMap<BlockState> ids = level == null ? null : WorldRenderingSettings.INSTANCE.getBlockStateIds();
+        if (modelsChanged || ids != classIds) {
+            classIds = ids;
+            mirrors.clear();
+            mirrorPlanes.clear();
         }
         if (modelsChanged) {
             modelsChanged = false;
@@ -242,6 +266,7 @@ final class MirrorPlaneSearch {
         lastFindNanos = 0L;
         scores.clear();
         steadyScores.clear();
+        mirrorPlanes.clear();
         Arrays.fill(slotPlanes, NO_PLANE);
         Arrays.fill(slotShares, 0.0F);
         Arrays.fill(slotSteadyShares, 0.0F);
@@ -297,6 +322,11 @@ final class MirrorPlaneSearch {
      */
     static float heldShare(int slot) {
         return Math.max(slotShares[slot], slotSteadyShares[slot]);
+    }
+
+    /** Whether a mirror on a block lies in a plane, not only water or glass. */
+    static boolean holdsMirror(long plane) {
+        return mirrorPlanes.contains(plane);
     }
 
     /** The next best plane and its share, for the status line ("" when there is none). */
@@ -454,7 +484,7 @@ final class MirrorPlaneSearch {
             Vec3 rayDir = new Vec3(direction.x, direction.y, direction.z).normalize();
             Vec3 end = cameraPos.add(rayDir.scale(RAY_DISTANCE));
             BlockHitResult hit = mc.level.clip(new ClipContext(cameraPos, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, entity));
-            long found = hit.getType() == HitResult.Type.MISS ? farWater(mc.level, cameraPos, rayDir, reach) : reflectingPlane(mc, hit);
+            long found = hit.getType() == HitResult.Type.MISS ? farWater(mc.level, cameraPos, rayDir, reach) : reflectingPlane(mc, cameraPos, rayDir, hit);
             cellPastTerrainNow[cell] = found == PAST_TERRAIN;
             if (found == PAST_TERRAIN) {
                 cellPastTerrainNanos[cell] = now;
@@ -590,8 +620,11 @@ final class MirrorPlaneSearch {
         }
     }
 
-    /** The plane of a ray's hit when it is on a reflecting surface: a water level or a translucent block's face. */
-    private static long reflectingPlane(Minecraft mc, BlockHitResult hit) {
+    /**
+     * The plane of a ray's hit when it is on a reflecting surface: a water level, a translucent block's face, or a mirror on a
+     * block. That one's plane is its model's, as the shape the ray hits may stand out from it.
+     */
+    private static long reflectingPlane(Minecraft mc, Vec3 from, Vec3 rayDir, BlockHitResult hit) {
         BlockPos pos = hit.getBlockPos();
         Vec3 location = hit.getLocation();
         Direction face = hit.getDirection();
@@ -604,11 +637,29 @@ final class MirrorPlaneSearch {
             }
         }
         BlockState state = mc.level.getBlockState(pos);
-        if (!isTranslucent(state)) {
-            return NO_PLANE;
+        if (isTranslucent(state)) {
+            Direction.Axis faceAxis = face.getAxis();
+            return key(faceAxis, face.getAxisDirection().getStep(), location.get(faceAxis));
         }
-        Direction.Axis faceAxis = face.getAxis();
-        return key(faceAxis, face.getAxisDirection().getStep(), location.get(faceAxis));
+        for (MirrorSurfaces.Surface mirror : mirrorsOn(state)) {
+            if (mirror.meets(from.x - pos.getX(), from.y - pos.getY(), from.z - pos.getZ(), rayDir.x, rayDir.y, rayDir.z)) {
+                Direction.Axis axis = mirror.face().getAxis();
+                long plane = key(axis, mirror.face().getAxisDirection().getStep(), pos.get(axis) + mirror.at());
+                mirrorPlanes.add(plane);
+                return plane;
+            }
+        }
+        return NO_PLANE;
+    }
+
+    /** The mirrors on a block state: none without the mirror class. */
+    private static List<MirrorSurfaces.Surface> mirrorsOn(BlockState state) {
+        List<MirrorSurfaces.Surface> known = mirrors.get(state);
+        if (known == null) {
+            known = Materials.isMirror(classIds, state) ? MirrorSurfaces.of(state) : List.of();
+            mirrors.put(state, known);
+        }
+        return known;
     }
 
     private static boolean isTranslucent(BlockState state) {
@@ -661,7 +712,8 @@ final class MirrorPlaneSearch {
         }
         for (int cell = 0; cell < CELLS; cell++) {
             if (cellPlanes[cell] != NO_PLANE) {
-                scores.merge(cellPlanes[cell], cellWeights[cell] * smoothing, Float::sum);
+                float area = cellWeights[cell] * (holdsMirror(cellPlanes[cell]) ? MIRROR_WEIGHT : 1.0F);
+                scores.merge(cellPlanes[cell], area * smoothing, Float::sum);
             } else if (cellPastTerrainNow[cell]) {
                 for (int i = 0; i < seenLevels; i++) {
                     if (cellPastTerrainY[cell] > coordinate(seenWaterLevels[i])) {

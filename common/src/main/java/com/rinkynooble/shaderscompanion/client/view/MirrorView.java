@@ -16,8 +16,8 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * The mirror view: the world seen from the camera mirrored in the flat reflecting surfaces on screen (water levels and
- * glass walls), at screen resolution, so a shader pack can show sharp reflections on them, the player's own included.
+ * The mirror view: the world seen from the camera mirrored in the flat reflecting surfaces on screen (water levels,
+ * glass walls and mirrors on blocks), at screen resolution, so a shader pack can show sharp reflections on them, the player's own included.
  * {@link MirrorPlaneSearch} picks the planes, up to as many as the pack asks for (it binds the info texture as
  * mirror_info_N for N planes, plain mirror_info for one); each has its own view ({@link MirrorPlaneView}) in a tile of
  * the shared textures, with its own row of the info texture (see API.md). The textures hold as many tiles as planes are

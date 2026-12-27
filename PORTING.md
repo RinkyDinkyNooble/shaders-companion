@@ -60,7 +60,7 @@ A texture the mod gives a pack goes to Oculus or Iris through `client/pack/IrisT
 | `client/far` | the far terrain: store, meshes, drawing, shadow map (shared with the server: `far`, `far/net`, `server`) |
 | `client/world` | what follows the camera for more than one feature: windows, the clock, the rain cover, what moves (`Movers`) and what blows air (`AirSources`) |
 | `client/light` | light leaks through stairs, slabs and closed doors |
-| `client/material` | material classes and the ids they reach a pack by; how hot blocks are (`BlockHeat`) and what other mods say of heat (`HeatReader`) |
+| `client/material` | material classes and the ids they reach a pack by; where blocks have mirrors on them (`MirrorSurfaces`); how hot blocks are (`BlockHeat`) and what other mods say of heat (`HeatReader`) |
 | `client/lattice` | the blocks around the camera, their fine shapes, the openness field |
 | `client/fog`, `client/heat`, `client/cloud` | where fog, hot air and clouds are, and how the air moves |
 | `client/view` | the cube and the mirror views, with the entities in them |

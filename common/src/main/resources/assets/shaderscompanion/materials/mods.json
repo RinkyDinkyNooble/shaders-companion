@@ -1,5 +1,5 @@
 {
-  "_comment": "Material classes for tech mods' blocks that inference can't read (class name -> block ids or #tags, as in vanilla.json): Mekanism's machines (stone sound, shaped models), Superb Warfare's containers and radar (drawn by block entity renderers), Ad Astra's metal blocks (their sound is their only clue, as with Better Blockz's painted blocks). Blocks of mods that aren't installed are skipped; config/shaderscompanion-materials.json wins.",
+  "_comment": "Material classes for tech mods' blocks that inference can't read (class name -> block ids or #tags, as in vanilla.json): Mekanism's machines (stone sound, shaped models), Superb Warfare's containers and radar (drawn by block entity renderers), Ad Astra's metal blocks (their sound is their only clue, as with Better Blockz's painted blocks), Modern Furniture Forked's mirrors (the mirror class: given only where the textures' LabPBR maps mark the mirror). Blocks of mods that aren't installed are skipped; config/shaderscompanion-materials.json wins.",
   "metal": [
     "mekanism:basic_smelting_factory",
     "mekanism:basic_enriching_factory",
@@ -176,5 +176,12 @@
     "ad_astra:calorite_block",
     "ad_astra:calorite_plating",
     "ad_astra:calorite_pillar"
+  ],
+  "mirror": [
+    "mdm:tall_mirror",
+    "mdm:bathroom_mirror",
+    "mdm:foyer_wall_unit_top",
+    "mdm:black_foyer_wall_unit_top",
+    "mdm:white_wood_foyer_wall_unit_top"
   ]
 }

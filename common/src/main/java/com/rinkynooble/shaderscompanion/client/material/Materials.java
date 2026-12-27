@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -40,7 +41,8 @@ import org.lwjgl.system.MemoryUtil;
  * polished stone, metals, gems ...), from the user's overrides ({@code config/shaderscompanion-materials.json} and the
  * {@code .rules} files in {@code config/shaderscompanion}, see {@link MaterialRules}), the tables in the jar (vanilla
  * blocks, tech mods' machines), or, for other modded blocks, inference from the block's sound
- * type, tags and name (sources that disagree give nothing). The classes reach a shader pack that reads {@code shaderscompanion:material_table} through
+ * type, tags and name (sources that disagree give nothing). One class says more than a surface's values: a block of the mirror
+ * class gets a mirror view of its own ({@link MirrorSurfaces}), if the pack shows it. The classes reach a shader pack that reads {@code shaderscompanion:material_table} through
  * Iris's block ids: when Iris builds a pipeline's block state to id map, each class goes into the free low bits
  * of Sundial's flag range (ids from 16384), so chunk meshes, the main view, the mod's views and the lattice all carry it.
  * The table holds each class's LabPBR bytes; the pack uses them where the resource pack has no PBR map of its own.
@@ -50,6 +52,11 @@ public final class Materials {
     private static final int TABLE_WIDTH = 512;
     /** The table's name for shader packs: one that binds it reads the classes. */
     static final String TABLE_NAME = "material_table";
+    /**
+     * The table's second name. A pack that names it beside the first says that it shows the mirror views on blocks of the mirror
+     * class too, not only on water and see-through blocks; without it no block gets that class.
+     */
+    static final String MIRRORS_NAME = "mirror_blocks";
     /** Each class's LabPBR values. */
     private static final CompanionTexture TABLE = new CompanionTexture(null, GL11C.GL_RGBA8, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, GL11C.GL_NEAREST);
     /** Sundial's flag range starts here (bit 14); bits 9-13 are its feature flags, bits 0-8 are free for the class. */
@@ -96,7 +103,13 @@ public final class Materials {
             // A glossy coat over its colour (painted vehicles): a dielectric, so the paint keeps its colour and gains a
             // sheen of the world
             {"paint", 170, 10, 0},
+            // Blocks with a mirror on them, which the mirror view is drawn for ({@link MirrorSurfaces}): silver. Only tables and
+            // rules give it, never inference: other smooth metal keeps the reflections it has
+            {"mirror", 250, 237, 0},
     };
+
+    /** The class of blocks with a mirror on them. */
+    static final int MIRROR = classNumber("mirror");
 
     // Inference: names of the classes each source can give
     private static final int GLASS = classNumber("glass");
@@ -170,6 +183,11 @@ public final class Materials {
         return id >= FLAG_RANGE ? id & CLASS_MASK : 0;
     }
 
+    /** Whether a block state has the mirror class in a pipeline's block state to id map. */
+    public static boolean isMirror(Object2IntMap<BlockState> ids, BlockState state) {
+        return classOf(ids, state) == MIRROR;
+    }
+
     /** Whether a pack's id takes a class in its low bits: an id in the flag range that doesn't carry one yet. */
     static boolean takesClass(int id) {
         return id >= FLAG_RANGE && (id & CLASS_MASK) == 0;
@@ -236,6 +254,7 @@ public final class Materials {
 
     public static void name(TextureNames names) {
         names.flat(TABLE_NAME, TABLE);
+        names.flat(MIRRORS_NAME, TABLE);
     }
 
     /** At startup (render thread): the table, which never changes. */
@@ -256,21 +275,24 @@ public final class Materials {
         status = why;
     }
 
-    /** Puts the classes into a pipeline's block ids, and works out the items' and entities' ({@link PipelineIds}). */
-    static void mergeInto(Object2IntMap<BlockState> ids, boolean tagsThere) {
+    /**
+     * Puts the classes into a pipeline's block ids, and works out the items' and entities' ({@link PipelineIds}). {@code mirrors}:
+     * the pack names {@link #MIRRORS_NAME}.
+     */
+    static void mergeInto(Object2IntMap<BlockState> ids, boolean tagsThere, boolean mirrors) {
         none("turned off in the config");
         if (!Config.ENABLED.get() || !Config.MATERIALS.get()) {
             return;
         }
         try {
-            merge(ids, tagsThere);
+            merge(ids, tagsThere, mirrors);
         } catch (Throwable t) {
             status = "stopped after an error: " + t;
             ShadersCompanion.LOGGER.error("Shaders Companion couldn't give blocks their material classes", t);
         }
     }
 
-    private static void merge(Object2IntMap<BlockState> ids, boolean tagsThere) {
+    private static void merge(Object2IntMap<BlockState> ids, boolean tagsThere, boolean mirrors) {
         long start = System.nanoTime();
         List<String> problems = new ArrayList<>();
         List<MaterialRules.Rule> user = MaterialRules.user(problems);
@@ -280,14 +302,18 @@ public final class Materials {
         Reference2IntOpenHashMap<Block> fixed = new Reference2IntOpenHashMap<>();
         MaterialRules.apply(MaterialRules.resource(VANILLA, MaterialRules.Kind.BLOCK, "the vanilla table", problems), MaterialRules.Kind.BLOCK,
                 BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
-        int fromMods = MaterialRules.apply(MaterialRules.resource(MODS, MaterialRules.Kind.BLOCK, "the mod table", problems), MaterialRules.Kind.BLOCK,
-                BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
-        int overrides = MaterialRules.apply(user, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
+        // The mod table's mirrors are part of larger models (a wall unit), so they count only where LabPBR maps tell mirror from
+        // frame; a rule of the user's is taken at its word
+        List<MaterialRules.Rule> mods = withoutMirrors(MaterialRules.resource(MODS, MaterialRules.Kind.BLOCK, "the mod table", problems),
+                block -> mirrors && MirrorSurfaces.marked(block));
+        int fromMods = MaterialRules.apply(mods, MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal, tagsThere, problems);
+        int overrides = MaterialRules.apply(withoutMirrors(user, block -> mirrors), MaterialRules.Kind.BLOCK, BuiltInRegistries.BLOCK, fixed, refusal,
+                tagsThere, problems);
         Given given = giveClasses(ids, fixed, liquids);
         int unlit = markUnlit(ids);
-        status = String.format("%d blocks (%d block states) given a class: %d from the tables (%d from the mod table%s), %d inferred (%d by their sound alone); %d states kept the pack's own id; %d other unlisted states marked as giving no light; %.0f ms",
+        status = String.format("%d blocks (%d block states) given a class: %d from the tables (%d from the mod table%s), %d inferred (%d by their sound alone)%s; %d states kept the pack's own id; %d other unlisted states marked as giving no light; %.0f ms",
                 given.fixed + given.inferred, given.states, given.fixed, fromMods, overrides > 0 ? ", " + overrides + " overrides" : "", given.inferred, given.soundOnly,
-                given.skipped, unlit, (System.nanoTime() - start) / 1.0e6);
+                given.mirrors > 0 ? ", " + given.mirrors + " with mirrors" : "", given.skipped, unlit, (System.nanoTime() - start) / 1.0e6);
         try {
             ItemMaterials.build(problems, user, tagsThere);
             status += "; " + ItemMaterials.status;
@@ -306,12 +332,37 @@ public final class Materials {
         report(problems);
     }
 
+    /**
+     * Block rules without those that give the mirror class to blocks {@code allowed} leaves out: such a rule counts as if it
+     * weren't there, and says nothing of other classes.
+     */
+    static List<MaterialRules.Rule> withoutMirrors(List<MaterialRules.Rule> rules, Predicate<Block> allowed) {
+        List<MaterialRules.Rule> kept = new ArrayList<>(rules.size());
+        for (MaterialRules.Rule rule : rules) {
+            if (rule.kind() != MaterialRules.Kind.BLOCK || rule.material() != MIRROR || allowed(rule.target(), allowed)) {
+                kept.add(rule);
+            }
+        }
+        return kept;
+    }
+
+    /** Whether every block a rule names may have the mirror class; a name that can't be read is left for the rules to report. */
+    private static boolean allowed(String target, Predicate<Block> allowed) {
+        try {
+            return MaterialRules.entries(target, BuiltInRegistries.BLOCK).stream().allMatch(allowed);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
     /** What {@link #giveClasses} counts, for the status. */
     private static final class Given {
         /** Blocks whose class a table or rule says, and blocks whose class was inferred (of those, by their sound alone). */
         private int fixed;
         private int inferred;
         private int soundOnly;
+        /** Blocks of the mirror class. */
+        private int mirrors;
         /** Block states with a class, and those that kept an id of the pack's that takes none. */
         private int states;
         private int skipped;
@@ -334,6 +385,7 @@ public final class Materials {
                 continue;
             }
             given.states += states;
+            given.mirrors += material == MIRROR ? 1 : 0;
             if (isFixed) {
                 given.fixed++;
             } else {

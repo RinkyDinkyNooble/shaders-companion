@@ -13,6 +13,7 @@ import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
 import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
 import com.rinkynooble.shaderscompanion.client.material.BlockHeat;
+import com.rinkynooble.shaderscompanion.client.material.MirrorSurfaces;
 import com.rinkynooble.shaderscompanion.client.material.PipelineIds;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
@@ -140,7 +141,9 @@ public final class ClientInit {
     /** The block models were baked again (a resource reload). */
     public static void modelsBaked() {
         Lattice.modelsChanged();
+        MirrorSurfaces.modelsChanged();
         CubeView.modelsChanged();
         StateColors.modelsChanged();
+        PipelineIds.modelsChanged();
     }
 }

@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client.material;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
@@ -90,6 +91,19 @@ class MaterialRulesTest {
         assertFalse(classes.containsKey(Blocks.WATER));
         // The block of a mod that isn't installed is no mistake
         assertEquals(List.of("my.rules line 3: water does nothing: it is a liquid"), problems);
+    }
+
+    @Test
+    void aMirrorIsNamedNeverInferred() {
+        for (Block block : BuiltInRegistries.BLOCK) {
+            assertNotEquals(Materials.MIRROR, Materials.infer(block, "somemod:silver_chrome_mirror"));
+        }
+        read("mirror iron_block", "iron iron_block", "mirror gold_*", "item mirror stick");
+        // Left out where the pack shows none, as if the rule weren't there
+        assertEquals(List.of("iron", "mirror"), Materials.withoutMirrors(rules, block -> false).stream().map(rule -> Materials.className(rule.material())).toList());
+        assertEquals(rules, Materials.withoutMirrors(rules, block -> true));
+        assertEquals(List.of("iron_block", "iron_block", "stick"),
+                Materials.withoutMirrors(rules, block -> block == Blocks.IRON_BLOCK).stream().map(MaterialRules.Rule::target).toList());
     }
 
     @Test
