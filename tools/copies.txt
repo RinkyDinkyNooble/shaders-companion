@@ -7,7 +7,7 @@ common/src/mc1_21_1/java/com/rinkynooble/shaderscompanion/mixin/GameRendererMixi
 common/src/mc1_21_1/resources/assets/shaderscompanion/materials/vanilla.json | 46b9d9e02
 common/src/mc1_21_1/resources/shaderscompanion.mixins.json | fac02ed16
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/far/TintProviders.java | 46b9d9e02
-common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | 46b9d9e02
+common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | a22f67635
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/ClientCalls.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/Frame.java | 46b9d9e02
 common/src/mc1_21_11/java/com/rinkynooble/shaderscompanion/client/game/LightCalls.java | 46b9d9e02
@@ -44,7 +44,7 @@ common/src/mc26_1/java/com/rinkynooble/shaderscompanion/client/gl/GlCalls.java |
 common/src/mc26_1/java/com/rinkynooble/shaderscompanion/client/view/EntityDraw.java | 46b9d9e02
 common/src/mc26_1/java/com/rinkynooble/shaderscompanion/mixin/GameRendererMixin.java | 46b9d9e02
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/far/TintProviders.java | 46b9d9e02
-common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | 46b9d9e02
+common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/game/BlockModels.java | a22f67635
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/game/ClientCalls.java | 46b9d9e02
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/game/Frame.java | 46b9d9e02
 common/src/mc26_1up/java/com/rinkynooble/shaderscompanion/client/game/LightCalls.java | 46b9d9e02
