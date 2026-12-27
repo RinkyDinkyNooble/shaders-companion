@@ -3,17 +3,20 @@ package com.rinkynooble.shaderscompanion.client.far;
 import java.util.Arrays;
 
 /**
- * Finds the dark air ({@link VoxelClass#FILL}) that isn't filled after all, because the world's light is broken there: at
- * the edge of generated land the game keeps a chunk complete beside one it hasn't lit yet, and that chunk's light from
- * that side never came in. A highway's deck along such a chunk row is dark under its open side, and would be closed with a
- * stone wall. The store repairs such light only from a neighbour section in memory at the time ({@link SkyRepair}), so it
- * can stay broken beside a neighbour that is stored, and it can't be repaired from one that isn't.
- * <p>
- * Dark air is opened where it lies beside a voxel that {@link #opens} it, horizontally (unknown below is the world's
- * bottom, not unlit terrain), and from there through dark air as far as sky light reaches ({@link #REACH} blocks). That
- * goes on from node to node, so it is looked for in the 64 x 64 x 64 voxels around a node, half of each node around it:
- * two nodes side by side say the same of every voxel, and neither walls off nor leaves a hole in front of what the other
- * takes otherwise.
+ * Finds the dark air ({@link VoxelClass#FILL}) that isn't filled after all, because daylight comes that way:
+ * <ul>
+ * <li>The space under a wide roof ({@link RoofedSpace}), whose middle sky light doesn't reach: one looks through it.</li>
+ * <li>Where the world's light is broken: at the edge of generated land the game keeps a chunk complete beside one it
+ * hasn't lit yet, and that chunk's light from that side never came in. A highway's deck along such a chunk row is dark
+ * under its open side, and would be closed with a stone wall. The store repairs such light only from a neighbour section
+ * in memory at the time ({@link SkyRepair}), so it can stay broken beside a neighbour that is stored, and it can't be
+ * repaired from one that isn't. Dark air is opened where it lies beside a voxel that {@link #opens} it, horizontally
+ * (unknown below is the world's bottom, not unlit terrain).</li>
+ * </ul>
+ * From either, dark air is open as far on as sky light reaches ({@link #REACH} blocks): the corners of a hall that
+ * coarser voxels take for its walls, the rooms beside it, a tunnel's first stretch. That goes on from node to node, so it is looked for in
+ * the 64 x 64 x 64 voxels around a node, half of each node around it: two nodes side by side say the same of every voxel,
+ * and neither walls off nor leaves a hole in front of what the other takes otherwise.
  */
 final class DarkAir {
     /** How far into dark air, in blocks, the light that is missing might have reached (sky light's 14). */
@@ -48,8 +51,11 @@ final class DarkAir {
      * Looks for opened dark air in and around a node; returns whether there is any in the node or right beside it.
      *
      * @param around the outlines of the node and the 26 around it, by {@link MeshJob#around}
+     * @param key    the node
+     * @param roofed the space under wide roofs, from {@link RoofedSpace#in} for {@link RoofedSpace#nodeFor} the node, or null
      */
-    boolean find(NodeOutline[] around, int level) {
+    boolean find(NodeOutline[] around, long key, long[] roofed) {
+        int level = Node.keyLevel(key);
         boolean any = around[MeshJob.SELF].hasDark();
         for (int d = 0; d < 6 && !any; d++) {
             any = around[MeshJob.beside(d)].hasDark();
@@ -62,7 +68,11 @@ final class DarkAir {
         int from = MARGIN - reach - 1;
         int to = MARGIN + Node.SIZE + reach + 1;
         gather(around, from, to);
-        if (!start(from + 1, to - 1)) {
+        boolean started = start(from + 1, to - 1);
+        if (roofed != null) {
+            started |= startUnderRoofs(key, roofed, from + 1, to - 1);
+        }
+        if (!started) {
             return false;
         }
         for (int step = 1; step < reach && spread(from + 1, to - 1); step++) {
@@ -103,6 +113,33 @@ final class DarkAir {
                 long o = openers[at];
                 open[at] = dark[at] & (o << 1 | o >>> 1 | openers[at - 1] | openers[at + 1]);
                 any |= open[at];
+            }
+        }
+        return any != 0;
+    }
+
+    /** Opens the dark air under wide roofs; returns whether there is any. */
+    private boolean startUnderRoofs(long key, long[] roofed, int from, int to) {
+        // The answer may be of a coarser node: its voxels are this much larger, and the node lies this far inside it
+        int shift = Math.max(0, RoofedSpace.LEVEL - Node.keyLevel(key));
+        int inside = (1 << shift) - 1;
+        int startX = (Node.keyX(key) & inside) * Node.SIZE - MARGIN;
+        int startY = (Node.keyY(key) & inside) * Node.SIZE - MARGIN;
+        int startZ = (Node.keyZ(key) & inside) * Node.SIZE - MARGIN;
+        long any = 0;
+        for (int y = from; y < to; y++) {
+            int atY = (startY + y >> shift) + RoofedSpace.PAD;
+            for (int z = from; z < to && atY >= 0 && atY < RoofedSpace.SPAN; z++) {
+                int atZ = (startZ + z >> shift) + RoofedSpace.PAD;
+                long row = atZ >= 0 && atZ < RoofedSpace.SPAN && dark[y * SPAN + z] != 0 ? roofed[atY * RoofedSpace.SPAN + atZ] : 0;
+                for (; row != 0; row &= row - 1) {
+                    int x = (Long.numberOfTrailingZeros(row) - RoofedSpace.PAD << shift) - startX;
+                    if (x >= 0 && x < SPAN) {
+                        long opened = dark[y * SPAN + z] & (1L << (1 << shift)) - 1 << x;
+                        open[y * SPAN + z] |= opened;
+                        any |= opened;
+                    }
+                }
             }
         }
         return any != 0;

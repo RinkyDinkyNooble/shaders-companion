@@ -1,10 +1,12 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.far.CapturedSection;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,9 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Highways and bridges beside land that was never lit or generated, as a world with cities has them: stored as the game
- * saves them, folded into the coarser levels and meshed at each. The air under such a deck is dark in the world's data,
- * and must be drawn as air, not as a block of stone, without holes where one node or level meets the next.
+ * Highways and bridges beside land that was never lit or generated, as a world with cities has them, and halls whose roof
+ * is so wide that daylight doesn't reach their middle: stored as the game saves them, folded into the coarser levels and
+ * meshed at each. The air under such a deck or roof is dark in the world's data, and must be drawn as air, not as a block
+ * of stone, without holes where one node or level meets the next. A cave's is stone.
  */
 class DecksTest {
     /** The land is this many blocks either way from the middle. */
@@ -34,6 +37,7 @@ class DecksTest {
     @TempDir
     Path folder;
     private TestStore store;
+    private Land built;
 
     @BeforeEach
     void leaveBrokenLight() {
@@ -48,12 +52,31 @@ class DecksTest {
 
     /** What lies in each column of blocks, by x + 2 HALF z from the land's lowest corner. */
     private static class Land {
-        private static final int SIZE = 2 * HALF;
+        static final int SIZE = 2 * HALF;
         final boolean[] missing = new boolean[SIZE * SIZE];
         final boolean[] deck = new boolean[SIZE * SIZE];
         final boolean[] pillar = new boolean[SIZE * SIZE];
         /** The sky light under the deck. */
         final int[] light = new int[SIZE * SIZE];
+
+        /** The palette's block at a place: 0 air, 1 dirt, 2 bricks. */
+        int block(int x, int y, int z) {
+            int column = at(x, z);
+            return y < GROUND ? 1 : deck[column] && (y == DECK || y == DECK + 1 || y < DECK && pillar[column]) ? 2 : 0;
+        }
+
+        int light(int x, int y, int z) {
+            return deck[at(x, z)] && y < DECK ? light[at(x, z)] : 15;
+        }
+
+        /** The heights between which there is dark air. */
+        int lowest() {
+            return GROUND;
+        }
+
+        int highest() {
+            return DECK;
+        }
 
         static int at(int x, int z) {
             return x + HALF + SIZE * (z + HALF);
@@ -129,8 +152,93 @@ class DecksTest {
         }
     }
 
+    /** A land lit as the game lights it: daylight straight down, and from there a level less with every block. */
+    private abstract static class Lit extends Land {
+        private static final int LOWEST = 32;
+        private static final int HIGHEST = 160;
+        private byte[] lit;
+
+        private static int index(int x, int y, int z) {
+            return at(x, z) + SIZE * SIZE * (y - LOWEST);
+        }
+
+        Lit shine() {
+            lit = new byte[SIZE * SIZE * (HIGHEST - LOWEST)];
+            ArrayDeque<int[]> next = new ArrayDeque<>();
+            for (int z = -HALF; z < HALF; z++) {
+                for (int x = -HALF; x < HALF; x++) {
+                    for (int y = HIGHEST - 1; y >= LOWEST && block(x, y, z) == 0; y--) {
+                        lit[index(x, y, z)] = 15;
+                        next.add(new int[]{x, y, z});
+                    }
+                }
+            }
+            while (!next.isEmpty()) {
+                int[] v = next.remove();
+                int light = lit[index(v[0], v[1], v[2])] - 1;
+                for (int d = 0; d < 6; d++) {
+                    int x = v[0] + NodeSides.STEP_X[d];
+                    int y = v[1] + NodeSides.STEP_Y[d];
+                    int z = v[2] + NodeSides.STEP_Z[d];
+                    if (x >= -HALF && x < HALF && z >= -HALF && z < HALF && y >= LOWEST && y < HIGHEST && lit[index(x, y, z)] < light && block(x, y, z) == 0) {
+                        lit[index(x, y, z)] = (byte) light;
+                        next.add(new int[]{x, y, z});
+                    }
+                }
+            }
+            return this;
+        }
+
+        @Override
+        int light(int x, int y, int z) {
+            return y >= HIGHEST ? 15 : y < LOWEST ? 0 : lit[index(x, y, z)];
+        }
+
+        @Override
+        int lowest() {
+            return LOWEST;
+        }
+
+        @Override
+        int highest() {
+            return HIGHEST - 1;
+        }
+    }
+
+    /** A round roof on a ring of pillars, open on all sides. */
+    private static Land hall(int radius, int height) {
+        return new Lit() {
+            @Override
+            int block(int x, int y, int z) {
+                double out = Math.hypot(x + 0.5, z + 0.5);
+                double turn = Math.toDegrees(Math.atan2(x + 0.5, z + 0.5)) + 360;
+                boolean pillar = Math.abs(out - radius * 0.8) < 3 && turn % 45 < 5;
+                int roof = GROUND + height;
+                return y < GROUND ? 1 : out < radius && (y == roof || y == roof + 1 || y < roof && pillar) ? 2 : 0;
+            }
+        }.shine();
+    }
+
+    /** A mountain with a cavern in it, larger than most halls: a tunnel leads there from the mountain's foot, and a shaft from its top. */
+    private static Land mountain() {
+        return new Lit() {
+            @Override
+            int block(int x, int y, int z) {
+                boolean cavern = Math.abs(x) < 60 && z > -10 && z < 70 && y > 65 && y < 98;
+                boolean tunnel = x > 20 && x < 24 && z <= -10 && y >= GROUND && y < GROUND + 3;
+                boolean shaft = x > -58 && x < -48 && z > 20 && z < 30 && y >= 98;
+                return y < GROUND || z > -30 && y < 130 && !cavern && !tunnel && !shaft ? 1 : 0;
+            }
+        }.shine();
+    }
+
     /** Stores a land, and lets the coarser levels follow. */
     private void build(Land land, String name) {
+        store(land, name);
+        store.pass(60);
+    }
+
+    private void store(Land land, String name) {
         store = new TestStore(folder.resolve(name));
         BlockState[] palette = {Blocks.AIR.defaultBlockState(), Blocks.DIRT.defaultBlockState(), Blocks.BRICKS.defaultBlockState()};
         Object[] biomes = TestStore.section(0, 0, 0, null, 0).biomes;
@@ -140,38 +248,103 @@ class DecksTest {
                     short[] indices = new short[4096];
                     DataLayer sky = new DataLayer();
                     for (int i = 0; i < 4096; i++) {
-                        int column = Land.at(cx * 16 + (i & 15), cz * 16 + (i >> 4 & 15));
+                        int x = cx * 16 + (i & 15);
                         int y = cy * 16 + (i >> 8);
-                        boolean deck = land.deck[column];
-                        indices[i] = (short) (y < GROUND ? 1 : deck && (y == DECK || y == DECK + 1 || y < DECK && land.pillar[column]) ? 2 : 0);
-                        sky.set(i & 15, i >> 8, i >> 4 & 15, indices[i] != 0 ? 0 : deck && y < DECK ? land.light[column] : 15);
+                        int z = cz * 16 + (i >> 4 & 15);
+                        indices[i] = (short) land.block(x, y, z);
+                        sky.set(i & 15, i >> 8, i >> 4 & 15, indices[i] != 0 ? 0 : land.light(x, y, z));
                     }
                     store.ingest(new CapturedSection(1, cx, cy, cz, null, palette, indices, biomes, null, sky, null, 0, false));
                 }
             }
         }
-        store.pass(60);
+        built = land;
     }
 
     /** One level of the stored land: its voxels, what of its dark air counts as air, and its nodes' meshes. */
     private final class Level {
         final int level;
+        /** The levels looked at before: the coarser ones. */
+        private final Level[] levels;
         private final VoxelRules rules;
         private final NodeMesher mesher;
         private final NodeOutlines outlines = new NodeOutlines(1 << 24);
+        private final RoofedSpace roofs = new RoofedSpace(store.nodes);
         private final Map<Long, Node> nodes = new HashMap<>();
         private final Map<Long, NodeMesh> meshes = new HashMap<>();
         /** By node, the faces its mesh has: by direction, then those only drawn beside another level. */
         private final Map<Long, BitSet[]> faces = new HashMap<>();
         private final Set<Long> opened = new HashSet<>();
+        /** The space under wide roofs, in voxels of {@link RoofedSpace#LEVEL} or, if coarser, of this level. */
+        private Set<Long> roofed;
 
-        Level(int level) {
+        Level(int level, Level[] levels) {
             this.level = level;
+            this.levels = levels;
             mesher = new NodeMesher(outlines, new ArrayDeque<>());
             int water = store.nodes.waterId();
             int stone = store.nodes.stoneId();
             rules = new VoxelRules(store.nodes.meshClasses(), store.nodes.states.size(), true, water, stone);
             findOpened();
+        }
+
+        /** The space under wide roofs, found voxel by voxel: air one gets to from broad daylight going sideways and up. */
+        private Set<Long> underRoofs() {
+            int low = -HALF >> level;
+            int size = (HALF - 1 >> level) - low + 1;
+            int bottom = TestStore.MIN_Y >> level;
+            int broad = RoofedSpace.broad(level);
+            int height = (TestStore.MAX_Y >> level) + broad - bottom;
+            boolean[][][] air = new boolean[height][size][size];
+            boolean[][][] lit = new boolean[height][size][size];
+            boolean[][][] sunlit = new boolean[height][size][size];
+            int[][][] steps = new int[height][size][size];
+            ArrayDeque<int[]> next = new ArrayDeque<>();
+            for (int y = 0; y < height; y++) {
+                for (int z = 0; z < size; z++) {
+                    for (int x = 0; x < size; x++) {
+                        int c = stored(low + x, bottom + y, low + z);
+                        air[y][z][x] = c == VoxelClass.AIR || c == VoxelClass.FILL;
+                        lit[y][z][x] = c == VoxelClass.AIR;
+                        sunlit[y][z][x] = lit[y][z][x] && (bottom + y << level >= TestStore.MAX_Y || light(low + x, bottom + y, low + z) >> 4 == 15);
+                    }
+                }
+            }
+            for (int y = 0; y < height; y++) {
+                for (int z = 0; z + broad <= size; z++) {
+                    for (int x = 0; x + broad <= size; x++) {
+                        boolean all = true;
+                        for (int i = 0; i < broad * broad && all; i++) {
+                            all = sunlit[y][z + i / broad][x + i % broad];
+                        }
+                        for (int i = 0; i < broad * broad && all; i++) {
+                            int[] v = {x + i % broad, y, z + i / broad};
+                            if (steps[v[1]][v[2]][v[0]] == 0) {
+                                steps[v[1]][v[2]][v[0]] = 1;
+                                next.add(v);
+                            }
+                        }
+                    }
+                }
+            }
+            Set<Long> out = new HashSet<>();
+            while (!next.isEmpty()) {
+                int[] v = next.remove();
+                int step = steps[v[1]][v[2]][v[0]];
+                if (!lit[v[1]][v[2]][v[0]]) {
+                    out.add(at(low + v[0], bottom + v[1], low + v[2]));
+                }
+                for (int d = 1; d < 6 && step <= Math.max(1, RoofedSpace.REACH >> level); d++) {
+                    int x = v[0] + NodeSides.STEP_X[d];
+                    int y = v[1] + NodeSides.STEP_Y[d];
+                    int z = v[2] + NodeSides.STEP_Z[d];
+                    if (x >= 0 && z >= 0 && x < size && z < size && y < height && air[y][z][x] && steps[y][z][x] == 0) {
+                        steps[y][z][x] = step + 1;
+                        next.add(new int[]{x, y, z});
+                    }
+                }
+            }
+            return out;
         }
 
         private Node node(int x, int y, int z) {
@@ -193,12 +366,17 @@ class DecksTest {
             return (x & 0x1FFFFFL) << 42 | (y & 0x1FFFFFL) << 21 | z & 0x1FFFFFL;
         }
 
-        /** Dark air beside what opens it, and 14 blocks on from there through dark air. */
+        /** Dark air under wide roofs and beside what opens it, and 14 blocks on from there through dark air. */
         private void findOpened() {
+            int coarser = Math.max(0, RoofedSpace.LEVEL - level);
+            roofed = level == RoofedSpace.LEVEL || coarser == 0 ? underRoofs() : levels[RoofedSpace.LEVEL].roofed;
             ArrayDeque<int[]> next = new ArrayDeque<>();
-            for (int y = GROUND >> level; y <= DECK >> level; y++) {
+            for (int y = built.lowest() >> level; y <= built.highest() >> level; y++) {
                 for (int z = -HALF >> level; z <= HALF - 1 >> level; z++) {
                     for (int x = -HALF >> level; x <= HALF - 1 >> level; x++) {
+                        if (roofed.contains(at(x >> coarser, y >> coarser, z >> coarser)) && stored(x, y, z) == VoxelClass.FILL && opened.add(at(x, y, z))) {
+                            next.add(new int[]{x, y, z, 1});
+                        }
                         for (int d = 2; d < 6 && stored(x, y, z) == VoxelClass.FILL; d++) {
                             int nx = x + NodeSides.STEP_X[d];
                             int nz = z + NodeSides.STEP_Z[d];
@@ -229,7 +407,7 @@ class DecksTest {
 
         private NodeMesh mesh(long key) {
             return meshes.computeIfAbsent(key, k -> {
-                MeshJob job = MeshJob.make(store.nodes, key, 1, other -> 0, outlines, new FarMesher.Pool());
+                MeshJob job = MeshJob.make(store.nodes, key, 1, other -> 0, outlines, roofs, new FarMesher.Pool());
                 try {
                     if (job == MeshJob.ABSENT || job == MeshJob.EMPTY) {
                         return NodeMesh.empty(key, 1);
@@ -274,10 +452,7 @@ class DecksTest {
             for (int z = Math.floorDiv(-HALF, size); z <= Math.floorDiv(HALF - 1, size); z++) {
                 for (int x = Math.floorDiv(-HALF, size); x <= Math.floorDiv(HALF - 1, size); x++) {
                     for (int y = Math.floorDiv(TestStore.MIN_Y, size); y <= Math.floorDiv(TestStore.MAX_Y - 1, size); y++) {
-                        NodeMesh mesh = mesh(Node.key(level, x, y, z));
-                        for (int q = 0; q < mesh.quadCount; q++) {
-                            quads += NodeMesh.paletteState(mesh.palette[NodeMesh.quadPalette(mesh.quads[q * 2 + 1])]) == rules.stone() ? 1 : 0;
-                        }
+                        quads += DecksTest.this.stone(mesh(Node.key(level, x, y, z)));
                     }
                 }
             }
@@ -321,17 +496,26 @@ class DecksTest {
         }
     }
 
+    /** A mesh's quads of stone. */
+    private int stone(NodeMesh mesh) {
+        int quads = 0;
+        for (int q = 0; q < mesh.quadCount; q++) {
+            quads += NodeMesh.paletteState(mesh.palette[NodeMesh.quadPalette(mesh.quads[q * 2 + 1])]) == store.nodes.stoneId() ? 1 : 0;
+        }
+        return quads;
+    }
+
     private Level[] levels(String where) {
         Level[] levels = new Level[Node.LEVELS];
-        for (int level = 0; level < levels.length; level++) {
-            levels[level] = new Level(level);
+        for (int level = levels.length - 1; level >= 0; level--) {
+            levels[level] = new Level(level, levels);
             if (level < 5) {
                 // Further up the land is smaller than a node
                 levels[level].assertNodesAgree(where);
             }
-            if (level > 0) {
-                levels[level - 1].assertMeets(levels[level], true, where);
-                levels[level - 1].assertMeets(levels[level], false, where);
+            if (level < levels.length - 1) {
+                levels[level].assertMeets(levels[level + 1], true, where);
+                levels[level].assertMeets(levels[level + 1], false, where);
             }
         }
         return levels;
@@ -352,6 +536,67 @@ class DecksTest {
                 store.nodes.close();
             }
         }
+    }
+
+    /** Daylight comes 14 blocks in from the sides of a hall, and its middle is dark: one looks through it all the same. */
+    @Test
+    void thereIsNoStoneInAHall() {
+        for (int height : new int[]{14, 40}) {
+            build(hall(70, height), "hall" + height);
+            Level[] levels = levels("hall " + height + " high");
+            // Further up the land beside it is too narrow
+            for (Level level : Arrays.copyOf(levels, 5)) {
+                assertEquals(0, level.stone(), "hall " + height + " high, level " + level.level + ": quads of stone");
+            }
+            store.nodes.close();
+        }
+    }
+
+    /** A hall is meshed before the coarser level is there that says it is one: its nodes are meshed again then. */
+    @Test
+    void aHallOpensOnceItsCoarserLevelIsBuilt() throws Exception {
+        store(hall(70, 40), "late");
+        FarResidency residency = new FarResidency(store.nodes, new FarMesher(), () -> {
+        });
+        residency.camera(new FarCamera(0, 80, 0, 1000, 256, 1, false, 0, 1 << 24));
+        Map<Long, NodeMesh> held = new HashMap<>();
+        settle(residency, held);
+        assertTrue(held.values().stream().mapToInt(DecksTest.this::stone).sum() > 0, "quads of stone while only level 0 is there");
+        store.pass(60);
+        settle(residency, held);
+        assertEquals(0, held.values().stream().mapToInt(DecksTest.this::stone).sum(), "quads of stone");
+        residency.close();
+        store.nodes.close();
+    }
+
+    /** Lets the worker and the mesher finish, and takes what they sent. */
+    private static void settle(FarResidency residency, Map<Long, NodeMesh> held) throws InterruptedException {
+        for (int i = 0; i < 60_000 && !(residency.nanosUntilWork() == Long.MAX_VALUE && residency.status().contains("(0 waiting for a mesh, 0 at the mesher)")); i++) {
+            residency.pump(System.nanoTime());
+            Thread.sleep(1);
+        }
+        assertEquals(Long.MAX_VALUE, residency.nanosUntilWork(), residency.status());
+        Object item;
+        while ((item = residency.outbox.poll()) != null) {
+            if (item instanceof NodeMesh mesh) {
+                held.put(mesh.key, mesh);
+            } else {
+                held.remove(((FarResidency.Drop) item).key());
+            }
+        }
+    }
+
+    /** A cavern stays closed, although daylight falls into it. */
+    @Test
+    void aCavernStaysClosed() {
+        build(mountain(), "mountain");
+        for (Level level : levels("mountain")) {
+            assertEquals(Set.of(), level.opened, "level " + level.level + ": opened voxels");
+            if (level.level < 3) {
+                assertTrue(level.stone() > 0, "level " + level.level + ": quads of stone");
+            }
+        }
+        store.nodes.close();
     }
 
     @Test

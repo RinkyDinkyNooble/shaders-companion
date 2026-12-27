@@ -85,7 +85,7 @@ final class FarMesher {
     String describe(double processorSeconds) {
         long[] s = statistics;
         return String.format("Mesher thread: %.1f s of processor time so far, %d jobs failed; %d blobs decoded; %s; "
-                + "%d dark air voxels left open beside unknown terrain or broken light", processorSeconds, failures, s[0], outlines.describe(), s[1]);
+                + "%d dark air voxels left open (under wide roofs, beside unknown terrain or broken light)", processorSeconds, failures, s[0], outlines.describe(), s[1]);
     }
 
     /** Arrays for the jobs' copies of nodes in memory, given back once meshed (a full node's arrays are 160 KB). */

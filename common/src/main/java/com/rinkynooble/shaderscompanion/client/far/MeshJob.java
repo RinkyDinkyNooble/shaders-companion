@@ -41,6 +41,8 @@ final class MeshJob {
     short uniformBiome;
     /** The nodes around it by {@link #around}, each a {@link NodeOutline} or a {@link Blob}; none for the node itself. */
     final Object[] neighbours = new Object[27];
+    /** The space under wide roofs around it ({@link DarkAir#find}), or null when there is none. */
+    long[] roofed;
     /** What its states count as, and whether dark air is filled (the store's dimension). */
     VoxelRules rules;
     /** Whether the mesh gets its caves too ({@link NodeMesh#caves}: a node around the chunk terrain's edge). */
@@ -71,7 +73,7 @@ final class MeshJob {
      * and can't have faces. {@code stamps} gives a node's change stamp (the same base for every node that hasn't
      * changed since the residency started).
      */
-    static MeshJob make(FarNodes store, long key, long version, LongUnaryOperator stamps, NodeOutlines outlines, FarMesher.Pool pool) {
+    static MeshJob make(FarNodes store, long key, long version, LongUnaryOperator stamps, NodeOutlines outlines, RoofedSpace roofs, FarMesher.Pool pool) {
         // Water's and stone's ids first: they may be new, and the classes must cover them
         int waterId = store.waterId();
         int stoneId = store.stoneId();
@@ -96,6 +98,7 @@ final class MeshJob {
         if (job.state == null && job.blob == null && !VoxelClass.draws(job.rules.classOf(job.uniformState, job.uniformLight))) {
             return EMPTY;
         }
+        job.roofed = store.caveFill ? roofs.in(RoofedSpace.nodeFor(key)) : null;
         for (int dy = -1; dy <= 1; dy++) {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {

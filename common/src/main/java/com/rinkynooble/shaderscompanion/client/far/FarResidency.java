@@ -4,6 +4,7 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -31,7 +32,9 @@ import java.util.function.Consumer;
  * <b>Meshing</b>: nearest first, coarser levels first at the same distance, at most {@link #MAX_IN_FLIGHT} jobs at the
  * mesher at a time (so the worker makes a job only when the mesher is about to need one). A node whose voxels change
  * ({@link FarNodes#changeListener}) is meshed again, and so are its six neighbours at its level (their border faces read
- * its face layer), and where dark air is opened, which reaches from node to node ({@link DarkAir}), all 26. A result
+ * its face layer), and where dark air is opened, which reaches from node to node ({@link DarkAir}), all 26. The space under
+ * wide roofs reaches further still, and finer nodes take it from a coarser one: when a node it was found from changes, it is
+ * looked for again, and the nodes for which it is another than before are meshed again ({@link RoofedSpace}). A result
  * older than the node's version is dropped. Only the worker adds to {@link #outbox}, so the
  * render thread sees each node's meshes and drops in order.
  */
@@ -64,6 +67,10 @@ final class FarResidency {
     /** It has geometry, which the GPU has no room for. */
     static final byte LEFT_OUT = 4;
     private static final int STATUSES = 5;
+    /** The space under wide roofs is looked for again this long after the first change, so that the changes that come together count as one. */
+    private static final long ROOFS_DELAY = 1_000_000_000L;
+    /** The set is worked out this many times between two looks for answers about roofs that nothing needs any more. */
+    private static final int ROOFS_KEPT = 16;
 
     private static final class Entry extends MeshRoom.Claim {
         final long key;
@@ -108,6 +115,11 @@ final class FarResidency {
     private long counter;
     private final PriorityQueue<Entry> queue = new PriorityQueue<>(PRIORITY);
     private int inFlight;
+    private final RoofedSpace roofs;
+    /** The nodes whose space under wide roofs is to be looked for again. */
+    private final LongLinkedOpenHashSet roofsOutdated = new LongLinkedOpenHashSet();
+    /** When to look again (System.nanoTime()), while there are any. */
+    private long roofsDue;
     /** Finished meshes from the mesher thread. */
     private final ConcurrentLinkedQueue<NodeMesh> done = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean wakePosted = new AtomicBoolean();
@@ -156,6 +168,7 @@ final class FarResidency {
         this.store = store;
         this.mesher = mesher;
         this.wake = wake;
+        this.roofs = new RoofedSpace(store);
         this.counter = BASES.getAndAdd(1L << 40);
         // Nodes that haven't changed in this residency have its base as their stamp
         this.stamps.defaultReturnValue(this.counter);
@@ -222,6 +235,12 @@ final class FarResidency {
         for (int i = 0; i < gone.size(); i++) {
             remove(resident.get(gone.getLong(i)));
         }
+        if (pass % ROOFS_KEPT == 0) {
+            for (Entry e : resident.values()) {
+                roofs.keep(RoofedSpace.nodeFor(e.key));
+            }
+            roofs.dropUnused();
+        }
         room.moved(resident.values(), (long) (camera.room() * ROOM_USED), ROOM_MARGIN, this::letGo, e -> {
             setStatus(e, WAITING);
             e.meshedVersion = -1;
@@ -278,6 +297,10 @@ final class FarResidency {
      */
     private void changed(long key) {
         stamps.put(key, ++counter);
+        if (roofsOutdated.isEmpty()) {
+            roofsDue = System.nanoTime() + ROOFS_DELAY;
+        }
+        roofs.changed(key, roofsOutdated::add);
         Entry own = resident.get(key);
         boolean opened = own != null && own.opened;
         if (own != null) {
@@ -296,6 +319,39 @@ final class FarResidency {
                 bump(e);
             }
         });
+    }
+
+    /** Looks again for the space under wide roofs around a node, and has those nodes meshed again for which it is another now. */
+    private void lookUnderRoofs(long key) {
+        roofsOutdated.remove(key);
+        int[] box = roofs.lookAgain(key);
+        if (box == null) {
+            return;
+        }
+        // The node itself, and the finer ones in it that take the answer
+        for (int level = Node.keyLevel(key); level >= 0 && level >= Node.keyLevel(key) - RoofedSpace.LEVEL; level--) {
+            int down = Node.keyLevel(key) - level;
+            int size = Node.SIZE >> down;
+            for (int i = 0; i < 1 << 3 * down; i++) {
+                int x = i & (1 << down) - 1;
+                int z = i >> down & (1 << down) - 1;
+                int y = i >> 2 * down;
+                if (touches(x * size, size, box, 0) && touches(y * size, size, box, 1) && touches(z * size, size, box, 2)) {
+                    Entry e = resident.get(Node.key(level, (Node.keyX(key) << down) + x, (Node.keyY(key) << down) + y, (Node.keyZ(key) << down) + z));
+                    if (e != null) {
+                        bump(e);
+                    }
+                }
+            }
+            if (Node.keyLevel(key) > RoofedSpace.LEVEL) {
+                return;
+            }
+        }
+    }
+
+    /** Whether a node that starts here, and what it sees around it, reach into a box along one axis. */
+    private static boolean touches(int from, int size, int[] box, int axis) {
+        return from - RoofedSpace.PAD <= box[3 + axis] && from + size + RoofedSpace.PAD > box[axis];
     }
 
     private static long beside(long key, int d) {
@@ -353,9 +409,12 @@ final class FarResidency {
         }
     }
 
-    /** Nanoseconds until there is work here: 0 when results wait or a job can be made, else Long.MAX_VALUE. */
+    /** Nanoseconds until there is work here: 0 when results wait or a job can be made, Long.MAX_VALUE when there is none. */
     long nanosUntilWork() {
-        return !done.isEmpty() || inFlight < MAX_IN_FLIGHT && !queue.isEmpty() ? 0 : Long.MAX_VALUE;
+        if (!done.isEmpty() || inFlight < MAX_IN_FLIGHT && !queue.isEmpty()) {
+            return 0;
+        }
+        return roofsOutdated.isEmpty() ? Long.MAX_VALUE : Math.max(0, roofsDue - System.nanoTime());
     }
 
     /** Takes finished meshes and makes jobs while the mesher has room (worker thread, after every task). */
@@ -370,14 +429,26 @@ final class FarResidency {
             accept(mesh);
         }
         long start = System.nanoTime();
+        while (!roofsOutdated.isEmpty() && start - roofsDue >= 0 && System.nanoTime() - start < PUMP_NANOS) {
+            lookUnderRoofs(roofsOutdated.firstLong());
+        }
+        start = System.nanoTime();
         while (inFlight < MAX_IN_FLIGHT && !queue.isEmpty() && System.nanoTime() - start < PUMP_NANOS) {
             Entry e = queue.poll();
             e.queued = false;
             if (resident.get(e.key) != e || !needsMesh(e)) {
                 continue;
             }
+            // Before its job takes the answer, so that the others that rest on it follow
+            long under = RoofedSpace.nodeFor(e.key);
+            if (roofsOutdated.contains(under)) {
+                lookUnderRoofs(under);
+                if (e.queued) {
+                    continue;
+                }
+            }
             long t0 = System.nanoTime();
-            MeshJob job = MeshJob.make(store, e.key, e.version, this::stamp, mesher.outlines, mesher.pool);
+            MeshJob job = MeshJob.make(store, e.key, e.version, this::stamp, mesher.outlines, roofs, mesher.pool);
             jobNanos += System.nanoTime() - t0;
             if (job == MeshJob.ABSENT || job == MeshJob.EMPTY) {
                 noJob++;
@@ -393,7 +464,7 @@ final class FarResidency {
             fillJobs++;
             mesher.submit(job);
         }
-        if (filling && inFlight == 0 && queue.isEmpty()) {
+        if (filling && inFlight == 0 && queue.isEmpty() && roofsOutdated.isEmpty()) {
             filling = false;
             lastFillNanos = System.nanoTime() - fillStart;
             lastFillJobs = fillJobs;
@@ -546,6 +617,7 @@ final class FarResidency {
                 meshes == 0 ? 0.0 : meshNanos / 1.0e3 / meshes, meshMaxNanos / 1.0e3, jobs, jobs == 0 ? 0.0 : jobNanos / 1.0e3 / jobs, noJob, stale, recomputes,
                 recomputes == 0 ? 0.0 : recomputeNanos / 1.0e6 / recomputes, store.stored.rawReads,
                 store.stored.rawReads == 0 ? 0.0 : store.stored.rawReadNanos / 1.0e3 / store.stored.rawReads));
+        lines.add(roofs.describe());
         if (lastFillNanos >= 0) {
             lines.add(String.format("Last fill: %.1f s, %d jobs; the mesher's processor %.1f s, the worker's %.1f s", lastFillNanos / 1.0e9, lastFillJobs,
                     lastFillMesherCpu / 1.0e9, lastFillWorkerCpu / 1.0e9));

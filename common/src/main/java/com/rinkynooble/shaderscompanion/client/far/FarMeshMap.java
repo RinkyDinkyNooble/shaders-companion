@@ -34,6 +34,7 @@ final class FarMeshMap {
     private final NodeOutlines outlines = new NodeOutlines(OUTLINE_BYTES);
     private final NodeMesher mesher = new NodeMesher(outlines, new ArrayDeque<>());
     private final FarMesher.Pool pool = new FarMesher.Pool();
+    private final RoofedSpace roofs;
     /** Map colours by state id ({@link LodMap#colour}). */
     private final int[] mapColours;
 
@@ -59,6 +60,7 @@ final class FarMeshMap {
 
     private FarMeshMap(FarNodes store, int level, int minX, int minZ, int widthX, int widthZ) {
         this.store = store;
+        roofs = new RoofedSpace(store);
         this.level = level;
         int voxel = 1 << level;
         x0 = Math.floorDiv(minX, voxel);
@@ -121,7 +123,7 @@ final class FarMeshMap {
     }
 
     private NodeMesh mesh(long key) throws IOException {
-        MeshJob job = MeshJob.make(store, key, 0, other -> 0, outlines, pool);
+        MeshJob job = MeshJob.make(store, key, 0, other -> 0, outlines, roofs, pool);
         if (job == MeshJob.ABSENT || job == MeshJob.EMPTY) {
             absent += job == MeshJob.ABSENT ? 1 : 0;
             empty += job == MeshJob.EMPTY ? 1 : 0;
