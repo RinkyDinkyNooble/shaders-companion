@@ -304,12 +304,15 @@ final class MaterialRules {
             #   game's log.
             #
             # Classes: glass, ice, gel, polished, glazed, concrete, obsidian, gem, iron, gold, aluminum, chrome, copper,
-            # exposed_copper, silver, metal, dark_metal, paint (a glossy coat over its colour), and none (no class, even
-            # where the mod would infer one). What the mod inferred is listed in inferred-materials.txt in this folder.
+            # exposed_copper, silver, metal, dark_metal, paint (a glossy coat over its colour), mirror (a block with a mirror
+            # on it, which shows the mirror view if the shader pack has that on; of a texture with a LabPBR map only the
+            # smooth silver pixels, else all of the block), and none (no class, even where the mod would infer one). What
+            # the mod inferred is listed in inferred-materials.txt in this folder.
             #
             # Examples (remove the # in front to use one):
             # metal betterblockz:ironslate_*
             # none mdm:white_bathtub
+            # mirror somemod:wall_mirror
             # glass #glass
             # item metal tacz:modern_kinetic_gun
             # entity paint superbwarfare:*

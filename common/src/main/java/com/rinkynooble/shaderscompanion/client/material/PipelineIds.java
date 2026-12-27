@@ -22,8 +22,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * and entities') and the modded liquids' ids ({@link Fluids}), each when the pack reads its table. Iris makes a
  * pipeline's block ids once, for the pipeline it is building or about to use ({@link #built}). The mod's go in there when the game has a world
  * and its tags; otherwise on the first tick that has both ({@link #clientTick}), as a server sends its tags a moment after
- * the world. They are worked out again, from the pack's own ids, when the tags change or the mod is turned back on, and
- * the terrain is rebuilt only if that changed an id. Main thread, but for {@link #tagsChanged}.
+ * the world. They are worked out again, from the pack's own ids, when the tags change, the mod is turned back on, or the block
+ * models change while the pack shows mirrors on blocks, and the terrain is rebuilt only if that changed an id. Main thread, but
+ * for {@link #tagsChanged} and {@link #modelsChanged}.
  */
 public final class PipelineIds {
     /** Ticks in a world after which the ids are made without tags (a server sends them while the player joins). */
@@ -35,8 +36,10 @@ public final class PipelineIds {
     private static Object2IntMap<BlockState> packIds;
     private static boolean readsMaterials;
     private static boolean readsFluids;
-    /** How the ids were made: whether the mod was on, and which tags the game had. */
-    record Made(boolean on, int tags) {
+    /** Whether the pack shows mirror views on blocks of the mirror class; the block models then have a say in who gets it. */
+    private static boolean showsMirrors;
+    /** How the ids were made: whether the mod was on, which tags the game had, and which block models and textures (0: no matter). */
+    record Made(boolean on, int tags, int models) {
     }
 
     /** Null until they are made. */
@@ -45,6 +48,8 @@ public final class PipelineIds {
     private static int waited;
     /** Counts the times the game's tags were replaced. */
     private static final AtomicInteger tags = new AtomicInteger();
+    /** Counts the times the block models were baked again. */
+    private static final AtomicInteger models = new AtomicInteger(1);
 
     private PipelineIds() {
     }
@@ -54,6 +59,7 @@ public final class PipelineIds {
         ShaderPack pack = Iris.getCurrentPack().orElse(null);
         readsMaterials = reads(pack, Materials.TABLE_NAME);
         readsFluids = reads(pack, Fluids.TABLE_NAME);
+        showsMirrors = readsMaterials && reads(pack, Materials.MIRRORS_NAME);
         packIds = readsMaterials || readsFluids ? new Object2IntOpenHashMap<>(ids) : null;
         made = null;
         waited = 0;
@@ -74,6 +80,16 @@ public final class PipelineIds {
         tags.incrementAndGet();
     }
 
+    /** Minecraft's block models were baked again, after a resource reload (any thread). */
+    public static void modelsChanged() {
+        models.incrementAndGet();
+    }
+
+    /** The block models in use, 0 while they don't matter to the ids. */
+    private static int modelsNow() {
+        return showsMirrors ? models.get() : 0;
+    }
+
     /** The end of each client tick: makes the ids if they wait, and again if they are out of date. */
     public static void clientTick() {
         // An entity type's class is worked out once one is drawn
@@ -86,7 +102,7 @@ public final class PipelineIds {
         if (!tagsThere) {
             waited++;
         }
-        if (!due(made, Config.ENABLED.get(), tags.get(), tagsThere, waited, readsFluids && Fluids.due())) {
+        if (!due(made, Config.ENABLED.get(), tags.get(), modelsNow(), tagsThere, waited, readsFluids && Fluids.due())) {
             return;
         }
         Object2IntMap<BlockState> ids = new Object2IntOpenHashMap<>(packIds);
@@ -106,22 +122,23 @@ public final class PipelineIds {
      * @param made      how they were made, or null if they aren't yet
      * @param on        whether the mod is on
      * @param tags      which tags the game has
+     * @param models    which block models, 0 if they don't matter
      * @param tagsThere whether it has any
      * @param waited    ticks it was in a world without
      * @param again     the fluid table failed, and may be tried again
      */
-    static boolean due(Made made, boolean on, int tags, boolean tagsThere, int waited, boolean again) {
+    static boolean due(Made made, boolean on, int tags, int models, boolean tagsThere, int waited, boolean again) {
         if (made == null) {
             return tagsThere || waited >= TAGS_WAIT;
         }
         // Turned off, the ids stay as they are: the pack needn't have the terrain rebuilt for it
-        return made.tags != tags || on && !made.on || again;
+        return made.tags != tags || made.models != models || on && !made.on || again;
     }
 
     private static void make(Object2IntMap<BlockState> ids) {
-        made = new Made(Config.ENABLED.get(), tags.get());
+        made = new Made(Config.ENABLED.get(), tags.get(), modelsNow());
         if (readsMaterials) {
-            Materials.mergeInto(ids, tagsThere());
+            Materials.mergeInto(ids, tagsThere(), showsMirrors);
         }
         if (readsFluids) {
             Fluids.mergeInto(ids);

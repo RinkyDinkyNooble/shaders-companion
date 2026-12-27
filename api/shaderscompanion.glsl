@@ -12,7 +12,8 @@
 //   uniform sampler2D scMirrorDistance;
 //   uniform sampler2D scMirrorInfo;
 // and bind scMirrorInfo to shaderscompanion:mirror_info_N for up to N planes (plain mirror_info for one). The functions
-// take a plane's row, 0 to N - 1; sc_mirrorFind gives the row of the plane a point lies on.
+// take a plane's row, 0 to N - 1; sc_mirrorFind gives the row of the plane a point lies on. Use them on water and
+// translucent blocks, and on the mirror pixels of mirror blocks (API.md, "Mirror blocks").
 // The rain cover (define SC_RAIN_COVER). Before including, declare:
 //   uniform sampler2D scRainCover;
 

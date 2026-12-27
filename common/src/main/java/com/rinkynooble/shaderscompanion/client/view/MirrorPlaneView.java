@@ -114,7 +114,9 @@ final class MirrorPlaneView {
         }
         // The held share: the fast one would step a plane near a threshold up and down every second or two
         float share = MirrorPlaneSearch.heldShare(this.slot);
-        int wanted = !Config.MIRROR_LOD.get() || share >= LOD_75_BELOW ? 100 : share >= LOD_50_BELOW ? 75 : 50;
+        // A mirror on a block is looked into, however small: always at full resolution
+        boolean full = !Config.MIRROR_LOD.get() || MirrorPlaneSearch.holdsMirror(plane);
+        int wanted = full || share >= LOD_75_BELOW ? 100 : share >= LOD_50_BELOW ? 75 : 50;
         long now = System.nanoTime();
         if (wanted == this.lodPercent) {
             this.lodWaiting = wanted;
@@ -202,7 +204,8 @@ final class MirrorPlaneView {
     /** For the status line: the plane, its share, its size and how much of it is drawn. */
     String describe() {
         String name = this.axis == 0 ? "x" : this.axis == 1 ? "y" : "z";
-        return String.format("%s = %.3f (%s side, share %.2f), %d x %d px (%d%% of it drawn)", name, this.coordinate, this.side > 0 ? "+" : "-",
-                MirrorPlaneSearch.share(this.slot), this.width, this.height, this.area.drawnPercent(this.width, this.height));
+        return String.format("%s = %.3f (%s side%s, share %.2f), %d x %d px (%d%% of it drawn)", name, this.coordinate, this.side > 0 ? "+" : "-",
+                MirrorPlaneSearch.holdsMirror(MirrorPlaneSearch.plane(this.slot)) ? ", a mirror block's" : "", MirrorPlaneSearch.share(this.slot),
+                this.width, this.height, this.area.drawnPercent(this.width, this.height));
     }
 }
