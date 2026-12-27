@@ -122,7 +122,7 @@ class FarResidencyTest {
     }
 
     private static NodeMesh anew(TestStore store, long key) throws Exception {
-        MeshJob job = MeshJob.make(store.nodes, key, 1, other -> 0, new NodeOutlines(1 << 20), new FarMesher.Pool());
+        MeshJob job = MeshJob.make(store.nodes, key, 1, other -> 0, new NodeOutlines(1 << 20), new RoofedSpace(store.nodes), new FarMesher.Pool());
         return job == MeshJob.ABSENT || job == MeshJob.EMPTY ? NodeMesh.empty(key, 1) : new NodeMesher(new NodeOutlines(1 << 20), new ArrayDeque<>()).mesh(job);
     }
 

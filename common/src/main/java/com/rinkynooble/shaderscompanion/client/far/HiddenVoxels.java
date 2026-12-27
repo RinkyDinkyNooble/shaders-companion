@@ -231,7 +231,7 @@ final class HiddenVoxels {
      * state of its neighbour one further from this section when that is opaque (the neighbour section's own common
      * state, as a rule), light 0. Returns the voxels changed.
      */
-    int late(int sx, int sy, int sz) {
+    int late(int sx, int sy, int sz, long now) {
         lastValid = false;
         int changed = 0;
         for (int face = 0; face < 6; face++) {
@@ -296,7 +296,7 @@ final class HiddenVoxels {
                 }
             }
             if (nodeChanged) {
-                nodes.changedWithoutIngest(n);
+                nodes.changedVoxels(n, now);
             }
         }
         return changed;

@@ -18,7 +18,7 @@ class MeshJobTest {
     Path folder;
 
     private static MeshJob job(TestStore store, int x, int y, int z) {
-        return MeshJob.make(store.nodes, Node.key(0, x, y, z), 1, key -> 0, new NodeOutlines(1 << 20), new FarMesher.Pool());
+        return MeshJob.make(store.nodes, Node.key(0, x, y, z), 1, key -> 0, new NodeOutlines(1 << 20), new RoofedSpace(store.nodes), new FarMesher.Pool());
     }
 
     private static NodeMesh mesh(MeshJob job) throws Exception {

@@ -6,8 +6,8 @@ import java.util.zip.DataFormatException;
 
 /**
  * Turns a {@link MeshJob} into a {@link NodeMesh}: finds the faces between the node's voxels and towards its neighbours'
- * face layers by their classes ({@link VoxelClass}), slice by slice, and merges them ({@link QuadBuilder}). Dark air whose
- * light is broken counts as air, in the node and in the layers ({@link DarkAir}). One per thread (the mesher thread, and
+ * face layers by their classes ({@link VoxelClass}), slice by slice, and merges them ({@link QuadBuilder}). Dark air that
+ * daylight comes to counts as air, in the node and in the layers ({@link DarkAir}). One per thread (the mesher thread, and
  * the worker for the mesh map), with its scratch arrays.
  * <p>
  * A face on the node's side whose neighbour voxel (same level) hides it is a seam face ({@link NodeMesh}, "Border
@@ -77,7 +77,7 @@ final class NodeMesher {
         for (int d = 0; d < 6; d++) {
             layers[d] = around[MeshJob.beside(d)].layers[NodeSides.OPPOSITE[d]];
         }
-        opened = rules.fill() && darkAir.find(around, level);
+        opened = rules.fill() && darkAir.find(around, job.key, job.roofed);
         if (opened) {
             openDarkAir();
         }
@@ -181,7 +181,7 @@ final class NodeMesher {
         }
     }
 
-    // Dark air whose light is broken
+    // Dark air that is open
 
     /** Takes the dark air that {@link DarkAir} opens back to air: no longer drawn, no longer hiding the faces behind it. */
     private void openDarkAir() {
