@@ -29,6 +29,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * a little tinted grass over it, the top of a hedge is leaves around a bit of log. A biome's tint is left to whoever
  * uses the colours; any other tint is multiplied in ({@link BlockTints}).
  * <p>
+ * A model may say how brightly its quads are drawn at least ({@link Quad#light}); a face's own light is the mean of that over
+ * the quads its colour comes from, each by what it covers.
+ * <p>
  * The colours are worked out on the render thread and throw what a model or a tint provider throws.
  */
 public final class FaceColours {
@@ -39,25 +42,32 @@ public final class FaceColours {
     private static volatile boolean regionsStale;
     /** The last {@link #of} multiplied a tint in. */
     private static boolean bakedTint;
+    /** The faces' own block light and sky light in the last {@link #of}, 4 bits a face. */
+    private static int blockLight;
+    private static int skyLight;
 
     private record Region(TextureAtlasSprite sprite, int x0, int y0, int x1, int y1) {
     }
 
-    /** What a face's quads of one kind, tinted or not, come to: colour times alpha and alpha, by area, and the area. */
+    /** What a face's quads of one kind, tinted or not, come to: colour times alpha, alpha and own light times alpha, by area, and the area. */
     static final class Sum {
         double r;
         double g;
         double b;
         double alpha;
+        double block;
+        double sky;
         double area;
         int tintIndex = -1;
 
-        /** Adds a quad of this area, its mean colour times alpha and its mean alpha ({@link LinearLight#mean}). */
-        void add(double size, float[] mean, int tintIndex) {
+        /** Adds a quad of this area, its mean colour times alpha and its mean alpha ({@link LinearLight#mean}), and its light ({@link Quad#light}). */
+        void add(double size, float[] mean, int tintIndex, int light) {
             r += mean[0] * size;
             g += mean[1] * size;
             b += mean[2] * size;
             alpha += mean[3] * size;
+            block += (light & 15) * mean[3] * size;
+            sky += (light >> 4) * mean[3] * size;
             area += size;
             if (this.tintIndex < 0) {
                 this.tintIndex = tintIndex;
@@ -70,16 +80,19 @@ public final class FaceColours {
      *
      * @param rgba      its colour, before any tint
      * @param tintIndex the tint it takes, or -1 for none
+     * @param block     its own block light, 0 to 15
+     * @param sky       its own sky light, 0 to 15
      */
-    record Shown(int rgba, int tintIndex) {
+    record Shown(int rgba, int tintIndex, int block, int sky) {
         /** {@code own}: the quads are the face's own; else the whole model's, which cover their share of it. */
         static Shown of(Sum plain, Sum tinted, boolean own) {
             Sum use = tinted.alpha > plain.alpha ? tinted : plain;
             if (use.alpha <= 0) {
-                return new Shown(0, -1);
+                return new Shown(0, -1, 0, 0);
             }
             double covered = plain.alpha + tinted.alpha;
-            return new Shown(LinearLight.rgba(use.r, use.g, use.b, use.alpha, own ? covered : covered / (plain.area + tinted.area)), use == tinted ? tinted.tintIndex : -1);
+            return new Shown(LinearLight.rgba(use.r, use.g, use.b, use.alpha, own ? covered : covered / (plain.area + tinted.area)), use == tinted ? tinted.tintIndex : -1,
+                    (int) Math.round(use.block / use.alpha), (int) Math.round(use.sky / use.alpha));
         }
     }
 
@@ -101,6 +114,8 @@ public final class FaceColours {
             regions.clear();
         }
         bakedTint = false;
+        blockLight = 0;
+        skyLight = 0;
         float[] liquid = state.getBlock() instanceof LiquidBlock ? Fluids.liquidColour(state.getFluidState()) : null;
         if (liquid != null) {
             // Its texture is often grey, tinted only when drawn; the table has it in linear light
@@ -132,11 +147,13 @@ public final class FaceColours {
             for (Quad quad : own ? byFace.get(f) : all) {
                 double size = area(quad);
                 if (size > 0) {
-                    (quad.tintIndex() != -1 ? tinted : plain).add(size, region(quad), quad.tintIndex());
+                    (quad.tintIndex() != -1 ? tinted : plain).add(size, region(quad), quad.tintIndex(), quad.light());
                 }
             }
             Shown shown = Shown.of(plain, tinted, own);
             colours[base + f] = shown.rgba;
+            blockLight |= shown.block << 4 * f;
+            skyLight |= shown.sky << 4 * f;
             if (shown.tintIndex != -1) {
                 int kind = tints.kind(state, shown.tintIndex);
                 colours[base + f] = tinted(tints, state, shown.tintIndex, kind, shown.rgba);
@@ -158,6 +175,16 @@ public final class FaceColours {
     /** Whether the last state {@link #of} was asked for had a tint multiplied in, which may change with the seasons. */
     static boolean bakedTint() {
         return bakedTint;
+    }
+
+    /** The own block light of each face of the last state {@link #of} was asked for, 4 bits a face (Direction ordinal, down lowest). */
+    static int blockLight() {
+        return blockLight;
+    }
+
+    /** Its faces' own sky light, likewise. */
+    static int skyLight() {
+        return skyLight;
     }
 
     /** Whether any face of a state can take a biome's colour (any thread). */

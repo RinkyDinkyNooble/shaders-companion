@@ -115,8 +115,14 @@ void main() {
     uint biome = entry >> 20;
     vec4 albedo = vec4(0.5, 0.5, 0.5, 1.0);
     uint stateInfo = 0u;
+    // The light in front of the face, or the light its model is drawn with where that is more, as in the chunk terrain
+    uint light = (w1 >> 14) & 255u;
+    uint blockLight = light & 15u;
+    uint skyLight = light >> 4;
     if (int(state) < u_StateCount) {
-        uint c = colours[state * 6u + uint(dir)];
+        uint c = colours[state * 8u + uint(dir)];
+        blockLight = max(blockLight, (colours[state * 8u + 6u] >> uint(4 * dir)) & 15u);
+        skyLight = max(skyLight, (colours[state * 8u + 7u] >> uint(4 * dir)) & 15u);
         stateInfo = info[state];
         if (c != 0u) {
             albedo = vec4(unpackColour(c), float(c >> 24) / 255.0);
@@ -132,11 +138,10 @@ void main() {
     }
     albedo.a = u_Translucent != 0 ? max(albedo.a, 1.0 / 255.0) : 1.0;
     v_Albedo = albedo;
-    uint light = (w1 >> 14) & 255u;
     vec2 oct = octEncode(NORMAL[dir]);
     // As the views' data texture (API.md): normal, light (block high, sky low), block.properties id + 1, the block's own
     // light emission / 15
-    v_Data = vec4(pack88(oct.x, oct.y), pack88(float(light & 15u) / 15.0, float(light >> 4) / 15.0), float(stateInfo >> 16) / 65535.0,
+    v_Data = vec4(pack88(oct.x, oct.y), pack88(float(blockLight) / 15.0, float(skyLight) / 15.0), float(stateInfo >> 16) / 65535.0,
             float((stateInfo >> 12) & 15u) / 15.0);
 #ifdef VIEW
     // Far water other than the sea can stand up to a voxel above its surface (a coarser level rounds it up to its voxel's

@@ -472,16 +472,16 @@ final class FarGpuBuffers {
         int[] in = table.info();
         int from = table.changedFrom();
         int count = table.changedTo() - from;
-        if (c != coloursUploaded || count * 7 > STAGING_INTS / 2) {
+        if (c != coloursUploaded || count * (ColourTable.STATE_INTS + 1) > STAGING_INTS / 2) {
             replace(colours, c);
             replace(info, in);
             coloursUploaded = c;
         } else if (count > 0) {
-            if (!staging.reserve(count * 7)) {
+            if (!staging.reserve(count * (ColourTable.STATE_INTS + 1))) {
                 return;
             }
-            staging.put(c, from * 6, count * 6);
-            staging.copyTo(colours, from * 24L);
+            staging.put(c, from * ColourTable.STATE_INTS, count * ColourTable.STATE_INTS);
+            staging.copyTo(colours, from * ColourTable.STATE_INTS * 4L);
             staging.put(in, from, count);
             staging.copyTo(info, from * 4L);
         }
