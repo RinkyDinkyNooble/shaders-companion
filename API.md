@@ -581,7 +581,7 @@ The protocols and textures are the same on every Minecraft version the mod runs 
 
 | Version | Change |
 |---|---|
-| Next | New: `mirror_blocks`, material class 22 (`mirror`) |
+| 4.3.0 (1.20.1) | New: `mirror_blocks`, material class 22 (`mirror`). The light in `far_data`, and that of the far terrain in the cube and mirror views, is the light the block's model is drawn with where that is more than the light in front of the face |
 | 4.2.0 (1.20.1) | New: `heat_*` |
 | 4.1.0 | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
 | 4.0.0 (1.20.1) | `SC_LOD` in the reference functions is a reserved constant, so packs that name it still compile, and `sc_decode` has no `0xC000` branch. Textures the pack can't be reading go back to 1 x 1: the mirror view's while it is off or not bound, the far layers and the far shadow map after 10 frames in a row without far terrain drawn on screen, the lattice's while it is unlinked (magic 0) |

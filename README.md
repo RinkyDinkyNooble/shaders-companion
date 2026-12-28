@@ -2,7 +2,7 @@
 
 A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-The newest version is 4.2.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the others. "4.1.0" and "4.2.0" below mark what is new in those betas.
+The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the others. "4.1.0", "4.2.0" and "4.3.0" below mark what is new in those betas.
 
 | A shader pack gets | How it works | For pack authors |
 |---|---|---|
@@ -29,11 +29,11 @@ ABZA Shader comes with the mod in the same version and reads all of it.
 
 ## Versions
 
-One jar per Minecraft version and loader, all with the same features but for what is marked 4.2.0, which only 1.20.1 has so far. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
+One jar per Minecraft version and loader, all with the same features but for what is marked 4.2.0 or 4.3.0, which only 1.20.1 has so far. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
 
 | Jar | Minecraft | Loader | Shader loader |
 |---|---|---|---|
-| `shaderscompanion-4.2.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
+| `shaderscompanion-4.3.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
 | `shaderscompanion-4.1.0-beta+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
 | `shaderscompanion-4.1.0-beta+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
 | `shaderscompanion-4.1.0-beta+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 (Sodium 0.9.4 refuses Iris 1.11.4) |
@@ -76,7 +76,7 @@ A copy of the blocks around the camera (a box 128 blocks tall and 64, 128 or 256
 
 Blocks, items and entities without a resource pack's own PBR maps get a material class (glass, iron, polished stone ...) from the mod's tables and from their sound, tags and name, for a shader pack that reads `shaderscompanion:material_table`. Players and modpack makers can set any of them in `config/shaderscompanion/*.rules`, one rule per line, in the style of Scalpel's and Lathe's rules: `metal betterblockz:ironslate_*`, `none mdm:white_bathtub`, `glass #forge:glass`, `item metal tacz:modern_kinetic_gun`, `entity paint superbwarfare:*` (`*` never crosses the `:`; a `#` on its own starts a comment; later rules win; the folder gets a commented `example.rules` listing the classes). A rule that names nothing, though its mod is installed, is reported in the log. What the mod worked out by itself is listed in `inferred-materials.txt` in the same folder, as rules to copy. `config/shaderscompanion-materials.json` (class name -> targets, with `items` and `entities` objects) is still read, before the rules files. Rules take effect when the shader pack is next loaded. TaCZ's first-person guns are drawn with their item's id, which TaCZ's own renderer leaves out, so they take their class like any held item.
 
-The class `mirror` is for blocks with a mirror on them: `mirror somemod:wall_mirror` gives such a block the mirror view, as water and glass have it, if the shader pack shows it there (in ABZA Shader with "Planar Mirrors" and "Auto-PBR Material Engine" on). The mirror is found on the block's model: a flat face along the block's axes, at least a quarter of a block wide and high, on the side it faces. Where the texture has a LabPBR map (`_s.png`), only its smooth metal pixels (smoothness from 235, F0 from 230) are mirror and the frame stays as it is; without a map the whole block counts, so leave out blocks that are mostly something else. The block needs a collision shape. Modern Furniture Forked's tall mirror, bathroom mirror and foyer wall units are in the mod's table, and count while that mod gives its textures their maps (`shaderMaterials` in its config).
+The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:wall_mirror` gives such a block the mirror view, as water and glass have it, if the shader pack shows it there (in ABZA Shader with "Planar Mirrors" and "Auto-PBR Material Engine" on). The mirror is found on the block's model: a flat face along the block's axes, at least a quarter of a block wide and high, on the side it faces. Where the texture has a LabPBR map (`_s.png`), only its smooth metal pixels (smoothness from 235, F0 from 230) are mirror and the frame stays as it is; without a map the whole block counts, so leave out blocks that are mostly something else. The block needs a collision shape. Modern Furniture Forked's tall mirror, bathroom mirror and foyer wall units are in the mod's table, and count while that mod gives its textures their maps (`shaderMaterials` in its config).
 
 ### Far terrain
 

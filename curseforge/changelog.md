@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.3.0-beta (2026-12-28)
+
+For Minecraft 1.20.1 (Forge) only; the other versions stay at 4.1.0-beta for now. Your settings carry over.
+
+- **Real-Time Mirrors on furniture**: the mirrors of Modern Furniture Forked show you and the room as sharply as water and glass do. In ABZA Shader, Planar Mirrors and the Auto-PBR Material Engine both have to be on, as they are in the Max preset. To add another mod's mirror, write a line such as mirror somemod:wall_mirror in a .rules file in config/shaderscompanion.
+- Comes with ABZA Shader 4.3.0-beta.
+
+Fixed:
+- Buildings made of blocks that are drawn bright in the dark are no longer black from far away.
+- Halls on pillars, wide bridges and other wide roofs are open from far away, with no grey wall under them.
+- Land you build a roof over gets dark under it in the far terrain too.
+- Thin bright lines at the edges of block faces are gone.
+
+Known in this beta:
+- With "Mirror planes" at 1, a much larger window or lake takes the mirror's place, and the mirror shows its old reflection. A mirror seen in another mirror is a plain plate.
+- Land that was built over before this update can stay too bright under its roof from far away. To have it stored anew, close the game and delete that world's folder in shaderscompanion/lod. The far terrain you have explored there then fills again as you play.
+- From far away, a large hall is closed for a few seconds when it is first stored, and low openings that lead deep inside stay closed.
+- Magma and some other glowing blocks are darker from far away than close by.
+- Glossy reflections still leave a faint trail while you walk, and reflections on far water can flicker.
+
 ## 4.2.0-beta (2026-12-25)
 
 For Minecraft 1.20.1 (Forge) only; the other versions stay at 4.1.0-beta for now. Your settings carry over.
