@@ -37,6 +37,7 @@
     "TaczFirstPersonMixin",
     "TaczGunModelMixin",
     "TaczGunVboMixin",
+    "TaczLens12Mixin",
     "TaczLensMixin",
     "TaczMuzzleFlashMixin",
     "TaczShellMixin",

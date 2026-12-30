@@ -51,9 +51,14 @@ public final class MixinPlugin implements IMixinConfigPlugin {
                 }
                 return present;
             }
-            if (mixinName.equals("TaczMuzzleFlashMixin") || mixinName.equals("TaczGunModelMixin")) {
-                // They put right how TaCZ 1.1 places the muzzle flash, which 1.2 does anew (told apart by the class above)
-                return !Platform.INSTANCE.modHasClass("tacz", "com.tacz.guns.client.renderer.item.ExternalGunItemVboRenderer");
+            // TaCZ 1.2 is told from 1.1 by the class above
+            boolean second = Platform.INSTANCE.modHasClass("tacz", "com.tacz.guns.client.renderer.item.ExternalGunItemVboRenderer");
+            if (mixinName.equals("TaczLens12Mixin")) {
+                return second;
+            }
+            if (mixinName.equals("TaczMuzzleFlashMixin") || mixinName.equals("TaczGunModelMixin") || mixinName.equals("TaczLensMixin")) {
+                // The first two put right how TaCZ 1.1 places the muzzle flash, which 1.2 does anew
+                return !second;
             }
         }
         if (mixinName.startsWith("Flerovium")) {

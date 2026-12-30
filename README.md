@@ -107,7 +107,7 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 - Other players' lamps are seen too. The server needs nothing.
 - Up to four at once: your own first, then the strongest and nearest.
 - Other mods and KubeJS scripts hand over lights with [`ShadersCompanionLights`](API.md#lights-from-other-mods).
-- `client/lamps` says which lamps shine and where (`HeldLamps`, `Lenses`), `client/view/LampView` draws their shadow maps. Where a gun's lens is comes from TaCZ's own draw of the gun (`TaczLensMixin`), a frame old.
+- `client/lamps` says which lamps shine and where (`HeldLamps`, `Lenses`), `client/view/LampView` draws their shadow maps. Where a gun's lens is comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old.
 
 ### Fog and clouds
 

@@ -1,15 +1,9 @@
 package com.rinkynooble.shaderscompanion.mixin;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.rinkynooble.shaderscompanion.client.lamps.Lenses;
-import com.rinkynooble.shaderscompanion.client.lamps.TaczGuns;
-import com.rinkynooble.shaderscompanion.client.view.CaptureBufferSource;
+import com.rinkynooble.shaderscompanion.client.view.TaczLenses;
 import com.tacz.guns.client.model.BedrockGunModel;
-import com.tacz.guns.client.model.bedrock.BedrockPart;
-import java.util.List;
 import net.irisshaders.iris.pathways.HandRenderer;
-import net.irisshaders.iris.shadows.ShadowRenderingState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -44,19 +38,6 @@ public abstract class TaczGunModelMixin {
     @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;Lnet/minecraft/client/renderer/RenderType;II)V",
             at = @At("HEAD"))
     private void shaderscompanion$muzzle(PoseStack poseStack, ItemStack gun, ItemDisplayContext context, RenderType type, int light, int overlay, CallbackInfo ci) {
-        if (!Lenses.wanted() || !TaczGuns.held(context) || CaptureBufferSource.current() != null || ShadowRenderingState.areShadowsCurrentlyBeingRendered()
-                || !TaczGuns.shines(gun)) {
-            return;
-        }
-        List<BedrockPart> path = ((BedrockGunModel) (Object) this).getMuzzleFlashPosPath();
-        if (path == null) {
-            return;
-        }
-        poseStack.pushPose();
-        for (BedrockPart part : path) {
-            part.translateAndRotateAndScale(poseStack);
-        }
-        Lenses.drawn(poseStack.last().pose(), context.firstPerson(), RenderSystem.getProjectionMatrix(), true);
-        poseStack.popPose();
+        TaczLenses.drawn(gun, poseStack, context, ((BedrockGunModel) (Object) this).getMuzzleFlashPosPath(), true);
     }
 }
