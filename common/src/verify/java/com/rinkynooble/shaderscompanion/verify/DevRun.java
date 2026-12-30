@@ -14,6 +14,7 @@ import net.irisshaders.iris.Iris;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
 import org.lwjgl.opengl.GL11C;
 
@@ -31,7 +32,8 @@ import org.lwjgl.opengl.GL11C;
  * <li>{@code hand=true}: with the hand and the HUD, which are hidden otherwise; {@code camera=back}: from behind the player</li>
  * <li>{@code opt=NAME:VALUE,...}: pack options from this view on; {@code cmd=a_command}: a command before the view</li>
  * </ul>
- * A line "+N command" is the command N ticks after the first shot of the view above it. # starts a comment. The shots are
+ * A line "+N command" is the command N ticks after the first shot of the view above it; "shoot" pulls the trigger of the TaCZ
+ * gun in the hand. # starts a comment. The shots are
  * "shaderscompanion-&lt;-PdevTag&gt;-&lt;view&gt;-&lt;sNN still, mNNN moving, zNN after&gt;.png". {@code -PdevProfile} logs the
  * passes' times at each first shot. GL errors are counted in every run.
  * <p>
@@ -303,8 +305,23 @@ public final class DevRun {
 
     /** A command as the player: the server's, or one of the mod's own. */
     private static void command(Minecraft mc, String text) {
+        if (text.equals("shoot")) {
+            shoot(mc);
+            return;
+        }
         if (!text.startsWith("shaderscompanion ") || !clientCommand.test(text)) {
             mc.player.connection.sendCommand(text);
+        }
+    }
+
+    /** As TaCZ does it for the mouse; by name, as only one version's runs have TaCZ. */
+    private static void shoot(Minecraft mc) {
+        try {
+            Class<?> guns = Class.forName("com.tacz.guns.api.client.gameplay.IClientPlayerGunOperator");
+            Object gun = guns.getMethod("fromLocalPlayer", LocalPlayer.class).invoke(null, mc.player);
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run: shoot: {}", guns.getMethod("shoot").invoke(gun));
+        } catch (ReflectiveOperationException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion dev run: no shot", e);
         }
     }
 

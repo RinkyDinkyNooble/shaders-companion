@@ -14,7 +14,7 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0 |
 | [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0 |
 | [Heat](#heat) | `heat_*` | the hot air around hot blocks, and how hot the place is | 4.2.0 (1.20.1) |
-| [Lamps](#lamps) | `lamps_*` | beams of light from what players hold and from other mods, with their shadow maps | 4.5.0 (1.20.1) |
+| [Lamps](#lamps) | `lamps_*` | beams of light from what players hold, muzzle flashes and other mods' lights, with their shadow maps | 4.5.0 (1.20.1) |
 | [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0 |
 
 What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
@@ -590,7 +590,7 @@ uniform sampler2D scLampsInfo;
 uniform sampler2D scLampsShadow;
 ```
 
-Up to four beams of light, each with a place, a direction and a shadow map, for a pack to light the world with: flashlights and gun lights in players' hands, and what [other mods hand over](#lights-from-other-mods). They are this frame's, not the last one's. While none shines nothing is drawn, and the shadow maps' memory is freed.
+Up to four lights, each with a place, a direction and a shadow map, for a pack to light the world with: the beams of flashlights and gun lights in players' hands, the muzzle flashes of TaCZ's guns, which shine all round, and what [other mods hand over](#lights-from-other-mods). They are this frame's, not the last one's. While none shines nothing is drawn, and the shadow maps' memory is freed.
 
 **`lamps_info`** (`RGBA32F`, 5 x 5, `texelFetch`). Row 0:
 
@@ -605,6 +605,8 @@ Row 1 to 4, a lamp each; the player's own come first:
 - texel 3: `xyz` the direction along the shadow map's x, divided by the tangent of the map's half angle; `w` 1 if the player holds it before their own eyes, else 0. What is drawn as their hand isn't where the hand is in the world, so such a lamp shouldn't light it.
 - texel 4: `xyz` the same along the map's y; `w` that tangent.
 
+A lamp that shines all round has no direction (texel 1 is `(0, 0, 0, -1)`) and -1 for the second cosine, so the arithmetic for a beam's edge gives 1 everywhere if it guards its division. Its texel 3 is `x` 1 for a flash, a light that is there for a moment alone and comes without a fade, and `w` as above; texel 4 has only `w`, the tangent for its shadow map's faces.
+
 How bright a lamp is and how it fades with the distance is the pack's.
 
 **`lamps_shadow`** (16-bit depth, nearest, no comparison): the depth of what each lamp's light meets first, as the distance along the lamp's direction over its reach; 1 where there is nothing. The map of lamp `i` (0 to 3) starts at texel `ivec2(i % side, i / side) * N`. For a point `p` relative to the lamp:
@@ -615,27 +617,43 @@ vec2 coord = vec2(dot(p, right), dot(p, up)) / along * 0.5 + 0.5;   // texels 3 
 bool lit = along / reach <= texelFetch(scLampsShadow, tile + ivec2(coord * N), 0).r + bias;
 ```
 
+The map of a lamp that shines all round holds six faces of 512 x 341 texels, which look along x, -x (beside it), y, -y (above them), z and -z. A point lies on the face of its largest coordinate; the other two are its place there, `z` and `y` on the first two, `x` and `z` on the next, `x` and `y` on the last. Each face shows 3 texels more than its share, for a filter:
+
+```glsl
+vec3 away = abs(p);
+int axis = away.x >= away.y && away.x >= away.z ? 0 : away.y >= away.z ? 1 : 2;
+float along = away[axis];
+vec2 across = axis == 0 ? p.zy : axis == 1 ? p.xz : p.xy;
+vec2 coord = across / (along * tangent) * 0.5 + 0.5;                // texel 4, w
+ivec2 face = ivec2(p[axis] < 0.0 ? 512 : 0, axis * 341);
+bool lit = along / reach <= texelFetch(scLampsShadow, tile + face + ivec2(coord * vec2(512, 341)), 0).r + bias;
+```
+
 Blocks, mobs, other players and block entities are in it, but no water or glass, whose light passes. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
 
 Config `lights` turns the lamps off.
 
 ### The lights file
 
-`config/shaderscompanion-lights.json` says which items and which of TaCZ's attachments shine while a player holds them, and how. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains every setting.
+`config/shaderscompanion-lights.json` says which items and which of TaCZ's attachments shine while a player holds them, how, and what light the shots of TaCZ's guns give. The mod names no item and no attachment itself; every gun's shots shine with its built-in light `muzzle`. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains every setting.
 
 ```json
 {
   "format": 1,
   "lights": {
-    "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 }
+    "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 },
+    "small": { "shape": "point", "reach": 12, "color": "#FFC27A", "strength": 1.0 }
   },
   "items": { "somemod:flashlight": "handheld" },
-  "taczAttachments": { "somepack:weapon_light": "weapon" }
+  "taczAttachments": { "somepack:weapon_light": "weapon" },
+  "taczMuzzleFlashes": { "somepack:pocket_pistol": "small", "somepack:air_rifle": "none" }
 }
 ```
 
 - An item shines in either hand, from the hand along the look.
 - An attachment shines in the laser slot of the gun in the main hand, from the `laser_beam` bone of its model along the bone's -Z, or from the gun's muzzle if it shows none.
+- A shot shines for 0.08 seconds from the gun's muzzle, where TaCZ shows a muzzle flash: not from a silenced gun, nor from one whose display file has no `muzzle_flash`. The flash's `scale` makes the light stronger or weaker (0.6 to 1.6 times). `"*"` stands for every gun that isn't named.
+- `point` shines all round, `cone` one way. A flash is always drawn all round.
 - Every player's lamps are seen, as the game tells everyone what the others hold. The server needs nothing.
 
 ### Lights from other mods
@@ -647,7 +665,15 @@ ShadersCompanionLights.register("mymod:lamps", partialTick -> List.of(
         ShadersCompanionLights.cone("mymod:lamps/1", x, y, z, dirX, dirY, dirZ, 25, 12, 32, 0xFFF2BF, 1)));
 ```
 
-The arguments of `cone`: an id that stays the same from frame to frame, the place in the world, the direction, the angle and the core in degrees, the reach in blocks, the colour and the strength. A light that isn't in the list is off. `point` makes a light that shines all round, which isn't drawn yet. A source that throws is left out until the next world. Of more than four lamps the player's own come first, then the strongest and nearest.
+The arguments of `cone`: an id that stays the same from frame to frame, the place in the world, the direction, the angle and the core in degrees, the reach in blocks, the colour and the strength. A light that isn't in the list is off. `point` makes a light that shines all round; its shadows are drawn to six sides, so keep its reach short (64 blocks at most). A source that throws is left out until the next world. Of more than four lamps the player's own come first, then the strongest and nearest.
+
+What lights up for a moment, such as a shot or an explosion, is handed over once and fades by itself:
+
+```java
+ShadersCompanionLights.flash(x, y, z, 28, 0xFFC27A, 2, 0.08);
+```
+
+That is the place, the reach, the colour, the strength and the seconds until it is dark. At most two flashes are drawn at once, the player's own first; where four lamps shine already, the least of them make room.
 
 ## Versions
 

@@ -95,7 +95,7 @@ class LampConfigTest {
     @Test
     void everyGunFlashesByItself() throws IOException {
         LampLook muzzle = this.read("").flash("tacz:ak47");
-        assertEquals("false 20.0 2.0", muzzle.cone() + " " + muzzle.reach() + " " + muzzle.strength());
+        assertEquals("false 28.0 2.0", muzzle.cone() + " " + muzzle.reach() + " " + muzzle.strength());
     }
 
     @Test
@@ -108,7 +108,7 @@ class LampConfigTest {
         assertEquals(List.of(), this.settings.problems());
         assertNull(config.flash("tacz:m249"));
         assertEquals(8.0F, config.flash("tacz:glock_17").reach());
-        assertEquals("20.0 1.0", config.flash("tacz:ak47").reach() + " " + config.flash("tacz:ak47").strength());
+        assertEquals("28.0 1.0", config.flash("tacz:ak47").reach() + " " + config.flash("tacz:ak47").strength());
         assertNull(this.read("{ \"taczMuzzleFlashes\": { \"*\": \"none\" } }").flash("tacz:ak47"));
     }
 

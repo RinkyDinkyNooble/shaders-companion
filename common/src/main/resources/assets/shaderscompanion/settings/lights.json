@@ -14,7 +14,7 @@
   "lights": {
     "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 },
     "weapon": { "shape": "cone", "angle": 14, "core": 6, "reach": 96, "color": "#FFF2BF", "strength": 1.0 },
-    "muzzle": { "shape": "point", "reach": 20, "color": "#FFC27A", "strength": 2.0 }
+    "muzzle": { "shape": "point", "reach": 28, "color": "#FFC27A", "strength": 2.0 }
   },
 
   // Which items shine while a player holds them in either hand: the item's id and the name of its light.

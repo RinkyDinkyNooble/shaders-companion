@@ -12,7 +12,7 @@ The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the oth
 | Far terrain out to 1,024 blocks by default, which a server with the mod can share with its players | [Far terrain](#far-terrain), [Servers](#servers) | [Far terrain](API.md#far-terrain) |
 | Every liquid's look, and drops on the screen | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
 | Hot air (4.2.0) | [Hot air](#hot-air) | [Heat](API.md#heat) |
-| Flashlights and gun lights, and other mods' lights (4.5.0) | [Lamps](#lamps) | [Lamps](API.md#lamps) |
+| Flashlights, gun lights and muzzle flashes, and other mods' lights (4.5.0) | [Lamps](#lamps) | [Lamps](API.md#lamps) |
 | World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
 | Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
@@ -101,13 +101,14 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 
 ### Lamps
 
-4.5.0, on Minecraft 1.20.1. `lights`, on. Beams of light with shadows from walls and mobs, for a pack that draws them. They come from what players hold and from other mods; while none shines nothing is drawn.
+4.5.0, on Minecraft 1.20.1. `lights`, on. Lights with shadows from walls and mobs, for a pack that draws them: beams, and lights that shine all round. They come from what players hold, from the shots of TaCZ's guns and from other mods; while none shines nothing is drawn.
 
 - `config/shaderscompanion-lights.json` names the items, and the attachments in the laser slot of TaCZ's guns, that shine while held, and each light's angle, reach, colour and strength. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains the settings.
-- Other players' lamps are seen too. The server needs nothing.
+- Every shot of a TaCZ gun that shows a muzzle flash lights up what is around for 0.08 seconds; a silenced one doesn't. `taczMuzzleFlashes` in the same file gives a gun another light or none.
+- Other players' lamps and shots are seen too. The server needs nothing.
 - Up to four at once: your own first, then the strongest and nearest.
 - Other mods and KubeJS scripts hand over lights with [`ShadersCompanionLights`](API.md#lights-from-other-mods).
-- `client/lamps` says which lamps shine and where (`HeldLamps`, `Lenses`), `client/view/LampView` draws their shadow maps. Where a gun's lens is comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old.
+- `client/lamps` says which lamps shine and where (`HeldLamps`, `Flashes`, `Lenses`), `client/view/LampView` draws their shadow maps, six faces for a lamp that shines all round. `loader/forge`'s `TaczShots` hears the shots. Where a gun's lens and muzzle are comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old.
 
 ### Fog and clouds
 
