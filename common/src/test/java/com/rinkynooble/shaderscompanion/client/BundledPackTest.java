@@ -80,15 +80,4 @@ class BundledPackTest {
         assertTrue(released.containsValue("ABZA Shader 3.1.0"));
         assertTrue(released.keySet().stream().allMatch(hash -> hash.matches("[0-9a-f]{64}")));
     }
-
-    @Test
-    void itsSettingIsReadFromTheDefaultsWhileThereIsNoFile() throws IOException {
-        Path config = game.resolve("client.toml");
-        Path defaults = game.resolve("defaults.toml");
-        assertFalse(BundledPack.turnedOff(config, defaults));
-        Files.writeString(defaults, "enabled = true\n  installBundledPack = false\n");
-        assertTrue(BundledPack.turnedOff(config, defaults));
-        Files.writeString(config, "#installBundledPack = false\ninstallBundledPack = true\n");
-        assertFalse(BundledPack.turnedOff(config, defaults));
-    }
 }

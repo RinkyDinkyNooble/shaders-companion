@@ -100,6 +100,9 @@ configure(loaderProjects) {
             doFirst {
                 workingDir.mkdirs()
             }
+            // The files others copy are read by the tests of what reads them
+            inputs.dir rootProject.file('api')
+            systemProperty 'shaderscompanion.api', rootProject.file('api').path
             testLogging {
                 events 'failed'
                 exceptionFormat = 'full'

@@ -14,6 +14,8 @@ import java.util.function.Function;
  * with what it has when the group doesn't say: a missing one keeps that, a wrong one too and is reported with its place,
  * a number out of its range takes the nearest end of it and is reported. Names nobody asked for are reported by
  * {@link #reportUnknown}; those starting with an underscore are the player's notes.
+ * <p>
+ * {@link #strict} reads a file that counts whole or not at all: the reports then don't say what is used instead.
  */
 public final class JsonEntry {
     /** In a list: the built-in entries go here. */
@@ -23,13 +25,35 @@ public final class JsonEntry {
     /** The group's place in the file, "" for the whole file. */
     private final String where;
     private final List<String> problems;
+    private final boolean strict;
     private final Set<String> asked = new HashSet<>();
     private final List<JsonEntry> parts = new ArrayList<>();
 
     JsonEntry(JsonObject json, String where, List<String> problems) {
+        this(json, where, problems, false);
+    }
+
+    private JsonEntry(JsonObject json, String where, List<String> problems, boolean strict) {
         this.json = json;
         this.where = where;
         this.problems = problems;
+        this.strict = strict;
+    }
+
+    /** The content of a file whose reader takes it only without a mistake; what is wrong with it is added to the problems. */
+    public static JsonEntry strict(String text, List<String> problems) {
+        JsonObject json = new JsonObject();
+        try {
+            json = JsonSettings.parse(text);
+        } catch (RuntimeException e) {
+            problems.add("it can't be read: " + JsonSettings.reason(e));
+        }
+        return new JsonEntry(json, "", problems, true);
+    }
+
+    /** What a report ends with: what is used in place of something wrong. */
+    private String used(String what) {
+        return this.strict ? "" : what;
     }
 
     /** Reports what is wrong with this group. */
@@ -40,6 +64,11 @@ public final class JsonEntry {
     /** Whether the group says anything about a setting. */
     public boolean has(String name) {
         return this.ask(name) != null;
+    }
+
+    /** Whether a setting is a group of settings. */
+    public boolean isGroup(String name) {
+        return this.ask(name) instanceof JsonObject;
     }
 
     /** Every name in this group but the player's notes, for a group whose names aren't the mod's. */
@@ -53,13 +82,13 @@ public final class JsonEntry {
             return otherwise;
         }
         if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber() || !Float.isFinite(element.getAsFloat())) {
-            this.problem(name + " must be a number" + keeps(otherwise));
+            this.problem(name + " must be a number" + this.used(keeps(otherwise)));
             return otherwise;
         }
         float value = element.getAsFloat();
         if (value < min || value > max) {
             float nearest = Math.max(min, Math.min(max, value));
-            this.problem(name + " " + value + " is outside " + min + " to " + max + " (" + nearest + " used)");
+            this.problem(name + " " + value + " is outside " + min + " to " + max + this.used(" (" + nearest + " used)"));
             return nearest;
         }
         return value;
@@ -75,7 +104,7 @@ public final class JsonEntry {
             return otherwise;
         }
         if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isBoolean()) {
-            this.problem(name + " must be true or false (" + otherwise + " used)");
+            this.problem(name + " must be true or false" + this.used(" (" + otherwise + " used)"));
             return otherwise;
         }
         return element.getAsBoolean();
@@ -206,7 +235,7 @@ public final class JsonEntry {
                 read.addAll(builtIn);
             } else if (!each.isJsonNull()) {
                 // (A comma after the last entry reads as a null)
-                this.problem(called + " " + place + " must be a group of settings in { }; left out");
+                this.problem(called + " " + place + " must be a group of settings in { }" + this.used("; left out"));
             }
         }
         return List.copyOf(read);
@@ -228,7 +257,7 @@ public final class JsonEntry {
     }
 
     private JsonEntry part(JsonObject json, String name) {
-        JsonEntry part = new JsonEntry(json, this.where.isEmpty() ? name : this.where + " " + name, this.problems);
+        JsonEntry part = new JsonEntry(json, this.where.isEmpty() ? name : this.where + " " + name, this.problems, this.strict);
         this.parts.add(part);
         return part;
     }

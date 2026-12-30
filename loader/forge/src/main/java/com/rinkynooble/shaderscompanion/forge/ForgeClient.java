@@ -9,6 +9,8 @@ import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
 import com.rinkynooble.shaderscompanion.client.lamps.TaczGuns;
+import com.rinkynooble.shaderscompanion.client.levels.LevelsLaunch;
+import com.rinkynooble.shaderscompanion.client.levels.LevelsMenu;
 import com.rinkynooble.shaderscompanion.client.world.StandIns;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
@@ -18,9 +20,11 @@ import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
+import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.GameShuttingDownEvent;
 import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.ChunkEvent;
@@ -47,6 +51,10 @@ final class ForgeClient {
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onTagsUpdated);
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onRenderFog);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ForgeClient::onOverlay);
+        if (LevelsLaunch.on()) {
+            MinecraftForge.EVENT_BUS.addListener(ForgeClient::onScreen);
+            MinecraftForge.EVENT_BUS.addListener(ForgeClient::onClosing);
+        }
     }
 
     private static void onClientSetup(FMLClientSetupEvent event) {
@@ -123,6 +131,15 @@ final class ForgeClient {
         if (event.phase == TickEvent.Phase.END) {
             ClientInit.clientTick();
             StandIns.tick(Minecraft.getInstance());
+            LevelsMenu.tick();
         }
+    }
+
+    private static void onScreen(ScreenEvent.Init.Post event) {
+        LevelsMenu.screenOpened(event.getScreen(), event::addListener);
+    }
+
+    private static void onClosing(GameShuttingDownEvent event) {
+        LevelsMenu.closing();
     }
 }

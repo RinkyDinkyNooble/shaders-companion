@@ -25,6 +25,7 @@
     "ExplosionParticleMixin",
     "FleroviumEntityMixin",
     "GameRendererMixin",
+    "LevelsStartMixin",
     "LightDataAccessMixin",
     "LightEngineMixin",
     "LivingEntityPoseAccessor",

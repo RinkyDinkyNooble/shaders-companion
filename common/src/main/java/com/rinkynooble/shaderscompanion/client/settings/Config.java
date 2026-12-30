@@ -21,6 +21,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue MIRROR_LOD;
     public static final ConfigSpec.BooleanValue MIRROR_SHADOWS;
     public static final ConfigSpec.BooleanValue INSTALL_BUNDLED_PACK;
+    public static final ConfigSpec.BooleanValue LEVELS;
     public static final ConfigSpec.BooleanValue LATTICE;
     public static final ConfigSpec.ConfigValue<Integer> LATTICE_SIZE;
     public static final ConfigSpec.IntValue LATTICE_BUDGET;
@@ -101,6 +102,9 @@ public final class Config {
         INSTALL_BUNDLED_PACK = builder
                 .comment("Install the shader pack this mod comes with (ABZA Shader) as shaderpacks/ABZA Shader.zip at startup, and update it with the mod. A file you put there yourself is never replaced.")
                 .define("installBundledPack", true);
+        LEVELS = builder
+                .comment("Minecraft 1.20.1: shader levels, for modpacks. With config/shaderscompanion-levels.json there, the first start picks a shader pack and its settings by the graphics card, and the main menu has a button to change them. Without that file nothing happens. Read when the game starts.")
+                .define("levels", true);
         LATTICE = builder
                 .comment("Keep the lattice while a shader pack reads it: a copy of the blocks around you (their shapes in quarter blocks, their light and what kind of block they are) that the pack uses for lighting that doesn't depend on what is on screen. Built from the world and updated only where blocks or light change.")
                 .define("lattice", true);

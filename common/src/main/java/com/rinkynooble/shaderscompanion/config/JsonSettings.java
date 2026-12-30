@@ -329,7 +329,7 @@ public final class JsonSettings<T> {
     }
 
     /** Why a file can't be read, with the line and column when its text is the reason. */
-    private static String reason(Exception e) {
+    static String reason(Exception e) {
         for (Throwable cause = e; cause != null; cause = cause.getCause()) {
             Matcher place = PLACE.matcher(String.valueOf(cause.getMessage()));
             if (place.find() && !place.group(1).contains("Exception: ")) {

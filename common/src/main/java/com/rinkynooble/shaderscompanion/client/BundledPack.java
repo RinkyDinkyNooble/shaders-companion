@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client;
 
 import com.mojang.logging.LogUtils;
+import com.rinkynooble.shaderscompanion.client.settings.LaunchSettings;
 import com.rinkynooble.shaderscompanion.platform.FileSwap;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.io.IOException;
@@ -16,7 +17,6 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Properties;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 
 /**
@@ -26,11 +26,11 @@ import org.slf4j.Logger;
  * <p>
  * Runs once, from the mixin config plugin as the game launches: the shader loader reads its pack when the renderer
  * starts, before mods are constructed and their configs loaded, so the client config's {@code installBundledPack} is
- * read straight from its file here, or from the modpack's default one while there is none yet. Only classes outside
- * Minecraft are used. The file is written only when it is missing, or when it is a copy of this mod's and the jar carries
- * a different one: the copy it wrote last (its SHA-256 is kept in {@code config/shaderscompanion/bundled-pack.properties}),
- * or any that a released version carried ({@code bundled/released-packs.txt} in the jar, which a modpack that ships its
- * own record or a deleted {@code config} folder can't confuse). A file the player put there is left alone. Nothing else in
+ * read straight from its file ({@link LaunchSettings}). Only classes outside Minecraft are used. The file is written only
+ * when it is missing, or when it is a copy of this mod's and the jar carries a different one: the copy it wrote last (its
+ * SHA-256 is kept in {@code config/shaderscompanion/bundled-pack.properties}), or any that a released version carried
+ * ({@code bundled/released-packs.txt} in the jar, which a modpack that ships its own record or a deleted {@code config}
+ * folder can't confuse). A file the player put there is left alone. Nothing else in
  * {@code shaderpacks} is touched.
  */
 public final class BundledPack {
@@ -40,8 +40,6 @@ public final class BundledPack {
     private static final String INFO_RESOURCE = "/bundled/pack.properties";
     /** The packs the released versions carried: a SHA-256 and a name a line. */
     private static final String RELEASED_RESOURCE = "/bundled/released-packs.txt";
-    private static final String CONFIG_FILE = "shaderscompanion-client.toml";
-    private static final Pattern INSTALL_OFF = Pattern.compile("(?mi)^\\s*installBundledPack\\s*=\\s*\"?false\\b");
     private static final Logger LOGGER = LogUtils.getLogger();
 
     /** What happened at startup, for the status line. */
@@ -61,7 +59,7 @@ public final class BundledPack {
                 status = "not on a server";
                 return;
             }
-            if (turnedOff(Platform.INSTANCE.configDir().resolve(CONFIG_FILE), Platform.INSTANCE.defaultConfigDir().resolve(CONFIG_FILE))) {
+            if (LaunchSettings.off("installBundledPack")) {
                 status = "not installed (installBundledPack is off)";
                 LOGGER.info("Shaders Companion: installBundledPack is off, shaderpacks/{} isn't checked", FILE_NAME);
                 return;
@@ -87,12 +85,6 @@ public final class BundledPack {
             status = "install failed: " + e;
             LOGGER.error("Shaders Companion: couldn't install the bundled shader pack as shaderpacks/{}", FILE_NAME, e);
         }
-    }
-
-    /** Whether the config file turns the pack off; while there is none, the modpack's default file it will be made from. */
-    static boolean turnedOff(Path config, Path defaults) throws IOException {
-        Path file = Files.isRegularFile(config) ? config : defaults;
-        return Files.isRegularFile(file) && INSTALL_OFF.matcher(Files.readString(file, StandardCharsets.UTF_8)).find();
     }
 
     /** The packs the released versions carried, name by hash. */

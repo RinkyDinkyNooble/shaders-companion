@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
  */
 class PackagesTest {
     private static final List<String> ORDER = List.of("game", "gl", "settings", "pack", "hud", "liquid", "far", "world", "light", "material", "lattice", "fog", "heat", "cloud",
-            "lamps", "view", "");
+            "lamps", "view", "levels", "");
     private static final Set<String> ON_SERVERS = Set.of("compat", "config", "far", "server");
     /** A class of the client's as class files name it. */
     private static final Pattern CLIENT_CLASS = Pattern.compile("com/rinkynooble/shaderscompanion/client/(?:(\\w+)/)?(\\w+)");

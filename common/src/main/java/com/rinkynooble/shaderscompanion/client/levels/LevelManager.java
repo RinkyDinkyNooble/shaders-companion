@@ -1,0 +1,467 @@
+package com.rinkynooble.shaderscompanion.client.levels;
+
+import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * The levels at work: which one is recommended, which one is in use, and switching between them. The screen and the
+ * main menu button use nothing else.
+ *
+ * <p>Before every switch the settings are copied. If that fails, nothing is switched; if the switch itself fails, the
+ * copy is put back.
+ */
+final class LevelManager {
+    enum Kind {
+        /** The player's own settings. */
+        OWN,
+        /** A level as it was set. */
+        LEVEL,
+        /** A level the player has changed since. */
+        CHANGED
+    }
+
+    /**
+     * What is in use now.
+     *
+     * @param level       null for the player's own settings
+     * @param newSettings whether the modpack has changed this level since it was set
+     */
+    record Status(Kind kind, Level level, boolean newSettings) {
+    }
+
+    enum Block { NONE, PACK_MISSING, NEEDS_GL43 }
+
+    enum Result { DONE, PACK_MISSING, NOT_COPIED, FAILED }
+
+    private final LevelsFile file;
+    private final Hardware hardware;
+    private final PackLoader loader;
+    private final PackOptionFiles packs;
+    private final SettingsCopies copies;
+    private final StateFile stateFile;
+    private final Recommendation recommendation;
+
+    private State state;
+    private boolean stateUnreadable;
+    private boolean fellBack;
+
+    LevelManager(LevelsFile file, Hardware hardware, PackLoader loader, PackOptionFiles packs, SettingsCopies copies, StateFile stateFile) {
+        this.file = file;
+        this.hardware = hardware;
+        this.loader = loader;
+        this.packs = packs;
+        this.copies = copies;
+        this.stateFile = stateFile;
+        this.recommendation = Recommendation.of(file, hardware, level -> !level.shaders() || packs.packThere(level.pack()));
+    }
+
+    // At a start of the game
+
+    /**
+     * Runs once as the game starts, after the shader loader has read its settings and before it compiles a pack.
+     *
+     * @param earlierSettings a file with settings that was there before this start, null if there was none
+     * @param otherChooser    another mod that chooses at the first start, null for none
+     */
+    void start(String earlierSettings, String otherChooser) {
+        ShadersCompanion.LOGGER.info("Shaders Companion: {}, {} MB, screen {} x {}: score {} ({}), recommended level: {}", this.hardware.card(),
+                this.hardware.memoryMb() == 0 ? "?" : this.hardware.memoryMb(), this.hardware.width(), this.hardware.height(), this.recommendation.score(),
+                this.recommendation.card().kind(), this.recommendation.level() == null ? "none" : this.recommendation.level().id());
+        try {
+            this.state = this.stateFile.read();
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: nothing is changed at this start, because the mod's memory can't be read", e);
+            this.stateUnreadable = true;
+            return;
+        }
+        boolean known = this.state != null && this.state.level() != null && this.file.level(this.state.level()) != null;
+        if (this.state != null && this.state.level() != null && !known) {
+            ShadersCompanion.LOGGER.info("Shaders Companion: the level {} is no longer in the levels file, its settings stay", this.state.level());
+            return;
+        }
+        boolean untouched = known && this.untouched();
+        StartRule rule = StartRule.decide(this.state, earlierSettings != null, otherChooser != null, untouched,
+                known && this.hasNewSettings(this.file.level(this.state.level())));
+        switch (rule) {
+            case OWN_SETTINGS -> {
+                ShadersCompanion.LOGGER.info("Shaders Companion: no level is chosen, because {}", earlierSettings != null
+                        ? earlierSettings + " was there before this start: the player's settings stay"
+                        : otherChooser + " is installed and may choose as well");
+                this.remember(State.own(this.hardware.card()));
+            }
+            case FIRST_CHOICE -> this.firstChoice();
+            case AFTER_CRASH -> this.afterCrash();
+            case FOLLOW_UPDATE -> {
+                Level level = this.file.level(this.state.level());
+                ShadersCompanion.LOGGER.info("Shaders Companion: the modpack has changed the level {}, its new settings are set", level.id());
+                this.apply(level, this.state.by(), this.state.card(), this.state.trial(), false);
+            }
+            case KEEP -> this.keep(untouched);
+        }
+    }
+
+    private void keep(boolean untouched) {
+        State now = this.state;
+        if (this.state.trial()) {
+            // Changed by the player since: no longer the mod's to judge. Otherwise the trial goes on.
+            now = now.withTrial(untouched, untouched);
+        }
+        if (untouched && this.state.applied() != null && this.state.applied().shaders()) {
+            // An update of the pack may have moved its defaults, and with them what is in its options file
+            State.Applied applied = this.state.applied();
+            try {
+                now = now.withApplied(new State.Applied(true, applied.pack(), applied.asked(),
+                        only(this.packs.read(applied.pack()), applied.asked().keySet())));
+            } catch (IOException e) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion: the options of {} can't be read", applied.pack(), e);
+            }
+        }
+        if (!now.equals(this.state)) {
+            this.remember(now);
+        }
+    }
+
+    private void firstChoice() {
+        Level level = this.recommendation.level();
+        if (level == null) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: no level is chosen, because none of them can be used here");
+            this.remember(State.own(this.hardware.card()));
+        } else if (this.apply(level, State.By.SCORE, this.hardware.card(), true, true) == Result.DONE) {
+            ShadersCompanion.LOGGER.info("Shaders Companion: first start, the level {} is set", level.id());
+        }
+    }
+
+    private void afterCrash() {
+        Level lowest = Recommendation.lowest(this.file, level -> level.automatic() && this.blockOf(level) == Block.NONE);
+        if (lowest == null || lowest.id().equals(this.state.level())) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the game didn't close properly after its first start with the level {}. There is no lower one", this.state.level());
+            this.remember(this.state.withTrial(false, false));
+            return;
+        }
+        ShadersCompanion.LOGGER.warn("Shaders Companion: the game didn't close properly after its first start with the level {}, so the lowest one, {}, is set",
+                this.state.level(), lowest.id());
+        this.fellBack = this.apply(lowest, State.By.CRASH, this.hardware.card(), false, false) == Result.DONE;
+    }
+
+    /** The first start has gone well: the player has been in a world for a while. */
+    void provedItself() {
+        if (this.state != null && this.state.trial()) {
+            this.remember(this.state.withTrial(false, false));
+        }
+    }
+
+    /**
+     * The game closes properly.
+     *
+     * @param menuReached whether the main menu was there, and with it the compiled shaders
+     */
+    void closing(boolean menuReached) {
+        if (this.state != null && this.state.trial()) {
+            this.remember(this.state.withTrial(!menuReached, false));
+        }
+    }
+
+    // What the screen shows
+
+    LevelsFile file() {
+        return this.file;
+    }
+
+    Hardware hardware() {
+        return this.hardware;
+    }
+
+    Recommendation recommendation() {
+        return this.recommendation;
+    }
+
+    Status status() {
+        Level level = this.state == null || this.state.level() == null ? null : this.file.level(this.state.level());
+        if (level == null) {
+            return new Status(Kind.OWN, null, false);
+        }
+        return new Status(this.untouched() ? Kind.LEVEL : Kind.CHANGED, level, this.hasNewSettings(level));
+    }
+
+    /** Whether the player's own settings can be brought back. */
+    boolean hasMySettings() {
+        return this.copies.hasMine();
+    }
+
+    /** Whether this start took the lowest level because of a crash. */
+    boolean fellBack() {
+        return this.fellBack;
+    }
+
+    /** Whether the graphics card is another one than at the last choice, and another level is recommended for it. */
+    boolean newCard() {
+        return this.state != null && this.state.card() != null && !this.state.card().equals(this.hardware.card()) && this.recommendation.level() != null
+                && !this.recommendation.level().id().equals(this.state.level());
+    }
+
+    /** Why a level can't be chosen here. */
+    Block blockOf(Level level) {
+        if (level.shaders() && !this.packs.packThere(level.pack())) {
+            return Block.PACK_MISSING;
+        }
+        return level.needsGl43() && !this.hardware.gl43() ? Block.NEEDS_GL43 : Block.NONE;
+    }
+
+    // Switching
+
+    /** The player picks a level. It is kept until they pick another. */
+    Result choose(Level level) {
+        Block block = this.blockOf(level);
+        if (block != Block.NONE) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the level {} can't be chosen here: {}", level.id(), block);
+            return block == Block.PACK_MISSING ? Result.PACK_MISSING : Result.FAILED;
+        }
+        Result result = this.apply(level, State.By.PLAYER, this.hardware.card(), false, false);
+        if (result == Result.DONE) {
+            ShadersCompanion.LOGGER.info("Shaders Companion: the player chose the level {}", level.id());
+        }
+        return result;
+    }
+
+    /** Brings back the settings from before the first switch away from them. */
+    Result chooseMySettings() {
+        SettingsCopy before;
+        SettingsCopy mine;
+        try {
+            mine = this.copies.readMine();
+            before = this.copyNow();
+            this.copies.keep(before);
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: nothing is changed, because the settings can't be copied", e);
+            return Result.NOT_COPIED;
+        }
+        if (mine.shaders() && mine.pack() != null && !this.packs.packThere(mine.pack())) {
+            return Result.PACK_MISSING;
+        }
+        State old = this.state;
+        try {
+            this.put(mine);
+            if (mine.shaders() && mine.pack() != null && this.loader.packOptions() == null) {
+                throw new IOException(mine.pack() + " couldn't be loaded");
+            }
+            this.save(State.own(this.hardware.card()));
+            ShadersCompanion.LOGGER.info("Shaders Companion: the player's own settings are back");
+            return Result.DONE;
+        } catch (IOException | RuntimeException | LinkageError e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: the player's own settings couldn't be set, the present ones stay", e);
+            this.putBack(before, old);
+            return Result.FAILED;
+        }
+    }
+
+    private Result apply(Level level, State.By by, String card, boolean trial, boolean firstStart) {
+        SettingsCopy before;
+        try {
+            before = this.copyNow();
+            // On the first start there is only what the shader loader begins with
+            if (!firstStart) {
+                if (this.status().kind() != Kind.LEVEL) {
+                    this.copies.writeMine(before);
+                }
+                this.copies.keep(before);
+            }
+            if (this.stateUnreadable) {
+                this.stateFile.setAside();
+                this.stateUnreadable = false;
+            }
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: the level {} isn't set, because the present settings can't be copied", level.id(), e);
+            return Result.NOT_COPIED;
+        }
+        State old = this.state;
+        State next = new State(level.id(), by, card, null, trial, trial);
+        try {
+            if (trial) {
+                // Noted first, so that a crash on the way is noticed as well
+                this.save(next);
+            }
+            this.save(next.withApplied(this.set(level)));
+            return Result.DONE;
+        } catch (IOException | RuntimeException | LinkageError e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: the level {} couldn't be set, the settings from before stay", level.id(), e);
+            this.putBack(before, old != null ? old : State.own(this.hardware.card()));
+            return Result.FAILED;
+        }
+    }
+
+    private State.Applied set(Level level) throws IOException {
+        if (!level.shaders()) {
+            this.loader.select(false, this.loader.pack());
+            if (this.loader.shadersOn()) {
+                throw new IOException("the shaders stayed on");
+            }
+            return new State.Applied(false, null, Map.of(), Map.of());
+        }
+        this.loader.select(true, level.pack());
+        if (this.loader.packOptions() == null || !this.loader.shadersOn()) {
+            throw new IOException(level.pack() + " couldn't be loaded");
+        }
+        Map<String, String> wanted = this.wanted(level);
+        if (wanted == null) {
+            throw new IOException(level.pack() + " has no preset called " + level.profile());
+        }
+        level.options().keySet().stream().filter(name -> !wanted.containsKey(name))
+                .forEach(name -> ShadersCompanion.LOGGER.warn("Shaders Companion: level {}: {} has no option called {}, or not with the value {}", level.id(), level.pack(),
+                        name, level.options().get(name)));
+        if (!holds(this.loader.packOptions(), wanted)) {
+            this.loader.setOptions(wanted);
+            if (this.loader.packOptions() == null || !this.loader.shadersOn()) {
+                throw new IOException(level.pack() + " couldn't be loaded with the level's options");
+            }
+            if (!holds(this.loader.packOptions(), wanted)) {
+                ShadersCompanion.LOGGER.warn("Shaders Companion: level {}: {} didn't take every option as the level gives it", level.id(), level.pack());
+            }
+        }
+        return new State.Applied(true, level.pack(), wanted, only(this.packs.read(level.pack()), wanted.keySet()));
+    }
+
+    /** What the level sets in the loaded pack: its preset, with its own options on top. Null if that can't be told now. */
+    private Map<String, String> wanted(Level level) {
+        Map<String, String> now = this.loader.packOptions();
+        if (now == null || !level.pack().equals(this.loader.pack())) {
+            return null;
+        }
+        Map<String, String> wanted = new TreeMap<>();
+        if (level.profile() != null) {
+            Map<String, String> profile = this.loader.profile(level.profile());
+            if (profile == null) {
+                return null;
+            }
+            wanted.putAll(profile);
+        }
+        wanted.putAll(level.options());
+        wanted.keySet().retainAll(now.keySet());
+        // For a switch the shader loader takes nothing but true and false
+        wanted.entrySet().removeIf(option -> isSwitch(now.get(option.getKey())) && !isSwitch(option.getValue()));
+        return wanted;
+    }
+
+    private static boolean isSwitch(String value) {
+        return value.equals("true") || value.equals("false");
+    }
+
+    /** Whether the settings are still what the level has set. Options the level doesn't name don't count. */
+    private boolean untouched() {
+        State.Applied applied = this.state.applied();
+        if (applied == null) {
+            // The game closed while the first choice was being set
+            return this.state.trial();
+        }
+        if (this.loader.shadersOn() != applied.shaders()) {
+            return false;
+        }
+        if (!applied.shaders()) {
+            return true;
+        }
+        if (!applied.pack().equals(this.loader.pack())) {
+            return false;
+        }
+        // Either is enough: an update of the pack can move its defaults, which changes one of the two without the player
+        Map<String, String> now = this.loader.packOptions();
+        if (now != null && holds(now, applied.asked())) {
+            return true;
+        }
+        try {
+            return only(this.packs.read(applied.pack()), applied.asked().keySet()).equals(applied.file());
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the options of {} can't be read, so they count as the player's own", applied.pack(), e);
+            return false;
+        }
+    }
+
+    /** Whether choosing the level again would change something, because the modpack or the shader pack has been updated. */
+    private boolean hasNewSettings(Level level) {
+        State.Applied applied = this.state.applied();
+        if (applied == null) {
+            return false;
+        }
+        if (level.shaders() != applied.shaders()) {
+            return true;
+        }
+        if (!level.shaders()) {
+            return false;
+        }
+        if (!level.pack().equals(applied.pack())) {
+            return this.packs.packThere(level.pack());
+        }
+        Map<String, String> wanted = this.wanted(level);
+        // The second case: the pack's update moved a default the level had relied on
+        return wanted != null && (!wanted.equals(applied.asked()) || this.untouched() && !holds(this.loader.packOptions(), wanted));
+    }
+
+    // Copies
+
+    private SettingsCopy copyNow() throws IOException {
+        Set<String> names = new TreeSet<>();
+        this.file.levels().stream().filter(Level::shaders).forEach(level -> names.add(level.pack()));
+        if (this.loader.pack() != null) {
+            names.add(this.loader.pack());
+        }
+        Map<String, Map<String, String>> options = new LinkedHashMap<>();
+        for (String name : names) {
+            options.put(name, this.packs.read(name));
+        }
+        return new SettingsCopy(this.loader.shadersOn(), this.loader.pack(), options);
+    }
+
+    private void put(SettingsCopy copy) throws IOException {
+        for (Map.Entry<String, Map<String, String>> pack : copy.packs().entrySet()) {
+            this.packs.write(pack.getKey(), pack.getValue());
+        }
+        this.loader.select(copy.shaders(), copy.pack());
+    }
+
+    private void putBack(SettingsCopy copy, State old) {
+        try {
+            this.put(copy);
+        } catch (IOException | RuntimeException | LinkageError e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion: the settings from before couldn't be put back. They are in config/shaderscompanion/levels/copies", e);
+        }
+        if (old != null) {
+            this.remember(old);
+        }
+    }
+
+    private void save(State next) throws IOException {
+        this.stateFile.write(next);
+        this.state = next;
+    }
+
+    /** Saves the state where a failure changes nothing for the player. */
+    private void remember(State next) {
+        this.state = next;
+        try {
+            this.stateFile.write(next);
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the mod's memory can't be saved", e);
+        }
+    }
+
+    /** Whether these options have the wanted values. Options that no longer exist don't count. */
+    private static boolean holds(Map<String, String> options, Map<String, String> wanted) {
+        return wanted.entrySet().stream().allMatch(entry -> !options.containsKey(entry.getKey())
+                || options.get(entry.getKey()).equals(entry.getValue()));
+    }
+
+    private static Map<String, String> only(Map<String, String> options, Set<String> names) {
+        Map<String, String> some = new TreeMap<>();
+        if (options != null) {
+            options.forEach((name, value) -> {
+                if (names.contains(name)) {
+                    some.put(name, value);
+                }
+            });
+        }
+        return some;
+    }
+}

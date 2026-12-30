@@ -1,11 +1,13 @@
 package com.rinkynooble.shaderscompanion.client.pack;
 
+import java.util.HashMap;
+import java.util.Map;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.shaderpack.ShaderPack;
 import net.irisshaders.iris.shaderpack.option.values.OptionValues;
 
 /**
- * On/off options of the shader pack in use that the mod itself acts on (the pack declares them, the mod reads them).
+ * Options of the shader pack in use that the mod itself acts on (the pack declares them, the mod reads them).
  * The shader loader (Iris, or Oculus on 1.20.1) loads the pack again when its options change, so the values read here are
  * the applied ones.
  */
@@ -38,5 +40,18 @@ public final class PackOptions {
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    /** Every option of the pack in use with its value, or null without a pack. */
+    public static Map<String, String> all() {
+        ShaderPack pack = Iris.getCurrentPack().orElse(null);
+        if (pack == null) {
+            return null;
+        }
+        OptionValues values = pack.getShaderPackOptions().getOptionValues();
+        Map<String, String> all = new HashMap<>();
+        values.getOptionSet().getBooleanOptions().keySet().forEach(name -> all.put(name, Boolean.toString(values.getBooleanValueOrDefault(name))));
+        values.getOptionSet().getStringOptions().keySet().forEach(name -> all.put(name, values.getStringValueOrDefault(name)));
+        return all;
     }
 }

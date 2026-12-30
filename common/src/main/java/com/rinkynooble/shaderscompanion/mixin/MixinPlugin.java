@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.mixin;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.BundledPack;
+import com.rinkynooble.shaderscompanion.client.levels.LevelsLaunch;
 import com.rinkynooble.shaderscompanion.platform.Platform;
 import java.util.List;
 import java.util.Set;
@@ -13,11 +14,13 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
  * Logs one line per applied mixin ({@link com.rinkynooble.shaderscompanion.MixinReport}), so a missing frame hook shows
  * up in the log, tells it which mixins should apply (the status command lists those that never did), and applies the
  * mixins into other mods' classes only when that mod is there. Its loading is also the mod's earliest moment at launch,
- * before the shader loader (Iris or Oculus) reads its shader pack: the bundled pack is installed then.
+ * before the shader loader (Iris or Oculus) reads its shader pack: the bundled pack is installed then, and before any
+ * mod writes its settings: the shader levels look then whether the player has some.
  */
 public final class MixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
+        LevelsLaunch.look();
         BundledPack.installEarly();
     }
 
@@ -73,7 +76,7 @@ public final class MixinPlugin implements IMixinConfigPlugin {
             }
             return present;
         }
-        return true;
+        return !mixinName.equals("LevelsStartMixin") || LevelsLaunch.on();
     }
 
     @Override
