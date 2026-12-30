@@ -6,11 +6,13 @@ import com.rinkynooble.shaderscompanion.client.material.EntityMaterials;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
@@ -63,8 +65,8 @@ final class EntityCapture {
     private static final int MAX_LAYERS = 1024;
     private static final int MAX_TYPES = 4096;
 
-    /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer. */
-    record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount) {
+    /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer; whether they cast lamps' shadows. */
+    record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount, boolean casts) {
     }
 
     /**
@@ -80,6 +82,8 @@ final class EntityCapture {
     private final List<Entity> candidates = new ArrayList<>();
     /** What was said of the candidates, when the caller chose them. */
     private final Map<Entity, Placed> places = new IdentityHashMap<>();
+    /** The candidates that cast no lamp's shadow, as the game doesn't draw them this far away. */
+    private final Set<Entity> shadowless = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<BlockEntity> blockCandidates = new ArrayList<>();
     private int currentId;
     private int currentLight;
@@ -127,8 +131,12 @@ final class EntityCapture {
      * nearest first, leaving out the local player in first person. Meant to run after the world is drawn, for the
      * next frame's views: renderers that keep animation state per frame (GeckoLib's share one clock per model) then
      * see the game's own draw first, as without this mod.
+     *
+     * @param beams what stands in the lamps' beams. It is collected from farther away than the views show it, but only while
+     *              the game draws it itself: a small mob ends sooner than a large one, by the Entity Distance in the video
+     *              settings, and its shadow must not stay on the wall without it
      */
-    void collect(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double maxDistance, int maxCount, long budgetNanos) {
+    void collect(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double maxDistance, BoxTest beams, int maxCount, long budgetNanos) {
         this.entitiesDrawn = 0;
         if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
             return;
@@ -136,7 +144,9 @@ final class EntityCapture {
         Vec3 origin = ClientCalls.position(camera);
         Entity cameraEntity = ClientCalls.entity(camera);
         double maxDistanceSq = maxDistance * maxDistance;
+        double beamsDistance = Math.max(maxDistance, LampView.ENTITY_DISTANCE);
         this.candidates.clear();
+        this.shadowless.clear();
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (!shows(entity) || this.gaveUp(entity.getType())) {
                 continue;
@@ -147,11 +157,15 @@ final class EntityCapture {
             double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
             double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y;
             double z = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - origin.z;
-            if (x * x + y * y + z * z > maxDistanceSq) {
-                continue;
-            }
-            if (this.visible(entity, origin, seen)) {
+            double distanceSq = x * x + y * y + z * z;
+            // Known without a lamp too: a flash that comes next frame is drawn with what this one collects
+            boolean casts = entity.shouldRender(origin.x, origin.y, origin.z);
+            if (distanceSq <= maxDistanceSq && this.visible(entity, origin, seen)
+                    || casts && beams != BoxTest.NONE && distanceSq <= beamsDistance * beamsDistance && this.visible(entity, origin, beams)) {
                 this.candidates.add(entity);
+                if (!casts) {
+                    this.shadowless.add(entity);
+                }
             }
         }
         if (this.candidates.isEmpty()) {
@@ -231,12 +245,15 @@ final class EntityCapture {
             for (int i = 0; i < count; i++) {
                 Entity entity = this.candidates.get(i);
                 Placed placed = this.places.get(entity);
+                boolean casts = !this.shadowless.contains(entity);
                 double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
                 double y = Mth.lerp(partialTick, entity.yOld, entity.getY()) - origin.y + (placed == null ? 0.0 : placed.raise());
                 double z = Mth.lerp(partialTick, entity.zOld, entity.getZ()) - origin.z;
+                int[] before = casts ? null : this.vertexCounts();
                 int left = this.reuseOrSkip(entity, x, y, z, System.nanoTime() - start < budgetNanos);
                 if (left != DRAW) {
                     this.entitiesDrawn += left;
+                    this.noShadowSince(before);
                     continue;
                 }
                 this.currentId = ENTITY_ID_BIT | idOf(entityIds, entity);
@@ -250,6 +267,7 @@ final class EntityCapture {
                 } catch (Throwable t) {
                     this.fail(marks, entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), t);
                 }
+                this.noShadowSince(before);
             }
         }
     }
@@ -274,7 +292,7 @@ final class EntityCapture {
         }
         for (EntitySink sink : this.sinkList) {
             sink.drop();
-            sink.out.cutTo(0);
+            sink.out.empty();
         }
         EntityDraw.nextCollection();
         this.entitiesDrawn = 0;
@@ -319,6 +337,7 @@ final class EntityCapture {
         this.failures.clear();
         this.keptLevel = null;
         this.candidates.clear();
+        this.shadowless.clear();
         this.blockCandidates.clear();
     }
 
@@ -465,11 +484,25 @@ final class EntityCapture {
     private int[] markSinks() {
         this.finishVertices();
         this.order.nextEntity();
-        int[] marks = new int[this.sinkList.size()];
-        for (int i = 0; i < marks.length; i++) {
-            marks[i] = this.sinkList.get(i).out.count();
+        return this.vertexCounts();
+    }
+
+    private int[] vertexCounts() {
+        int[] counts = new int[this.sinkList.size()];
+        for (int i = 0; i < counts.length; i++) {
+            counts[i] = this.sinkList.get(i).out.count();
         }
-        return marks;
+        return counts;
+    }
+
+    /** What every sink got since these counts casts no lamp's shadow (null: it does); sinks past them are new and count from 0. */
+    private void noShadowSince(int[] counts) {
+        if (counts == null) {
+            return;
+        }
+        for (int i = 0; i < this.sinkList.size(); i++) {
+            this.sinkList.get(i).out.noShadowFrom(i < counts.length ? counts[i] : 0);
+        }
     }
 
     /** An entity that left a quad unfinished would shift every quad after it. */
@@ -513,7 +546,9 @@ final class EntityCapture {
                     continue;
                 }
                 out.writeTo(target, vertex);
-                batches.add(new Batch(out.type.texture(), kind, vertex, out.count()));
+                GameTexture texture = out.type.texture();
+                int start = vertex;
+                out.eachRun((first, count, casts) -> batches.add(new Batch(texture, out.kind, start + first, count, casts)));
                 vertex += out.count();
             }
         }

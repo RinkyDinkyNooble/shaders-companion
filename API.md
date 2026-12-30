@@ -629,7 +629,7 @@ ivec2 face = ivec2(p[axis] < 0.0 ? 512 : 0, axis * 341);
 bool lit = along / reach <= texelFetch(scLampsShadow, tile + face + ivec2(coord * vec2(512, 341)), 0).r + bias;
 ```
 
-Blocks, mobs, other players and block entities are in it, but no water or glass, whose light passes. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
+Blocks, mobs, other players and block entities are in it, but no water or glass, whose light passes. A mob too far away for the game to draw (its size and the video settings' Entity Distance say when) isn't. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
 
 Config `lights` turns the lamps off.
 

@@ -140,15 +140,9 @@ public final class CubeView {
             int face = (nextFace + i) % 6;
             seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
         }
-        double distance = Config.ENTITY_DISTANCE.get();
-        if (LampView.seen() != BoxTest.NONE) {
-            // What stands in a lamp's beam casts its shadow from farther away than the views show it
-            seen = seen.within(distance).or(LampView.seen());
-            distance = Math.max(distance, LampView.ENTITY_DISTANCE);
-        }
         GlState saved = GlState.capture();
         try {
-            collectEntities(mc, camera, partialTick, seen, distance, terrain);
+            collectEntities(mc, camera, partialTick, seen, LampView.seen(), terrain);
         } finally {
             saved.restore();
         }
@@ -367,23 +361,23 @@ public final class CubeView {
     }
 
     /**
-     * Collects the mobs (within {@code distance}) and block entities the given views can see (boxes relative to the camera)
-     * and uploads them once; the next frame's views then draw them.
+     * Collects the mobs and block entities the given views can see, and those in the lamps' beams (boxes relative to the
+     * camera), and uploads them once; the next frame's views and shadow maps then draw them.
      */
-    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double distance, SodiumTerrain terrain) {
+    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, BoxTest beams, SodiumTerrain terrain) {
         ViewRenderer.clearEntities();
         entitiesDrawn = 0;
         blockEntitiesDrawn = 0;
         entitiesReused = 0;
         entities.begin(mc.level, Config.ENTITY_LOD.get());
-        if (seen == BoxTest.NONE) {
+        if (seen == BoxTest.NONE && beams == BoxTest.NONE) {
             return;
         }
         if (Config.ENTITIES.get()) {
-            entities.collect(mc, camera, partialTick, seen, distance, Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
+            entities.collect(mc, camera, partialTick, seen, Config.ENTITY_DISTANCE.get(), beams, Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
         }
         if (Config.BLOCK_ENTITIES.get()) {
-            entities.collectBlockEntities(mc, camera, partialTick, seen, terrain,
+            entities.collectBlockEntities(mc, camera, partialTick, seen.or(beams), terrain,
                     Config.BLOCK_ENTITY_DISTANCE.get(), Config.MAX_BLOCK_ENTITIES.get(), BLOCK_ENTITY_BUDGET_NANOS);
         }
         entitiesDrawn = entities.entitiesDrawn;

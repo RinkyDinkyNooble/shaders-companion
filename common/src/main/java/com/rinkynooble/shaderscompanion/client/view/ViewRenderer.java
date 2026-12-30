@@ -254,8 +254,8 @@ final class ViewRenderer {
 
     /**
      * Draws a lamp's shadow map into the bound target (viewport and scissor set, its depth cleared): the depth of the chunk
-     * meshes and of the entities the last frame collected, as shares of the lamp's reach. Water and glass let its light
-     * through. The counts of the frame's views stay as they are.
+     * meshes and of the entities the last frame collected that cast shadows, as shares of the lamp's reach. Water and glass
+     * let its light through. The counts of the frame's views stay as they are.
      *
      * @param viewProjection the lamp's matrix for positions relative to it
      * @param seen           what lies in its beam (boxes relative to the camera)
@@ -276,7 +276,7 @@ final class ViewRenderer {
                 Gl.bindVertexArray(entityVertexArray);
                 for (int translucent = 0; translucent <= 1; translucent++) {
                     GL20C.glUniform1i(uShadowTranslucent, translucent);
-                    drawEntityBatches(entityBatches, translucent != 0);
+                    drawEntityBatches(entityBatches, translucent != 0, true);
                 }
             }
         } finally {
@@ -323,21 +323,21 @@ final class ViewRenderer {
         Gl.depthFunc(GL11C.GL_LEQUAL);
         if (mirror && !playerBatches.isEmpty()) {
             Gl.bindVertexArray(playerVertexArray);
-            drawEntityBatches(playerBatches, translucent);
+            drawEntityBatches(playerBatches, translucent, false);
         }
         if (!entityBatches.isEmpty()) {
             entityProgram.setCamera(viewCamera[0] + entityOffset[0], viewCamera[1] + entityOffset[1], viewCamera[2] + entityOffset[2]);
             Gl.bindVertexArray(entityVertexArray);
-            drawEntityBatches(entityBatches, translucent);
+            drawEntityBatches(entityBatches, translucent, false);
         }
         Gl.depthFunc(GL11C.GL_LESS);
     }
 
-    private static void drawEntityBatches(List<EntityCapture.Batch> batches, boolean translucent) {
+    private static void drawEntityBatches(List<EntityCapture.Batch> batches, boolean translucent, boolean shadows) {
         GameTexture bound = null;
         boolean skip = false;
         for (EntityCapture.Batch batch : batches) {
-            if ((batch.kind() == EntityCapture.KIND_TRANSLUCENT) != translucent) {
+            if ((batch.kind() == EntityCapture.KIND_TRANSLUCENT) != translucent || shadows && !batch.casts()) {
                 continue;
             }
             if (!batch.texture().equals(bound)) {

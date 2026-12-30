@@ -1,5 +1,6 @@
 package com.rinkynooble.shaderscompanion.client.view;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteBuffer;
 import net.minecraft.util.Mth;
 import org.lwjgl.system.MemoryUtil;
@@ -35,6 +36,8 @@ final class EntityVertices {
     private final boolean glowing;
     private ByteBuffer data;
     private int count;
+    /** The runs of vertices that cast no lamp's shadow, first to last: where each begins, then where it ends. */
+    private final IntArrayList shadowless = new IntArrayList();
 
     EntityVertices(DrawnType type, int kind) {
         this(type, kind, MemoryUtil.memAlloc(STRIDE * 1024));
@@ -73,6 +76,48 @@ final class EntityVertices {
     /** The memory held, in bytes. */
     long bytes() {
         return this.data == null ? 0L : this.data.capacity();
+    }
+
+    /** Drops every vertex: a new collection starts. */
+    void empty() {
+        this.count = 0;
+        this.shadowless.clear();
+    }
+
+    /** The vertices from this one on cast no lamp's shadow. */
+    void noShadowFrom(int first) {
+        if (this.count == first) {
+            return;
+        }
+        int last = this.shadowless.size() - 1;
+        if (last > 0 && this.shadowless.getInt(last) == first) {
+            this.shadowless.set(last, this.count);
+        } else {
+            this.shadowless.add(first);
+            this.shadowless.add(this.count);
+        }
+    }
+
+    /** Takes a run of vertices that all cast lamps' shadows, or all cast none. */
+    interface Runs {
+        void run(int first, int count, boolean casts);
+    }
+
+    /** All the vertices in their order, in as few runs as they come to. */
+    void eachRun(Runs to) {
+        int at = 0;
+        for (int i = 0; i < this.shadowless.size(); i += 2) {
+            int from = this.shadowless.getInt(i);
+            int end = this.shadowless.getInt(i + 1);
+            if (from > at) {
+                to.run(at, from - at, true);
+            }
+            to.run(from, end - from, false);
+            at = end;
+        }
+        if (this.count > at) {
+            to.run(at, this.count - at, true);
+        }
     }
 
     /** Drops the vertices from this one on. */

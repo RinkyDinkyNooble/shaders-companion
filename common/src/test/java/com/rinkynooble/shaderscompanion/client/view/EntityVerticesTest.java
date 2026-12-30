@@ -43,6 +43,33 @@ class EntityVerticesTest {
         }
     }
 
+    private static List<String> runs(EntityVertices vertices) {
+        List<String> runs = new ArrayList<>();
+        vertices.eachRun((first, count, casts) -> runs.add(first + "+" + count + (casts ? " casts" : "")));
+        return runs;
+    }
+
+    /** What the game doesn't draw casts no lamp's shadow: the views still draw every vertex, in the same order. */
+    @Test
+    void theOnesWithoutAShadowAreRunsOfTheirOwn() {
+        EntityVertices vertices = quads();
+        assertEquals(List.of(), runs(vertices));
+        add(vertices, 0, 1, 2, 3);
+        assertEquals(List.of("0+4 casts"), runs(vertices));
+        vertices.noShadowFrom(4);
+        assertEquals(List.of("0+4 casts"), runs(vertices));
+        add(vertices, 4, 5, 6, 7);
+        vertices.noShadowFrom(4);
+        add(vertices, 8, 9, 10, 11);
+        vertices.noShadowFrom(8);
+        assertEquals(List.of("0+4 casts", "4+8"), runs(vertices));
+        add(vertices, 12, 13, 14, 15);
+        assertEquals(List.of("0+4 casts", "4+8", "12+4 casts"), runs(vertices));
+        vertices.empty();
+        add(vertices, 0, 1, 2, 3);
+        assertEquals(List.of("0+4 casts"), runs(vertices));
+    }
+
     /** Everything a layer holds, as ints. */
     private static int[] all(EntityVertices vertices) {
         int[] out = new int[EntityVertices.ints(vertices.count())];
