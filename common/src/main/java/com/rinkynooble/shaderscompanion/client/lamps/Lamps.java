@@ -24,7 +24,7 @@ import org.joml.Matrix4fc;
  * thread only.
  */
 public final class Lamps {
-    /** A lamp to draw, and how much of its strength it has now. */
+    /** A lamp to draw, and how much of its strength it has now, above 0 to 1. */
     public record Shining(Lamp lamp, float share) {
     }
 
@@ -63,7 +63,7 @@ public final class Lamps {
         double seconds = Math.min(0.1, (now - lastNanos) / 1.0e9);
         lastNanos = now;
         Vec3 at = ClientCalls.position(camera);
-        shining = choice.choose(lamps, at.x, at.y, at.z, seconds).stream().map(one -> new Shining(one.lamp(), one.share())).toList();
+        shining = choice.choose(lamps, at.x, at.y, at.z, seconds);
         if (!config.attachments().isEmpty() || !config.flashes().isEmpty()) {
             Lenses.open(camera, partialTick, view, Frame.projection());
         }
@@ -103,13 +103,9 @@ public final class Lamps {
             return null;
         }
         boolean cone = length >= 1.0e-6;
-        if (!cone) {
-            // It has no direction
-            length = Double.POSITIVE_INFINITY;
-        }
         LampLook look = LampLook.of(cone, light.angle(), light.core(), light.reach(), light.color(), light.strength());
-        return look == null ? null : new Lamp(String.valueOf(light.id()), false, false, light.x(), light.y(), light.z(), (float) (light.dirX() / length),
-                (float) (light.dirY() / length), (float) (light.dirZ() / length), look, false);
+        return look == null ? null : Lamp.at(String.valueOf(light.id()), false, false, new Vec3(light.x(), light.y(), light.z()),
+                new Vec3(light.dirX() / length, light.dirY() / length, light.dirZ() / length), look);
     }
 
     /** Nothing shines, and nothing of the world is kept. */

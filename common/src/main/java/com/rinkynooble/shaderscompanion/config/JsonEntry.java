@@ -103,7 +103,11 @@ public final class JsonEntry {
             this.problem(name + " " + text + " isn't a colour like \"#FFFFFF\"");
             return otherwise;
         }
-        int rgb = Integer.parseInt(text.substring(text.length() - 6), 16);
+        return linear(Integer.parseInt(text.substring(text.length() - 6), 16));
+    }
+
+    /** A colour 0xRRGGBB (sRGB) as linear red, green and blue. */
+    public static float[] linear(int rgb) {
         return new float[]{linear((rgb >> 16 & 255) / 255.0F), linear((rgb >> 8 & 255) / 255.0F), linear((rgb & 255) / 255.0F)};
     }
 

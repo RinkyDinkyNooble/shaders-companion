@@ -151,6 +151,20 @@ public final class CubeView {
         entityLevel = mc.level;
     }
 
+    /** No lamp has shone for a while: where the pack reads none of the views, what was collected for the lamps alone goes. */
+    static void lampsIdle() {
+        if (!feature.linked() && entityLevel != null) {
+            forgetEntities();
+        }
+    }
+
+    private static void forgetEntities() {
+        entities.forget();
+        playerEntities.forget();
+        ViewRenderer.forgetEntities();
+        entityLevel = null;
+    }
+
     /** Draws this frame's faces and mirror view, as far as the pack reads them, and writes their infos. */
     private static void drawViews(Minecraft mc, Camera camera, float partialTick, Matrix4f view, boolean cube, boolean mirrorWanted) throws IllegalAccessException {
         FarViews.viewsRead(true);
@@ -313,10 +327,7 @@ public final class CubeView {
     private static void unlink() {
         unlinkCube();
         MirrorView.stopWithCube();
-        entities.forget();
-        playerEntities.forget();
-        ViewRenderer.forgetEntities();
-        entityLevel = null;
+        forgetEntities();
         collectAfterFrame = false;
     }
 
@@ -377,7 +388,7 @@ public final class CubeView {
             entities.collect(mc, camera, partialTick, seen, Config.ENTITY_DISTANCE.get(), beams, Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
         }
         if (Config.BLOCK_ENTITIES.get()) {
-            entities.collectBlockEntities(mc, camera, partialTick, seen.or(beams), terrain,
+            entities.collectBlockEntities(mc, camera, partialTick, seen, beams, terrain,
                     Config.BLOCK_ENTITY_DISTANCE.get(), Config.MAX_BLOCK_ENTITIES.get(), BLOCK_ENTITY_BUDGET_NANOS);
         }
         entitiesDrawn = entities.entitiesDrawn;

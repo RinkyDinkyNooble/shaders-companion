@@ -14,6 +14,7 @@ import net.minecraftforge.fml.LogicalSide;
  */
 final class TaczShots {
     private static boolean broken;
+    private static boolean failed;
 
     private TaczShots() {
     }
@@ -49,6 +50,12 @@ final class TaczShots {
                 TaczGuns.shot(event.getShooter(), event.getGunItemStack());
             } catch (LinkageError e) {
                 give(e);
+            } catch (RuntimeException e) {
+                // TaCZ plays the shot's sound and animation after this: an odd gun mustn't lose them for its light
+                if (!failed) {
+                    failed = true;
+                    ShadersCompanion.LOGGER.warn("Shaders Companion: no light for the shot of {} (logged once)", event.getGunItemStack(), e);
+                }
             }
         }
     }

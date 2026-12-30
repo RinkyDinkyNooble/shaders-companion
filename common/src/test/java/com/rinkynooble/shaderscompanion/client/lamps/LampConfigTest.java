@@ -112,6 +112,15 @@ class LampConfigTest {
         assertNull(this.read("{ \"taczMuzzleFlashes\": { \"*\": \"none\" } }").flash("tacz:ak47"));
     }
 
+    /** It takes no lamp's place then. */
+    @Test
+    void aLightWithoutStrengthIsOff() throws IOException {
+        LampConfig config = this.read("{ \"lights\": { \"weapon\": { \"strength\": 0 }, \"muzzle\": { \"strength\": 0 } }, \"items\": { \"a:b\": \"weapon\" } }");
+        assertEquals(List.of(), this.settings.problems());
+        assertTrue(config.isEmpty());
+        assertNull(config.flash("tacz:ak47"));
+    }
+
     /** Only shots can be named none or by a star. */
     @Test
     void noStarForItems() throws IOException {

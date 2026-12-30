@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jetbrains.annotations.ApiStatus;
 
 /**
  * Lights other mods hand to Shaders Companion, which a shader pack that reads them (ABZA Shader) draws with shadows and in
@@ -47,6 +48,7 @@ public final class ShadersCompanionLights {
     }
 
     /** A flash that began at {@code nanos} ({@link System#nanoTime}) and is over after {@code seconds}. */
+    @ApiStatus.Internal
     public record Flash(Light light, double seconds, long nanos) {
     }
 
@@ -94,6 +96,7 @@ public final class ShadersCompanionLights {
     }
 
     /** The flashes since the last call, for Shaders Companion. */
+    @ApiStatus.Internal
     public static List<Flash> takeFlashes() {
         List<Flash> flashes = new ArrayList<>();
         FLASHES.drainTo(flashes);
@@ -101,6 +104,7 @@ public final class ShadersCompanionLights {
     }
 
     /** Every source by its id, for Shaders Companion. */
+    @ApiStatus.Internal
     public static Map<String, Source> sources() {
         return SOURCES;
     }

@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.lamps;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.config.JsonEntry;
 import com.rinkynooble.shaderscompanion.config.JsonSettings;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,8 +57,10 @@ record LampConfig(Map<String, LampLook> items, Map<String, LampLook> attachments
                 shining.put(id, null);
             } else if (!looks.containsKey(light)) {
                 group.problem(name + ": there is no light " + light + " in lights; left out");
-            } else {
+            } else if (looks.get(light).strength() > 0.0F) {
                 shining.put(id, looks.get(light));
+            } else if (flashes) {
+                shining.put(id, null);
             }
         }
         return shining;
@@ -68,12 +71,14 @@ record LampConfig(Map<String, LampLook> items, Map<String, LampLook> attachments
         return this.items.isEmpty() && this.attachments.isEmpty();
     }
 
-    /** The items the file names that the game doesn't have. */
+    /** The items and the attachments the file names that the game doesn't have. */
     List<String> notHere(Level level) {
-        if (this.items.isEmpty()) {
-            return List.of();
+        List<String> missing = new ArrayList<>();
+        if (!this.items.isEmpty()) {
+            Set<String> there = BuiltInRegistries.ITEM.keySet().stream().map(Object::toString).collect(Collectors.toSet());
+            this.items.keySet().stream().filter(id -> !there.contains(id)).forEach(id -> missing.add("items: there is no item " + id));
         }
-        Set<String> there = BuiltInRegistries.ITEM.keySet().stream().map(Object::toString).collect(Collectors.toSet());
-        return this.items.keySet().stream().filter(id -> !there.contains(id)).map(id -> "items: there is no item " + id).toList();
+        this.attachments.keySet().stream().filter(id -> !HeldLamps.knownAttachment.test(id)).forEach(id -> missing.add("taczAttachments: TaCZ has no attachment " + id));
+        return missing;
     }
 }

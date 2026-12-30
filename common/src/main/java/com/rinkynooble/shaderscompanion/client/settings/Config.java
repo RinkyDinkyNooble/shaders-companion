@@ -72,7 +72,7 @@ public final class Config {
                 .comment("Furthest entity drawn, in blocks.")
                 .defineInRange("entityDistance", 48, 4, 256);
         MAX_ENTITIES = builder
-                .comment("Most entities drawn per frame, nearest first.")
+                .comment("Most entities drawn per frame, nearest first. Those in the beam of a lamp come on top, as many again at most, so their shadows stay.")
                 .defineInRange("maxEntities", 48, 0, 1024);
         ENTITY_LOD = builder
                 .comment("Redraw far mobs and block entities into the views less often (every 2nd frame from 16 blocks away, every 3rd from 32, every 4th from 48), moving them with their last pose in between. Saves processor time in crowded places; mobs and block entities near you are redrawn every frame.")
@@ -84,7 +84,7 @@ public final class Config {
                 .comment("Furthest block entity drawn, in blocks.")
                 .defineInRange("blockEntityDistance", 24, 4, 128);
         MAX_BLOCK_ENTITIES = builder
-                .comment("Most block entities drawn per frame, nearest first.")
+                .comment("Most block entities drawn per frame, nearest first. Those in the beam of a lamp come on top, as many again at most, so their shadows stay.")
                 .defineInRange("maxBlockEntities", 32, 0, 1024);
         MIRROR = builder
                 .comment("Render the mirror view: the world mirrored in the largest water surfaces, glass walls and mirrors on screen (as many as the shader pack asks for), for sharp reflections that show your own player.")

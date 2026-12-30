@@ -51,7 +51,7 @@ public record LampLook(boolean cone, float angle, float core, float reach, float
         }
         float edge = Math.max(1.0F, Math.min(MOST_ANGLE, angle));
         return new LampLook(cone, edge, Math.max(0.0F, Math.min(edge, core)), Math.max(1.0F, Math.min(cone ? MOST_REACH : MOST_REACH_ROUND, reach)),
-                new float[]{linear(color >> 16 & 255), linear(color >> 8 & 255), linear(color & 255)}, Math.min(MOST_STRENGTH, strength));
+                JsonEntry.linear(color), Math.min(MOST_STRENGTH, strength));
     }
 
     /** The same light, this many times as strong. */
@@ -59,8 +59,8 @@ public record LampLook(boolean cone, float angle, float core, float reach, float
         return new LampLook(this.cone, this.angle, this.core, this.reach, this.color, this.strength * share);
     }
 
-    private static float linear(int srgb) {
-        float value = srgb / 255.0F;
-        return value <= 0.04045F ? value / 12.92F : (float) Math.pow((value + 0.055F) / 1.055F, 2.4F);
+    /** The same light shining all round. */
+    LampLook round() {
+        return this.cone ? new LampLook(false, this.angle, this.core, Math.min(MOST_REACH_ROUND, this.reach), this.color, this.strength) : this;
     }
 }

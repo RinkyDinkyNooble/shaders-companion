@@ -10,7 +10,8 @@ import java.util.Map;
  * Which lamps are drawn: at most {@link #MOST}, as each needs a shadow map. The player's own come first, then the strongest
  * and nearest. One that comes in or gives way to another fades, so none pops; one that is switched off is gone at once.
  * Flashes ({@link Lamp#flash}) are gone before anything could fade: they are drawn at once, the last of the lamps left out
- * for them where there are too many, and back when the flash is over.
+ * for them where there are too many, and back when the flash is over. One that counts next to nothing beside that lamp, a
+ * shot far away, is left out itself.
  */
 final class LampChoice {
     static final int MOST = 4;
@@ -24,13 +25,8 @@ final class LampChoice {
     /** How much more one that is drawn counts than one that isn't, so two alike don't take turns. */
     private static final double KEEP = 1.5;
 
-    /**
-     * A lamp to draw.
-     *
-     * @param share how much of its strength it has now, above 0 to 1
-     */
-    record Chosen(Lamp lamp, float share) {
-    }
+    /** A flash that counts less than this much of a lamp doesn't take its place. */
+    private static final double WORTH_A_LAMP = 0.1;
 
     private record Rated(Lamp lamp, double weight, double inRange) {
     }
@@ -39,7 +35,7 @@ final class LampChoice {
     private Map<String, Double> shares = new HashMap<>();
 
     /** The lamps to draw now, {@code seconds} after the last call. */
-    List<Chosen> choose(List<Lamp> lamps, double cx, double cy, double cz, double seconds) {
+    List<Lamps.Shining> choose(List<Lamp> lamps, double cx, double cy, double cz, double seconds) {
         List<Rated> rated = new ArrayList<>();
         List<Rated> flashes = new ArrayList<>();
         for (Lamp lamp : lamps) {
@@ -56,7 +52,8 @@ final class LampChoice {
         long drawn = rated.stream().filter(one -> this.shares.containsKey(one.lamp.id())).count();
         double step = seconds / FADE_SECONDS;
         Map<String, Double> next = new HashMap<>();
-        List<Chosen> chosen = new ArrayList<>();
+        List<Lamps.Shining> chosen = new ArrayList<>();
+        List<Rated> kept = new ArrayList<>();
         for (int i = 0; i < rated.size(); i++) {
             Rated one = rated.get(i);
             Double had = this.shares.get(one.lamp.id());
@@ -70,15 +67,24 @@ final class LampChoice {
             }
             if (share > 0.0) {
                 next.put(one.lamp.id(), share);
-                chosen.add(new Chosen(one.lamp, (float) (share * one.inRange)));
+                chosen.add(new Lamps.Shining(one.lamp, (float) (share * one.inRange)));
+                kept.add(one);
             }
         }
         this.shares = next;
-        int flashing = Math.min(flashes.size(), MOST_FLASHES);
-        while (chosen.size() > MOST - flashing) {
-            chosen.remove(chosen.size() - 1);
+        List<Lamps.Shining> flashing = new ArrayList<>();
+        for (Rated flash : flashes.subList(0, Math.min(flashes.size(), MOST_FLASHES))) {
+            if (chosen.size() + flashing.size() >= MOST) {
+                int last = chosen.size() - 1;
+                if (flash.weight < WORTH_A_LAMP * kept.get(last).weight) {
+                    break;
+                }
+                chosen.remove(last);
+                kept.remove(last);
+            }
+            flashing.add(new Lamps.Shining(flash.lamp, (float) flash.inRange));
         }
-        flashes.subList(0, flashing).forEach(one -> chosen.add(new Chosen(one.lamp, (float) one.inRange)));
+        chosen.addAll(flashing);
         return chosen;
     }
 

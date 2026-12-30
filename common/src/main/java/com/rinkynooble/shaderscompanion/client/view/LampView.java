@@ -21,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL14C;
 import org.lwjgl.opengl.GL30C;
@@ -52,8 +53,8 @@ public final class LampView {
     private static final double TURN = 15.0;
     /** How far from the camera mobs still cast a lamp's shadow (blocks). */
     static final double ENTITY_DISTANCE = 96.0;
-    /** Frames without a lamp after which the shadow maps' memory is freed. */
-    private static final int IDLE_FRAMES = 120;
+    /** Seconds without a lamp after which the shadow maps' memory is freed: longer than between the shots of a fight. */
+    private static final double IDLE_SECONDS = 30.0;
 
     private static final TextureDemand demand = new TextureDemand();
     private static final Feature feature = new Feature("Lamps", Config.LIGHTS, demand, LampView::unlink);
@@ -64,7 +65,8 @@ public final class LampView {
     private static int framebuffer;
     /** Shadow maps side by side in the texture: 0 (it is one texel), 1 or 2. */
     private static int across;
-    private static int idle;
+    /** When a lamp shone last ({@link System#nanoTime}). */
+    private static long shone;
     private static boolean emptyWritten;
     /** What stands in this frame's beams (boxes relative to the camera), for the entities collected after it. */
     private static BoxTest seen = BoxTest.NONE;
@@ -111,14 +113,14 @@ public final class LampView {
                 write(new float[ROWS * TEXELS * 4], 0);
                 emptyWritten = true;
             }
-            if (across > 0 && ++idle > IDLE_FRAMES) {
+            if (across > 0 && (System.nanoTime() - shone) / 1.0e9 > IDLE_SECONDS) {
                 free();
             }
             return;
         }
-        idle = 0;
         emptyWritten = false;
         long start = System.nanoTime();
+        shone = start;
         GlState saved = GlState.capture();
         try {
             draw(mc, ClientCalls.position(camera), terrain, shining);
@@ -141,40 +143,50 @@ public final class LampView {
         ensureMaps(shining.size() > 1 ? 2 : 1);
         CubeView.placeEntities(mc, camera);
         float[] info = new float[ROWS * TEXELS * 4];
-        List<BoxTest> beams = new ArrayList<>();
+        BoxTest lit = BoxTest.NONE;
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
         ViewRenderer.beginShadows();
         for (int i = 0; i < shining.size(); i++) {
-            Lamp lamp = shining.get(i).lamp();
-            Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z());
+            Lamps.Shining one = shining.get(i);
+            int row = (i + 1) * TEXELS * 4;
             int x = i % across * SIZE;
             int y = i / across * SIZE;
             tile(x, y, SIZE, SIZE);
             GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{1.0F});
-            if (!lamp.look().cone()) {
-                float reach = lamp.look().reach();
-                for (int face = 0; face < 6; face++) {
-                    Matrix4f matrix = face(face, reach);
-                    tile(x + face % 2 * FACE_WIDTH, y + face / 2 * FACE_HEIGHT, FACE_WIDTH, FACE_HEIGHT);
-                    ViewRenderer.drawShadow(matrix, inside(matrix, place, camera), camera, place, terrain, reach);
-                }
-                beams.add(around(place, camera, reach));
-                row(info, (i + 1) * TEXELS * 4, shining.get(i), camera);
-                continue;
-            }
-            double half = Math.toRadians(lamp.look().angle() + MARGIN);
-            Matrix4f axes = axes(lamp);
-            Matrix4f matrix = new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, lamp.look().reach()).mul(axes);
-            ViewRenderer.drawShadow(matrix, beam(axes, half, lamp.look().reach(), place, camera), camera, place, terrain, lamp.look().reach());
-            beams.add(beam(axes, Math.min(half + Math.toRadians(TURN), Math.toRadians(85.0)), lamp.look().reach(), place, camera));
-            row(info, (i + 1) * TEXELS * 4, shining.get(i), axes, (float) Math.tan(half), camera);
+            lit = lit.or(one.lamp().look().cone() ? drawBeam(one, camera, terrain, info, row) : drawRound(one, camera, terrain, info, row, x, y));
         }
         write(info, shining.size());
-        BoxTest all = BoxTest.NONE;
-        for (BoxTest beam : beams) {
-            all = all.or(beam);
+        seen = lit;
+    }
+
+    /** The shadow map of a beam and its row; what stands in the beam now or, as the camera turns, in the next frame. */
+    private static BoxTest drawBeam(Lamps.Shining one, Vec3 camera, SodiumTerrain terrain, float[] info, int row) throws IllegalAccessException {
+        Lamp lamp = one.lamp();
+        Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z());
+        float reach = lamp.look().reach();
+        double half = Math.toRadians(lamp.look().angle() + MARGIN);
+        float tangent = (float) Math.tan(half);
+        Matrix4f axes = axes(lamp);
+        Matrix4f matrix = new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach).mul(axes);
+        ViewRenderer.drawShadow(matrix, inside(matrix, place, camera), camera, place, terrain, reach);
+        row(info, row, one, camera, new Vector3f(axes.m00() / tangent, axes.m10() / tangent, axes.m20() / tangent),
+                new Vector3f(axes.m01() / tangent, axes.m11() / tangent, axes.m21() / tangent), tangent);
+        double wider = Math.min(half + Math.toRadians(TURN), Math.toRadians(85.0));
+        return inside(new Matrix4f().setPerspective((float) (2.0 * wider), 1.0F, NEAR, reach).mul(axes), place, camera);
+    }
+
+    /** The six faces of a lamp that shines all round, in its shadow map at x, y, and its row; what is within its reach. */
+    private static BoxTest drawRound(Lamps.Shining one, Vec3 camera, SodiumTerrain terrain, float[] info, int row, int x, int y) throws IllegalAccessException {
+        Lamp lamp = one.lamp();
+        Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z());
+        float reach = lamp.look().reach();
+        for (int face = 0; face < 6; face++) {
+            Matrix4f matrix = face(face, reach);
+            tile(x + face % 2 * FACE_WIDTH, y + face / 2 * FACE_HEIGHT, FACE_WIDTH, FACE_HEIGHT);
+            ViewRenderer.drawShadow(matrix, inside(matrix, place, camera), camera, place, terrain, reach);
         }
-        seen = all;
+        row(info, row, one, camera, new Vector3f(lamp.flash() ? 1.0F : 0.0F, 0.0F, 0.0F), new Vector3f(), FACE_TANGENT);
+        return around(place, camera, reach);
     }
 
     private static void tile(int x, int y, int width, int height) {
@@ -203,11 +215,6 @@ public final class LampView {
         return new Matrix4f().setLookAt(0.0F, 0.0F, 0.0F, lamp.dx(), lamp.dy(), lamp.dz(), steep ? 1.0F : 0.0F, steep ? 0.0F : 1.0F, 0.0F);
     }
 
-    /** Which boxes, relative to the camera, a beam of this half angle can meet. */
-    private static BoxTest beam(Matrix4f axes, double half, float reach, Vec3 place, Vec3 camera) {
-        return inside(new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach).mul(axes), place, camera);
-    }
-
     /** Which boxes, relative to the camera, what is drawn with this matrix from the lamp's place can meet. */
     private static BoxTest inside(Matrix4f matrix, Vec3 place, Vec3 camera) {
         FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(matrix).translate((float) (camera.x - place.x), (float) (camera.y - place.y),
@@ -226,37 +233,22 @@ public final class LampView {
 
     /**
      * A lamp's row of the info texture: its place relative to the camera and its reach; its direction and the cosine of its
-     * angle; its colour at full strength and the cosine of its core; the directions along the shadow map's x and y, each over
-     * the tangent of the map's half angle, with whether the player holds it before their eyes, and that tangent.
+     * angle; its colour at full strength and the cosine of its core; {@code right} with whether the player holds it before
+     * their eyes, and {@code up} with the tangent of what the map shows. For a beam those are the directions along the shadow
+     * map's x and y, each over that tangent. One that shines all round has no direction, the cosine of 180 degrees for both
+     * angles, and in {@code right} whether it is a flash.
      */
-    private static void row(float[] info, int at, Lamps.Shining one, Matrix4f axes, float tangent, Vec3 camera) {
+    private static void row(float[] info, int at, Lamps.Shining one, Vec3 camera, Vector3f right, Vector3f up, float tangent) {
         Lamp lamp = one.lamp();
+        boolean cone = lamp.look().cone();
         float[] color = lamp.look().color();
         float strength = lamp.look().strength() * one.share();
         float[] row = {
                 (float) (lamp.x() - camera.x), (float) (lamp.y() - camera.y), (float) (lamp.z() - camera.z), lamp.look().reach(),
-                lamp.dx(), lamp.dy(), lamp.dz(), (float) Math.cos(Math.toRadians(lamp.look().angle())),
-                color[0] * strength, color[1] * strength, color[2] * strength, (float) Math.cos(Math.toRadians(lamp.look().core())),
-                axes.m00() / tangent, axes.m10() / tangent, axes.m20() / tangent, lamp.held() ? 1.0F : 0.0F,
-                axes.m01() / tangent, axes.m11() / tangent, axes.m21() / tangent, tangent
-        };
-        System.arraycopy(row, 0, info, at, row.length);
-    }
-
-    /**
-     * The row of a lamp that shines all round: as above, but it has no direction and the cosine of 180 degrees for both angles;
-     * in place of the shadow map's directions whether it is a flash, and the tangent of what a face shows.
-     */
-    private static void row(float[] info, int at, Lamps.Shining one, Vec3 camera) {
-        Lamp lamp = one.lamp();
-        float[] color = lamp.look().color();
-        float strength = lamp.look().strength() * one.share();
-        float[] row = {
-                (float) (lamp.x() - camera.x), (float) (lamp.y() - camera.y), (float) (lamp.z() - camera.z), lamp.look().reach(),
-                0.0F, 0.0F, 0.0F, -1.0F,
-                color[0] * strength, color[1] * strength, color[2] * strength, -1.0F,
-                lamp.flash() ? 1.0F : 0.0F, 0.0F, 0.0F, lamp.held() ? 1.0F : 0.0F,
-                0.0F, 0.0F, 0.0F, FACE_TANGENT
+                lamp.dx(), lamp.dy(), lamp.dz(), cone ? (float) Math.cos(Math.toRadians(lamp.look().angle())) : -1.0F,
+                color[0] * strength, color[1] * strength, color[2] * strength, cone ? (float) Math.cos(Math.toRadians(lamp.look().core())) : -1.0F,
+                right.x, right.y, right.z, lamp.held() ? 1.0F : 0.0F,
+                up.x, up.y, up.z, tangent
         };
         System.arraycopy(row, 0, info, at, row.length);
     }
@@ -303,8 +295,8 @@ public final class LampView {
 
     private static void free() {
         across = 0;
-        idle = 0;
         SHADOW.allocate(1, 1);
+        CubeView.lampsIdle();
     }
 
     /** The info says there are no lamps, not even that they are kept, and the shadow maps' memory goes. */

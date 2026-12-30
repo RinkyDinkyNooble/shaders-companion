@@ -1,6 +1,8 @@
 package com.rinkynooble.shaderscompanion.client.lamps;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -39,6 +41,28 @@ class LensesTest {
         // The point ahead, as far before the eye as it was
         Vector3f moved = new Vector3f(way).mul((ahead.z - lens.z) / way.z).add(lens);
         same(seenAhead, onScreen(world, moved));
+    }
+
+    /** Somebody out of sight turns from south to west: the gun on their right goes from the west to the north of them. */
+    @Test
+    void whoIsOutOfSightTurnsWithTheirGun() {
+        Lenses.Lens lens = new Lenses.Lens(new Vector3f(-0.3F, 1.2F, 0.6F), new Vector3f(0.0F, 0.0F, 1.0F), 5L, 0.0F);
+        Lenses.Lens turned = lens.turnedTo(90.0F);
+        same(new Vector3f(-0.6F, 1.2F, -0.3F), turned.place());
+        same(new Vector3f(-1.0F, 0.0F, 0.0F), turned.way());
+        same(lens.place(), lens.turnedTo(360.0F).place());
+    }
+
+    @Test
+    void theLensOfTheGunBeforeIsntThisOnes() {
+        Lenses.Lens lens = new Lenses.Lens(new Vector3f(), new Vector3f(), 5L, 0.0F);
+        Lenses.Lens same = new Lenses.Lens(new Vector3f(), new Vector3f(), 5L, 0.0F);
+        Lenses.Lens later = new Lenses.Lens(new Vector3f(), new Vector3f(), 60L, 0.0F);
+        assertSame(lens, Lenses.ofGun(lens, same));
+        assertSame(lens, Lenses.ofGun(lens, null));
+        assertSame(later, Lenses.ofGun(lens, later));
+        assertSame(later, Lenses.ofGun(null, later));
+        assertNull(Lenses.ofGun(null, null));
     }
 
     @Test

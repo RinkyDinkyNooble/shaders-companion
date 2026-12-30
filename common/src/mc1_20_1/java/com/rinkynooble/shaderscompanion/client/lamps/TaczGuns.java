@@ -24,6 +24,15 @@ public final class TaczGuns {
     public static void add() {
         if (Platform.INSTANCE.isModLoaded("tacz")) {
             HeldLamps.gunLamp = TaczGuns::attachmentOrNone;
+            HeldLamps.knownAttachment = TaczGuns::known;
+        }
+    }
+
+    private static boolean known(String id) {
+        try {
+            return Tacz.known(id);
+        } catch (LinkageError e) {
+            return true;
         }
     }
 
@@ -78,6 +87,10 @@ public final class TaczGuns {
                 fitted = gun.getBuiltInAttachmentId(stack, AttachmentType.LASER);
             }
             return fitted == null ? null : fitted.toString();
+        }
+
+        static boolean known(String id) {
+            return TimelessAPI.getCommonAttachmentIndex(new ResourceLocation(id)).isPresent();
         }
 
         static String gun(ItemStack stack) {

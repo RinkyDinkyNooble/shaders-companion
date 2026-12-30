@@ -106,9 +106,10 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 - `config/shaderscompanion-lights.json` names the items, and the attachments in the laser slot of TaCZ's guns, that shine while held, and each light's angle, reach, colour and strength. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains the settings.
 - Every shot of a TaCZ gun that shows a muzzle flash lights up what is around for 0.08 seconds; a silenced one doesn't. `taczMuzzleFlashes` in the same file gives a gun another light or none.
 - Other players' lamps and shots are seen too. The server needs nothing.
-- Up to four at once: your own first, then the strongest and nearest.
+- Up to four at once: your own first, then the strongest and nearest. A shot takes the place of the least of them, unless it is far away.
+- `"taczMuzzleFlashes": { "*": "none" }` in the lights file turns the muzzle flashes off, with what their shadows cost.
 - Other mods and KubeJS scripts hand over lights with [`ShadersCompanionLights`](API.md#lights-from-other-mods).
-- `client/lamps` says which lamps shine and where (`HeldLamps`, `Flashes`, `Lenses`), `client/view/LampView` draws their shadow maps, six faces for a lamp that shines all round. `loader/forge`'s `TaczShots` hears the shots. Where a gun's lens and muzzle are comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old.
+- `client/lamps` says which lamps shine and where (`HeldLamps`, `Flashes`; `HandPlace` and `Lenses` for the place), `client/view/LampView` draws their shadow maps, six faces for a lamp that shines all round. `loader/forge`'s `TaczShots` hears the shots. Where a gun's lens and muzzle are comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old; whose gun it is, from whom the game draws just then (`EntityRenderDispatcherMixin`).
 
 ### Fog and clouds
 
@@ -217,7 +218,7 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 |---|---|
 | All drawing | `enabled` (on) |
 | The cube | `faceSize` (pixels per face, 512), `facesPerFrame` (2), `maxDistance` (blocks; 0 = render distance) |
-| What is drawn into the views | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
+| What is drawn into the views, and casts lamps' shadows | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32; of both, those in a lamp's beam come on top, as many again at most), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
 | The mirror view | `mirror` (on), `mirrorScale` (percent of the screen's resolution, 100), `mirrorShadows` (on), `mirrorLod` (on: lower resolution for water or glass that covers little of the screen) |
 | The lattice and light | `lattice` (on), `latticeSize` (64, 128 or 256 blocks; 128), `latticeBudget` (microseconds a frame, 1000), `lightLeakFix` (on) |
 | Materials, liquids, fog, hot air, lamps, clouds | `materials`, `fluids`, `fog`, `heat`, `lights`, `clouds` (all on) |

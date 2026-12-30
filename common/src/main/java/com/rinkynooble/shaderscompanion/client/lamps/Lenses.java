@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -17,25 +17,33 @@ import org.joml.Vector3f;
 /**
  * Where the lenses of the lamps on guns are, and the guns' muzzles. Only the gun's own draw knows ({@link #drawn}, from the mixins into the gun mod),
  * and that comes after the lamps are drawn, so both are a frame old when they are used. The one in the player's own hands is kept
- * as it lies before their eyes and turned with this frame's camera, or the beam would trail behind every turn; another
- * player's is kept by its place beside them. Render thread only.
+ * as it lies before their eyes and turned with this frame's camera, or the beam would trail behind every turn. Another
+ * holder's is kept by its place beside them, also while they are out of sight and their gun isn't drawn: it turns with them
+ * then, so their light doesn't jump as they leave the screen. Render thread only.
  */
 public final class Lenses {
-    /** Frames a lens stays good for without being drawn again. */
+    /** Frames a lens stays good for as it is without being drawn again. */
     private static final int KEEP_FRAMES = 2;
-    /** Farther from a player's place than this, squared, a gun isn't theirs. */
-    private static final double HOLDER_REACH_SQ = 9.0;
+    /** Frames the lens of somebody out of sight is kept for: about a minute. */
+    private static final int FORGET_FRAMES = 3600;
 
     /**
      * A lens.
      *
      * @param place in the player's own hands: before their eyes, as the world is seen; else its place beside its holder
      * @param way   which way it shines, one long, in the same axes
+     * @param frame when it was drawn
+     * @param yaw   which way its holder's body faced then (degrees); of no use for one before the player's own eyes
      */
-    record Lens(Vector3f place, Vector3f way, long frame) {
+    record Lens(Vector3f place, Vector3f way, long frame, float yaw) {
+        /** The same on a holder whose body faces this way now. */
+        Lens turnedTo(float now) {
+            float turn = (float) Math.toRadians(this.yaw - now);
+            return new Lens(new Vector3f(this.place).rotateY(turn), new Vector3f(this.way).rotateY(turn), this.frame, this.yaw);
+        }
     }
 
-    /** The last ones drawn: before the player's own eyes, and in the hands of players seen from outside. */
+    /** The last ones drawn: before the player's own eyes, and in the hands of those seen from outside. */
     private static final class Drawn {
         private Lens own;
         private final Map<UUID, Lens> others = new HashMap<>();
@@ -52,6 +60,8 @@ public final class Lenses {
     private static float partialTick;
     /** Whether the camera looks through the player's own eyes. */
     private static boolean firstPerson;
+    /** Whom the game draws now. */
+    private static Entity drawing;
 
     private Lenses() {
     }
@@ -69,13 +79,15 @@ public final class Lenses {
     /** The world is drawn. */
     static void close() {
         open = false;
-        LAMPS.others.values().removeIf(lens -> !fresh(lens));
-        MUZZLES.others.values().removeIf(lens -> !fresh(lens));
+        drawing = null;
+        LAMPS.others.values().removeIf(lens -> frame - lens.frame > FORGET_FRAMES);
+        MUZZLES.others.values().removeIf(lens -> frame - lens.frame > FORGET_FRAMES);
         frame++;
     }
 
     static void forget() {
         open = false;
+        drawing = null;
         for (Drawn drawn : List.of(LAMPS, MUZZLES)) {
             drawn.own = null;
             drawn.others.clear();
@@ -85,6 +97,11 @@ public final class Lenses {
     /** Whether anybody wants to know of lenses now. */
     public static boolean wanted() {
         return open;
+    }
+
+    /** The game starts to draw this entity: a gun drawn from now on, but for the one before the player's own eyes, is in its hands. */
+    public static void drawing(Entity entity) {
+        drawing = entity;
     }
 
     /**
@@ -109,17 +126,16 @@ public final class Lenses {
         if (inHand) {
             if (firstPerson) {
                 seenAs(place, way, handProjection, projection);
-                drawn.own = new Lens(place, way, frame);
+                drawn.own = new Lens(place, way, frame, 0.0F);
             }
             return;
         }
-        toWorld.transformPosition(place);
-        toWorld.transformDirection(way).normalize();
-        Player holder = holder(place);
-        if (holder != null) {
+        if (drawing instanceof LivingEntity holder) {
+            toWorld.transformPosition(place);
+            toWorld.transformDirection(way).normalize();
             Vec3 at = holder.getPosition(partialTick);
             place.add((float) (camera.x - at.x), (float) (camera.y - at.y), (float) (camera.z - at.z));
-            drawn.others.put(holder.getUUID(), new Lens(place, way, frame));
+            drawn.others.put(holder.getUUID(), new Lens(place, way, frame, bodyYaw(holder, partialTick)));
         }
     }
 
@@ -136,42 +152,34 @@ public final class Lenses {
         }
     }
 
-    /** Whose gun is drawn at this place beside the camera: the nearest player's. */
-    private static Player holder(Vector3f place) {
-        double x = camera.x + place.x;
-        double y = camera.y + place.y;
-        double z = camera.z + place.z;
-        Player nearest = null;
-        double least = HOLDER_REACH_SQ;
-        List<? extends Player> players = Minecraft.getInstance().level == null ? List.of() : Minecraft.getInstance().level.players();
-        for (Player player : players) {
-            Vec3 at = player.getPosition(partialTick);
-            double distance = at.distanceToSqr(x, Math.min(Math.max(y, at.y), at.y + player.getBbHeight()), z);
-            if (distance < least) {
-                least = distance;
-                nearest = player;
-            }
-        }
-        return nearest;
+    private static float bodyYaw(LivingEntity holder, float partialTick) {
+        return Mth.rotLerp(partialTick, holder.yBodyRotO, holder.yBodyRot);
     }
 
     private static boolean fresh(Lens lens) {
         return lens != null && frame - lens.frame <= KEEP_FRAMES;
     }
 
-    /** The lens of the lamp on the gun somebody holds, or its muzzle where it shows no lamp; null while the gun isn't drawn. */
-    static Lens lamp(LivingEntity holder, boolean inEyes) {
-        Lens lens = in(LAMPS, holder, inEyes);
-        return lens != null ? lens : muzzle(holder, inEyes);
+    /** The lens of the lamp on the gun somebody holds, or its muzzle where it shows no lamp; null if it wasn't drawn. */
+    static Lens lamp(LivingEntity holder, boolean inEyes, float partialTick) {
+        return ofGun(in(LAMPS, holder, inEyes, partialTick), muzzle(holder, inEyes, partialTick));
     }
 
-    /** The muzzle of the gun somebody holds; null while it isn't drawn. {@code inEyes}: before the player's own eyes. */
-    static Lens muzzle(LivingEntity holder, boolean inEyes) {
-        return in(MUZZLES, holder, inEyes);
+    /** The lens, unless the muzzle was drawn since: that is of another gun then, which shows no lens. */
+    static Lens ofGun(Lens lens, Lens muzzle) {
+        return lens == null || muzzle != null && muzzle.frame - lens.frame > KEEP_FRAMES ? muzzle : lens;
     }
 
-    private static Lens in(Drawn drawn, LivingEntity holder, boolean inEyes) {
-        Lens lens = inEyes ? drawn.own : drawn.others.get(holder.getUUID());
-        return fresh(lens) ? lens : null;
+    /** The muzzle of the gun somebody holds; null if it wasn't drawn. {@code inEyes}: before the player's own eyes. */
+    static Lens muzzle(LivingEntity holder, boolean inEyes, float partialTick) {
+        return in(MUZZLES, holder, inEyes, partialTick);
+    }
+
+    private static Lens in(Drawn drawn, LivingEntity holder, boolean inEyes, float partialTick) {
+        if (inEyes) {
+            return fresh(drawn.own) ? drawn.own : null;
+        }
+        Lens lens = drawn.others.get(holder.getUUID());
+        return lens == null || fresh(lens) ? lens : lens.turnedTo(bodyYaw(holder, partialTick));
     }
 }

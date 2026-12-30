@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class EntityCaptureTest {
@@ -29,6 +31,19 @@ class EntityCaptureTest {
         assertNotSame(capture.sink(glint), capture.sink(item));
         assertSame(capture.sink(item), capture.sink(item));
         assertEquals(0, capture.sinkCount());
+    }
+
+    /** The nearest, and of the rest what is in a beam (the even ones here), as many again at most. */
+    @Test
+    void whatIsInABeamIsntLeftOut() {
+        List<Integer> few = new ArrayList<>(List.of(1, 2, 3));
+        EntityCapture.cut(few, 3, i -> true);
+        assertEquals(List.of(1, 2, 3), few);
+        List<Integer> many = new ArrayList<>(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
+        EntityCapture.cut(many, 3, i -> i % 2 == 0);
+        assertEquals(List.of(1, 2, 3, 4, 6, 8), many);
+        EntityCapture.cut(many, 2, i -> false);
+        assertEquals(List.of(1, 2), many);
     }
 
     @Test

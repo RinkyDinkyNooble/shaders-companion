@@ -629,7 +629,7 @@ ivec2 face = ivec2(p[axis] < 0.0 ? 512 : 0, axis * 341);
 bool lit = along / reach <= texelFetch(scLampsShadow, tile + face + ivec2(coord * vec2(512, 341)), 0).r + bias;
 ```
 
-Blocks, mobs, other players and block entities are in it, but no water or glass, whose light passes. A mob too far away for the game to draw (its size and the video settings' Entity Distance say when) isn't. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
+Blocks, mobs, other players and block entities (those within `blockEntityDistance` of the camera, 24 blocks) are in it, but no water or glass, whose light passes. A mob too far away for the game to draw (its size and the video settings' Entity Distance say when) isn't. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
 
 Config `lights` turns the lamps off.
 
@@ -651,9 +651,9 @@ Config `lights` turns the lamps off.
 ```
 
 - An item shines in either hand, from the hand along the look.
-- An attachment shines in the laser slot of the gun in the main hand, from the `laser_beam` bone of its model along the bone's -Z, or from the gun's muzzle if it shows none.
-- A shot shines for 0.08 seconds from the gun's muzzle, where TaCZ shows a muzzle flash: not from a silenced gun, nor from one whose display file has no `muzzle_flash`. The flash's `scale` makes the light stronger or weaker (0.6 to 1.6 times). `"*"` stands for every gun that isn't named.
-- `point` shines all round, `cone` one way. A flash is always drawn all round.
+- An attachment shines in the laser slot of the gun in the main hand, from the `laser_beam` bone of its model along the bone's -Z, or from the gun's muzzle if it shows none. With TaCZ 1.2 that holds for the gun before the player's own eyes and for lenses alone: guns seen from outside, and guns without a lens, shine from beside the hand.
+- A shot shines for 0.08 seconds from the gun's muzzle, where TaCZ shows a muzzle flash: not from a silenced gun, nor from one whose display file has no `muzzle_flash`. The flash's `scale` makes the light stronger or weaker (0.6 to 1.6 times). `"*"` stands for every gun that isn't named. With TaCZ 1.2 the light comes from beside the hand instead of the muzzle.
+- `point` shines all round, `cone` one way. A flash is always drawn all round, whatever its light's shape. A light with strength 0 is off.
 - Every player's lamps are seen, as the game tells everyone what the others hold. The server needs nothing.
 
 ### Lights from other mods
@@ -673,7 +673,7 @@ What lights up for a moment, such as a shot or an explosion, is handed over once
 ShadersCompanionLights.flash(x, y, z, 28, 0xFFC27A, 2, 0.08);
 ```
 
-That is the place, the reach, the colour, the strength and the seconds until it is dark. At most two flashes are drawn at once, the player's own first; where four lamps shine already, the least of them make room.
+That is the place, the reach, the colour, the strength and the seconds until it is dark. At most two flashes are drawn at once, the player's own first; where four lamps shine already, the least of them make room, unless the flash is so far away that it counts less than a tenth of such a lamp.
 
 ## Versions
 

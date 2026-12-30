@@ -43,20 +43,21 @@ public final class Flashes {
             this.began = began;
         }
 
-        /** The share of its strength it has now, 0 when it is over. */
-        double share(long now) {
-            if (!this.drawn) {
-                if ((now - this.began) / 1.0e9 > this.seconds + LATE) {
-                    return 0.0;
-                }
+        /** It is drawn from now on, if it wasn't before and doesn't come too late. */
+        void begin(long now) {
+            if (!this.drawn && (now - this.began) / 1.0e9 <= this.seconds + LATE) {
                 this.drawn = true;
                 this.first = now;
             }
-            return Flashes.share((now - this.first) / 1.0e9, this.seconds);
+        }
+
+        /** The share of its strength it has now, 0 when it is over or came too late. */
+        double share(long now) {
+            return this.drawn ? Flashes.share((now - this.first) / 1.0e9, this.seconds) : 0.0;
         }
 
         Lamp lamp(String id, boolean own, Vec3 place, long now) {
-            return new Lamp(id, false, own, place.x, place.y, place.z, 0.0F, 0.0F, 0.0F, this.look.times((float) this.share(now)), true);
+            return Lamp.flash(id, own, place, this.look.times((float) this.share(now)));
         }
     }
 
@@ -98,12 +99,14 @@ public final class Flashes {
                 others.add(new Flash(null, new Vec3(lamp.x(), lamp.y(), lamp.z()), lamp.look(), flash.seconds(), flash.nanos()));
             }
         }
+        shots.values().forEach(flash -> flash.begin(now));
+        others.forEach(flash -> flash.begin(now));
         shots.values().removeIf(flash -> flash.share(now) <= 0.0 || flash.shooter.level() != level);
         others.removeIf(flash -> flash.share(now) <= 0.0);
         for (Flash flash : shots.values()) {
             boolean own = flash.shooter == ClientCalls.entity(camera);
-            Lenses.Lens muzzle = Lenses.muzzle(flash.shooter, own && !camera.isDetached());
-            Vec3 place = HeldLamps.place(level, camera, partialTick, view, flash.shooter, InteractionHand.MAIN_HAND, muzzle).at();
+            Lenses.Lens muzzle = Lenses.muzzle(flash.shooter, HandPlace.throughEyes(camera, flash.shooter, partialTick), partialTick);
+            Vec3 place = HandPlace.of(level, camera, partialTick, view, flash.shooter, InteractionHand.MAIN_HAND, muzzle).at();
             out.add(flash.lamp(flash.shooter.getUUID() + "/shot", own, place, now));
         }
         others.forEach(flash -> out.add(flash.lamp("flash", false, flash.at, now)));

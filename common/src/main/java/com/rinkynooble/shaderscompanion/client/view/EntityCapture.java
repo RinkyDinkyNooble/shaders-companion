@@ -13,6 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.irisshaders.iris.shaderpack.materialmap.NamespacedId;
 import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.minecraft.client.Camera;
@@ -121,7 +122,7 @@ final class EntityCapture {
         this.candidates.add(entity);
         // Never kept or reused: drawn fresh each frame
         this.lod = false;
-        this.drawCandidates(mc, camera, partialTick, 1, Long.MAX_VALUE);
+        this.drawCandidates(mc, camera, partialTick, Long.MAX_VALUE);
         this.mirrorPlayerDrawn = this.entitiesDrawn > 0;
         this.entitiesDrawn = 0;
     }
@@ -172,7 +173,21 @@ final class EntityCapture {
             return;
         }
         this.candidates.sort((a, b) -> Double.compare(a.distanceToSqr(origin), b.distanceToSqr(origin)));
-        this.drawCandidates(mc, camera, partialTick, maxCount, budgetNanos);
+        cut(this.candidates, maxCount, entity -> beams != BoxTest.NONE && !this.shadowless.contains(entity) && this.visible(entity, origin, beams));
+        this.drawCandidates(mc, camera, partialTick, budgetNanos);
+    }
+
+    /**
+     * Leaves the first ones, and of the others those in a beam, as many again at most. The views' faces take turns, so who is
+     * among the first changes from frame to frame: without this the shadows of the last ones would come and go.
+     */
+    static <T> void cut(List<T> nearestFirst, int most, Predicate<T> inBeam) {
+        if (nearestFirst.size() > most) {
+            List<T> rest = nearestFirst.subList(most, nearestFirst.size());
+            List<T> more = rest.stream().filter(inBeam).limit(most).toList();
+            rest.clear();
+            nearestFirst.addAll(more);
+        }
     }
 
     /**
@@ -224,7 +239,7 @@ final class EntityCapture {
             }
         }
         try {
-            this.drawCandidates(mc, camera, partialTick, this.candidates.size(), budgetNanos);
+            this.drawCandidates(mc, camera, partialTick, budgetNanos);
         } finally {
             this.candidates.clear();
             this.places.clear();
@@ -232,18 +247,16 @@ final class EntityCapture {
     }
 
     /**
-     * Draws the first candidates into the sinks, relative to {@code origin}, until the count runs out. Once the time
-     * budget is spent, only kept vertices are copied in (entity LOD).
+     * Draws the candidates into the sinks, relative to the camera. Once the time budget is spent, only kept vertices are
+     * copied in (entity LOD).
      */
-    private void drawCandidates(Minecraft mc, Camera camera, float partialTick, int maxCount, long budgetNanos) {
+    private void drawCandidates(Minecraft mc, Camera camera, float partialTick, long budgetNanos) {
         Object2IntFunction<NamespacedId> entityIds = WorldRenderingSettings.INSTANCE.getEntityIds();
         EntityRenderDispatcher dispatcher = mc.getEntityRenderDispatcher();
         Vec3 origin = ClientCalls.position(camera);
         long start = System.nanoTime();
         try (EntityDraw draw = EntityDraw.begin(mc, this, camera, partialTick)) {
-            int count = Math.min(maxCount, this.candidates.size());
-            for (int i = 0; i < count; i++) {
-                Entity entity = this.candidates.get(i);
+            for (Entity entity : this.candidates) {
                 Placed placed = this.places.get(entity);
                 boolean casts = !this.shadowless.contains(entity);
                 double x = Mth.lerp(partialTick, entity.xOld, entity.getX()) - origin.x;
@@ -388,9 +401,10 @@ final class EntityCapture {
 
     /**
      * Draws the block entities (chests, signs, modded machines) of the built terrain within range that a view can see
-     * ({@code seen}, boxes relative to the camera), nearest first, until the count or the time budget runs out.
+     * ({@code seen}, boxes relative to the camera) or that stand in a lamp's beam, nearest first, until the count
+     * ({@link #cut}) or the time budget runs out.
      */
-    void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, SodiumTerrain terrain,
+    void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, BoxTest beams, SodiumTerrain terrain,
                               double maxDistance, int maxCount, long budgetNanos) {
         if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
             return;
@@ -398,16 +412,16 @@ final class EntityCapture {
         Vec3 origin = ClientCalls.position(camera);
         double maxDistanceSq = maxDistance * maxDistance;
         this.blockCandidates.clear();
-        terrain.blockEntities(origin, seen, maxDistanceSq, blockEntities -> this.addBlockEntities(blockEntities, origin, seen, maxDistanceSq));
+        BoxTest either = seen.or(beams);
+        terrain.blockEntities(origin, either, maxDistanceSq, blockEntities -> this.addBlockEntities(blockEntities, origin, either, maxDistanceSq));
         if (this.blockCandidates.isEmpty()) {
             return;
         }
         this.blockCandidates.sort((a, b) -> Double.compare(a.getBlockPos().distToCenterSqr(origin), b.getBlockPos().distToCenterSqr(origin)));
+        cut(this.blockCandidates, maxCount, blockEntity -> visible(blockEntity, origin, beams));
         long start = System.nanoTime();
-        int count = Math.min(maxCount, this.blockCandidates.size());
         try (EntityDraw draw = EntityDraw.begin(mc, this, camera, partialTick)) {
-            for (int i = 0; i < count; i++) {
-                BlockEntity blockEntity = this.blockCandidates.get(i);
+            for (BlockEntity blockEntity : this.blockCandidates) {
                 double x = blockEntity.getBlockPos().getX() - origin.x;
                 double y = blockEntity.getBlockPos().getY() - origin.y;
                 double z = blockEntity.getBlockPos().getZ() - origin.z;
@@ -445,10 +459,18 @@ final class EntityCapture {
             if ((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5) > maxDistanceSq) {
                 continue;
             }
-            if (seen.visible(x - 1.0, y - 1.0, z - 1.0, x + 2.0, y + 2.0, z + 2.0)) {
+            if (visible(blockEntity, origin, seen)) {
                 this.blockCandidates.add(blockEntity);
             }
         }
+    }
+
+    /** Whether a view can see the block entity, which may be larger than its block. */
+    private static boolean visible(BlockEntity blockEntity, Vec3 origin, BoxTest seen) {
+        double x = blockEntity.getBlockPos().getX() - origin.x;
+        double y = blockEntity.getBlockPos().getY() - origin.y;
+        double z = blockEntity.getBlockPos().getZ() - origin.z;
+        return seen.visible(x - 1.0, y - 1.0, z - 1.0, x + 2.0, y + 2.0, z + 2.0);
     }
 
     /** Whether drawing this entity or block entity type failed often enough to leave it out. */
