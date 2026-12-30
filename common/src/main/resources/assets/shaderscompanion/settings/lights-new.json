@@ -1,5 +1,6 @@
 // Your lights, for a shader pack that draws Shaders Companion's lamps (ABZA Shader).
-// They shine from what players hold: an item in either hand, or a TaCZ gun with an attachment in its laser slot.
+// They shine from what players hold: an item in either hand, or a TaCZ gun with an attachment in its laser slot. The shots
+// of TaCZ's guns light up what is around as well, without a word in this file.
 //
 // The settings and the built-in lights are explained in shaderscompanion/lights-defaults.json (written again at every start).
 // The file is read again when you save it. The chat says what is wrong with it; /shaderscompanion lights status lists
@@ -9,6 +10,9 @@
 //   "lights": { "wide": { "angle": 40, "core": 20, "reach": 20, "color": "#FFD27F" } },
 //   "items": { "minecraft:torch": "wide" },
 //   "taczAttachments": { "tacz:laser_nightstick": "weapon" }
+// Muzzle flashes half as strong, and none for the M249:
+//   "lights": { "muzzle": { "strength": 1.0 } },
+//   "taczMuzzleFlashes": { "tacz:m249": "none" }
 {
   "format": 1,
   "lights": {
@@ -16,5 +20,7 @@
   "items": {
   },
   "taczAttachments": {
+  },
+  "taczMuzzleFlashes": {
   }
 }

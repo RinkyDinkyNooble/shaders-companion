@@ -15,7 +15,11 @@ class LampChoiceTest {
     private final LampChoice choice = new LampChoice();
 
     private static Lamp lamp(String id, boolean own, double x) {
-        return new Lamp(id, own, own, x, 0.0, 0.0, 1.0F, 0.0F, 0.0F, LampLook.PLAIN);
+        return new Lamp(id, own, own, x, 0.0, 0.0, 1.0F, 0.0F, 0.0F, LampLook.PLAIN, false);
+    }
+
+    private static Lamp flash(String id, boolean own, double x) {
+        return new Lamp(id, false, own, x, 0.0, 0.0, 0.0F, 0.0F, 0.0F, LampLook.PLAIN, true);
     }
 
     private List<LampChoice.Chosen> after(double seconds, List<Lamp> lamps) {
@@ -88,6 +92,30 @@ class LampChoiceTest {
             lamps.set(3, lamp("a", false, i % 2 == 0 ? 41.0 : 40.0));
             assertEquals(first, ids(this.after(0.1, lamps)));
         }
+    }
+
+    @Test
+    void aFlashIsThereAtOnceAndGoneAtOnce() {
+        List<Lamp> lamps = row(4);
+        lamps.set(3, lamp("own", true, 0.3));
+        this.after(1.0, lamps);
+        List<Lamp> flashing = new ArrayList<>(lamps);
+        flashing.add(flash("shot", true, 1.0));
+        List<LampChoice.Chosen> chosen = this.after(FRAME, flashing);
+        // In place of the lamp that counts least
+        assertEquals(Set.of("own", "other0", "other1", "shot"), ids(chosen));
+        chosen.forEach(one -> assertEquals(1.0F, one.share(), 1.0e-5F));
+        chosen = this.after(FRAME, lamps);
+        assertEquals(Set.of("own", "other0", "other1", "other2"), ids(chosen));
+        chosen.forEach(one -> assertEquals(1.0F, one.share(), 1.0e-5F));
+    }
+
+    @Test
+    void ofManyFlashesTheOwnAndTheNearest() {
+        List<Lamp> lamps = row(4);
+        this.after(1.0, lamps);
+        lamps.addAll(List.of(flash("far", false, 30.0), flash("near", false, 8.0), flash("mine", true, 1.0)));
+        assertEquals(Set.of("other0", "other1", "mine", "near"), ids(this.after(FRAME, lamps)));
     }
 
     @Test

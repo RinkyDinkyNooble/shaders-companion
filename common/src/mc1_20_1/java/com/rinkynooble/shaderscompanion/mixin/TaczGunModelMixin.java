@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * still set. Only the gun's own parts can be in it, as TaCZ empties it before it draws the gun. Applied only to TaCZ 1.1
  * ({@code MixinPlugin}): 1.2 draws the gun into the hand's own buffers.
  * <p>
- * Also says where the muzzle of a gun with a lamp is, for a gun that doesn't show the lamp itself ({@link TaczLensMixin}).
+ * Also says where the gun's muzzle is, for the light of its flash, and for a lamp the gun doesn't show ({@link TaczLensMixin}).
  */
 @Mixin(value = BedrockGunModel.class, remap = false)
 public abstract class TaczGunModelMixin {

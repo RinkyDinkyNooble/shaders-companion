@@ -54,6 +54,7 @@ final class ForgeClient {
         event.enqueueWork(SuperbWarfareRotors::add);
         event.enqueueWork(HeatMods::add);
         event.enqueueWork(TaczGuns::add);
+        event.enqueueWork(TaczShots::add);
     }
 
     private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {

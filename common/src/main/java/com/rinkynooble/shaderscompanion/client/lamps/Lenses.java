@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -14,8 +15,8 @@ import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
 /**
- * Where the lenses of the lamps on guns are. Only the gun's own draw knows ({@link #drawn}, from the mixins into the gun mod),
- * and that comes after the lamps are drawn, so a lens is a frame old when it is used. The one in the player's own hands is kept
+ * Where the lenses of the lamps on guns are, and the guns' muzzles. Only the gun's own draw knows ({@link #drawn}, from the mixins into the gun mod),
+ * and that comes after the lamps are drawn, so both are a frame old when they are used. The one in the player's own hands is kept
  * as it lies before their eyes and turned with this frame's camera, or the beam would trail behind every turn; another
  * player's is kept by its place beside them. Render thread only.
  */
@@ -31,13 +32,19 @@ public final class Lenses {
      * @param place in the player's own hands: before their eyes, as the world is seen; else its place beside its holder
      * @param way   which way it shines, one long, in the same axes
      */
-    record Lens(Vector3f place, Vector3f way, boolean muzzle, long frame) {
+    record Lens(Vector3f place, Vector3f way, long frame) {
     }
 
-    private static Lens own;
-    private static final Map<UUID, Lens> others = new HashMap<>();
+    /** The last ones drawn: before the player's own eyes, and in the hands of players seen from outside. */
+    private static final class Drawn {
+        private Lens own;
+        private final Map<UUID, Lens> others = new HashMap<>();
+    }
+
+    private static final Drawn LAMPS = new Drawn();
+    private static final Drawn MUZZLES = new Drawn();
     private static long frame;
-    /** While the world is drawn, and a lamp on a gun is asked for: a gun in a menu has no place in the world. */
+    /** While the world is drawn, and lamps or muzzle flashes are wanted: a gun in a menu has no place in the world. */
     private static boolean open;
     private static Matrix4f projection = new Matrix4f();
     private static Matrix4f toWorld = new Matrix4f();
@@ -62,14 +69,17 @@ public final class Lenses {
     /** The world is drawn. */
     static void close() {
         open = false;
-        others.values().removeIf(lens -> frame - lens.frame > KEEP_FRAMES);
+        LAMPS.others.values().removeIf(lens -> !fresh(lens));
+        MUZZLES.others.values().removeIf(lens -> !fresh(lens));
         frame++;
     }
 
     static void forget() {
         open = false;
-        own = null;
-        others.clear();
+        for (Drawn drawn : List.of(LAMPS, MUZZLES)) {
+            drawn.own = null;
+            drawn.others.clear();
+        }
     }
 
     /** Whether anybody wants to know of lenses now. */
@@ -78,12 +88,12 @@ public final class Lenses {
     }
 
     /**
-     * A gun with a lamp is drawn into the world.
+     * A gun is drawn into the world.
      *
-     * @param pose           the lens as it is drawn, in the space before the camera; it shines along its -Z
+     * @param pose           the lens or the muzzle as it is drawn, in the space before the camera; it shines along its -Z
      * @param inHand         whether this is the gun before the player's own eyes
      * @param handProjection what that gun is drawn with
-     * @param muzzle         whether this is the gun's muzzle, for a lamp that isn't drawn
+     * @param muzzle         whether this is the gun's muzzle, not its lamp's lens
      */
     public static void drawn(Matrix4fc pose, boolean inHand, Matrix4fc handProjection, boolean muzzle) {
         if (!open) {
@@ -95,26 +105,22 @@ public final class Lenses {
             return;
         }
         way.normalize();
+        Drawn drawn = muzzle ? MUZZLES : LAMPS;
         if (inHand) {
-            if (firstPerson && better(own, muzzle)) {
+            if (firstPerson) {
                 seenAs(place, way, handProjection, projection);
-                own = new Lens(place, way, muzzle, frame);
+                drawn.own = new Lens(place, way, frame);
             }
             return;
         }
         toWorld.transformPosition(place);
         toWorld.transformDirection(way).normalize();
         Player holder = holder(place);
-        if (holder != null && better(others.get(holder.getUUID()), muzzle)) {
+        if (holder != null) {
             Vec3 at = holder.getPosition(partialTick);
             place.add((float) (camera.x - at.x), (float) (camera.y - at.y), (float) (camera.z - at.z));
-            others.put(holder.getUUID(), new Lens(place, way, muzzle, frame));
+            drawn.others.put(holder.getUUID(), new Lens(place, way, frame));
         }
-    }
-
-    /** Whether this frame's lens stands in place of what there is: a muzzle never in that of a real lens of the same frame. */
-    private static boolean better(Lens there, boolean muzzle) {
-        return there == null || there.frame != frame || there.muzzle || !muzzle;
     }
 
     /**
@@ -149,14 +155,23 @@ public final class Lenses {
         return nearest;
     }
 
-    /** The lens before the player's own eyes, or null. */
-    static Lens own() {
-        return own != null && frame - own.frame <= KEEP_FRAMES ? own : null;
+    private static boolean fresh(Lens lens) {
+        return lens != null && frame - lens.frame <= KEEP_FRAMES;
     }
 
-    /** The lens of the gun a player is seen to hold, or null. */
-    static Lens of(Player player) {
-        Lens lens = others.get(player.getUUID());
-        return lens != null && frame - lens.frame <= KEEP_FRAMES ? lens : null;
+    /** The lens of the lamp on the gun somebody holds, or its muzzle where it shows no lamp; null while the gun isn't drawn. */
+    static Lens lamp(LivingEntity holder, boolean inEyes) {
+        Lens lens = in(LAMPS, holder, inEyes);
+        return lens != null ? lens : muzzle(holder, inEyes);
+    }
+
+    /** The muzzle of the gun somebody holds; null while it isn't drawn. {@code inEyes}: before the player's own eyes. */
+    static Lens muzzle(LivingEntity holder, boolean inEyes) {
+        return in(MUZZLES, holder, inEyes);
+    }
+
+    private static Lens in(Drawn drawn, LivingEntity holder, boolean inEyes) {
+        Lens lens = inEyes ? drawn.own : drawn.others.get(holder.getUUID());
+        return fresh(lens) ? lens : null;
     }
 }

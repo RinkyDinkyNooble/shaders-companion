@@ -1,8 +1,11 @@
 package com.rinkynooble.shaderscompanion.api;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -15,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * ShadersCompanionLights.register("mymod:lamps", partialTick -> List.of(
  *         ShadersCompanionLights.cone("mymod:lamps/1", x, y, z, dx, dy, dz, 25, 12, 32, 0xFFF2BF, 1)));
  * }</pre>
+ * What lights up for a moment, such as a shot or an explosion, is handed over once with {@link #flash}.
+ * <p>
  * From KubeJS: {@code Java.loadClass('com.rinkynooble.shaderscompanion.api.ShadersCompanionLights')}.
  */
 public final class ShadersCompanionLights {
@@ -33,7 +38,7 @@ public final class ShadersCompanionLights {
      * @param dirX     the way it shines, of any length; 0, 0, 0 for a light that shines all round
      * @param angle    degrees from the beam's middle to its edge (1 to 75)
      * @param core     degrees from the middle to where it begins to fade
-     * @param reach    blocks (1 to 256)
+     * @param reach    blocks (1 to 256; to 64 for a light that shines all round)
      * @param color    0xRRGGBB
      * @param strength 1 is a normal lamp
      */
@@ -41,7 +46,14 @@ public final class ShadersCompanionLights {
                         float strength) {
     }
 
+    /** A flash that began at {@code nanos} ({@link System#nanoTime}) and is over after {@code seconds}. */
+    public record Flash(Light light, double seconds, long nanos) {
+    }
+
     private static final Map<String, Source> SOURCES = new ConcurrentHashMap<>();
+    /** Those since the last frame. Where nobody draws them the newest stay, too old by the time somebody does. */
+    private static final BlockingQueue<Flash> FLASHES = new ArrayBlockingQueue<>(64);
+    private static final double LONGEST_FLASH = 5.0;
 
     private ShadersCompanionLights() {
     }
@@ -61,9 +73,31 @@ public final class ShadersCompanionLights {
         return new Light(id, x, y, z, dirX, dirY, dirZ, angle, core, reach, color, strength);
     }
 
-    /** A light that shines all round. Not drawn yet. */
+    /** A light that shines all round. Its shadows cost up to six times a cone's. */
     public static Light point(String id, double x, double y, double z, float reach, int color, float strength) {
         return new Light(id, x, y, z, 0.0, 0.0, 0.0, 180.0F, 180.0F, reach, color, strength);
+    }
+
+    /**
+     * Lights up a place once: at full strength at first, then less and less until it is dark after {@code seconds} (5 at most).
+     * A gun's shot takes about 0.08. From any thread.
+     */
+    public static void flash(double x, double y, double z, float reach, int color, float strength, double seconds) {
+        if (seconds > 0.0) {
+            long now = System.nanoTime();
+            Flash flash = new Flash(point("flash", x, y, z, reach, color, strength), Math.min(LONGEST_FLASH, seconds), now);
+            if (!FLASHES.offer(flash)) {
+                FLASHES.poll();
+                FLASHES.offer(flash);
+            }
+        }
+    }
+
+    /** The flashes since the last call, for Shaders Companion. */
+    public static List<Flash> takeFlashes() {
+        List<Flash> flashes = new ArrayList<>();
+        FLASHES.drainTo(flashes);
+        return flashes;
     }
 
     /** Every source by its id, for Shaders Companion. */

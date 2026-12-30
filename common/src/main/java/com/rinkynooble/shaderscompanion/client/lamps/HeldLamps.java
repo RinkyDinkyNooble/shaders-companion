@@ -10,7 +10,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -72,24 +74,35 @@ public final class HeldLamps {
                     look = attachment == null ? null : config.attachments().get(attachment);
                     gun = look != null;
                 }
-                if (look != null && look.cone()) {
-                    out.add(lamp(level, camera, eye, partialTick, view, player, hand, look, gun));
+                if (look != null) {
+                    boolean own = player == ClientCalls.entity(camera);
+                    boolean inEyes = own && !camera.isDetached();
+                    Place at = place(level, camera, partialTick, view, player, hand, gun ? Lenses.lamp(player, inEyes) : null);
+                    boolean cone = look.cone();
+                    out.add(new Lamp(player.getUUID() + (hand == InteractionHand.MAIN_HAND ? "/main" : "/off"), inEyes, own, at.at.x, at.at.y, at.at.z,
+                            cone ? (float) at.way.x : 0.0F, cone ? (float) at.way.y : 0.0F, cone ? (float) at.way.z : 0.0F, look, false));
                 }
             }
         }
     }
 
-    private static Lamp lamp(ClientLevel level, Camera camera, Vec3 eye, float partialTick, Matrix4fc view, Player player, InteractionHand hand, LampLook look, boolean gun) {
-        boolean own = player == ClientCalls.entity(camera);
-        boolean inEyes = own && !camera.isDetached();
-        // 1 on the player's right
-        float side = (player.getMainArm() == HumanoidArm.RIGHT) == (hand == InteractionHand.MAIN_HAND) ? 1.0F : -1.0F;
+    /** Where a light in somebody's hand is in the world, and the way it points, one long. */
+    record Place(Vec3 at, Vec3 way) {
+    }
+
+    /**
+     * Where the light in a hand is now: at the lens or the muzzle of the gun there, as {@link Lenses} has it, else (null) beside
+     * the hand, pointing where its holder looks. Before a wall it would stick into.
+     */
+    static Place place(ClientLevel level, Camera camera, float partialTick, Matrix4fc view, LivingEntity holder, InteractionHand hand, Lenses.Lens lens) {
+        // 1 on the holder's right
+        float side = (holder.getMainArm() == HumanoidArm.RIGHT) == (hand == InteractionHand.MAIN_HAND) ? 1.0F : -1.0F;
+        Vec3 eye = ClientCalls.position(camera);
         Vec3 from;
         Vec3 place;
         Vec3 way;
-        if (inEyes) {
+        if (holder == ClientCalls.entity(camera) && !camera.isDetached()) {
             from = eye;
-            Lenses.Lens lens = gun ? Lenses.own() : null;
             if (lens != null) {
                 Matrix4f toWorld = new Matrix4f(view).invert();
                 Vector3f at = toWorld.transformPosition(new Vector3f(lens.place()));
@@ -103,35 +116,31 @@ public final class HeldLamps {
                 way = eye.add(ahead.x() * MEETS, ahead.y() * MEETS, ahead.z() * MEETS).subtract(place);
             }
         } else {
-            from = player.getEyePosition(partialTick);
-            Lenses.Lens lens = gun ? Lenses.of(player) : null;
+            from = holder.getEyePosition(partialTick);
             if (lens != null) {
-                Vec3 at = player.getPosition(partialTick);
+                Vec3 at = holder.getPosition(partialTick);
                 place = at.add(lens.place().x, lens.place().y, lens.place().z);
                 way = new Vec3(lens.way().x, lens.way().y, lens.way().z);
             } else {
-                Vec3 ahead = player.getViewVector(partialTick);
-                double yaw = Math.toRadians(Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot));
-                double down = BODY_DOWN * player.getEyeHeight() / 1.62;
+                Vec3 ahead = holder.getViewVector(partialTick);
+                double yaw = Math.toRadians(Mth.rotLerp(partialTick, holder.yBodyRotO, holder.yBodyRot));
+                double down = BODY_DOWN * holder.getEyeHeight() / 1.62;
                 place = from.add(-Math.cos(yaw) * side * SIDE, -down, -Math.sin(yaw) * side * SIDE).add(ahead.scale(BODY_AHEAD));
                 way = from.add(ahead.scale(MEETS)).subtract(place);
             }
         }
-        way = way.normalize();
-        place = beforeWall(level, player, from, place);
-        return new Lamp(player.getUUID() + (hand == InteractionHand.MAIN_HAND ? "/main" : "/off"), inEyes, own, place.x, place.y, place.z, (float) way.x, (float) way.y,
-                (float) way.z, look);
+        return new Place(beforeWall(level, holder, from, place), way.normalize());
     }
 
     /** A lamp's place, or one before the wall that stands between it and its holder's eyes: behind that, its light would start inside or past it. */
-    private static Vec3 beforeWall(ClientLevel level, Player player, Vec3 eye, Vec3 place) {
+    private static Vec3 beforeWall(ClientLevel level, Entity holder, Vec3 eye, Vec3 place) {
         Vec3 out = place.subtract(eye);
         double length = out.length();
         if (length < 1.0e-3) {
             return place;
         }
         Vec3 past = place.add(out.scale(OFF_WALL / length));
-        BlockHitResult hit = level.clip(new ClipContext(eye, past, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player));
+        BlockHitResult hit = level.clip(new ClipContext(eye, past, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, holder));
         if (hit.getType() == HitResult.Type.MISS) {
             return place;
         }

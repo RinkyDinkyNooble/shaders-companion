@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.client.lamps;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.client.settings.SettingsText;
@@ -83,8 +84,38 @@ class LampConfigTest {
     }
 
     @Test
-    void pointsArentDrawnYet() throws IOException {
-        this.read("{ \"lights\": { \"x\": { \"shape\": \"point\" } } }");
-        this.oneProblem("aren't drawn yet");
+    void allRound() throws IOException {
+        LampLook lantern = this.read("{ \"lights\": { \"x\": { \"shape\": \"point\", \"reach\": 30 } }, \"items\": { \"a:b\": \"x\" } }").items().get("a:b");
+        assertEquals("false 30.0", lantern.cone() + " " + lantern.reach());
+        assertEquals(List.of(), this.settings.problems());
+        assertEquals(64.0F, this.read("{ \"lights\": { \"x\": { \"shape\": \"point\", \"reach\": 200 } }, \"items\": { \"a:b\": \"x\" } }").items().get("a:b").reach());
+        this.oneProblem("reach 200.0 is outside");
+    }
+
+    @Test
+    void everyGunFlashesByItself() throws IOException {
+        LampLook muzzle = this.read("").flash("tacz:ak47");
+        assertEquals("false 20.0 2.0", muzzle.cone() + " " + muzzle.reach() + " " + muzzle.strength());
+    }
+
+    @Test
+    void flashesByGun() throws IOException {
+        LampConfig config = this.read("""
+                {
+                  "lights": { "muzzle": { "strength": 1.0 }, "small": { "shape": "point", "reach": 8 } },
+                  "taczMuzzleFlashes": { "tacz:m249": "none", "tacz:glock_17": "small" }
+                }""");
+        assertEquals(List.of(), this.settings.problems());
+        assertNull(config.flash("tacz:m249"));
+        assertEquals(8.0F, config.flash("tacz:glock_17").reach());
+        assertEquals("20.0 1.0", config.flash("tacz:ak47").reach() + " " + config.flash("tacz:ak47").strength());
+        assertNull(this.read("{ \"taczMuzzleFlashes\": { \"*\": \"none\" } }").flash("tacz:ak47"));
+    }
+
+    /** Only shots can be named none or by a star. */
+    @Test
+    void noStarForItems() throws IOException {
+        assertTrue(this.read("{ \"items\": { \"*\": \"weapon\" } }").isEmpty());
+        this.oneProblem("* isn't an id");
     }
 }

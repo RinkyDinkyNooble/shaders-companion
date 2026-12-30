@@ -6,14 +6,15 @@
 
   // Lights by name, for items and taczAttachments below. A light of the same name in your file takes the place of the one
   // here; what it leaves out stays as it is here. You can add as many as you like.
-  //   shape: cone (a beam). point (all round) isn't drawn yet.
-  //   angle: degrees from the beam's middle to its edge (1 to 75).
-  //   core: degrees from the middle to where the beam starts to fade (0 to angle).
-  //   reach: how far it shines, in blocks (1 to 256).
+  //   shape: cone (a beam) or point (all round; its shadows cost up to six times a beam's).
+  //   angle: degrees from the beam's middle to its edge (1 to 75). For a cone.
+  //   core: degrees from the middle to where the beam starts to fade (0 to angle). For a cone.
+  //   reach: how far it shines, in blocks (1 to 256, a point to 64).
   //   color: its colour. strength: 1 is normal (0 to 100).
   "lights": {
     "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 },
-    "weapon": { "shape": "cone", "angle": 14, "core": 6, "reach": 96, "color": "#FFF2BF", "strength": 1.0 }
+    "weapon": { "shape": "cone", "angle": 14, "core": 6, "reach": 96, "color": "#FFF2BF", "strength": 1.0 },
+    "muzzle": { "shape": "point", "reach": 20, "color": "#FFC27A", "strength": 2.0 }
   },
 
   // Which items shine while a player holds them in either hand: the item's id and the name of its light.
@@ -23,5 +24,11 @@
   // Which attachments in the laser slot of a TaCZ gun shine while a player holds the gun: the attachment's id and the name
   // of its light. The beam starts at the attachment's laser_beam bone, or at the muzzle if it has none.
   "taczAttachments": {
+  },
+
+  // The light of a shot from a TaCZ gun: the gun's id and the name of its light, or none. "*" is every gun you don't name.
+  // It shines for 0.08 seconds from the muzzle, stronger for a gun with a larger flash. A silenced gun gives no light.
+  "taczMuzzleFlashes": {
+    "*": "muzzle"
   }
 }

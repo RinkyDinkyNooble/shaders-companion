@@ -28,8 +28,9 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * Hands the lamps that shine ({@link Lamps}) to the shader pack (API.md, "Lamps"): where each is and how it shines, and its
- * shadow map, the depth of the blocks and entities in its beam, drawn anew each frame by {@link ViewRenderer}. While no lamp
- * shines nothing is drawn, and the shadow maps' memory is freed. Render thread only.
+ * shadow map, the depth of the blocks and entities in its beam, drawn anew each frame by {@link ViewRenderer}. That of a lamp
+ * that shines all round holds six faces ({@link #face}). While no lamp shines nothing is drawn, and the shadow maps' memory is
+ * freed. Render thread only.
  */
 public final class LampView {
     private static final int PROTOCOL = 1;
@@ -40,6 +41,11 @@ public final class LampView {
     private static final int TEXELS = 5;
     private static final int ROWS = 5;
     private static final float NEAR = 0.05F;
+    /** The six faces of a lamp that shines all round lie two side by side in its shadow map, three rows of them. */
+    private static final int FACE_WIDTH = SIZE / 2;
+    private static final int FACE_HEIGHT = SIZE / 3;
+    /** The tangent of half of what a face shows: the 45 degrees to its neighbours, and 3 texels more for the filter there. */
+    private static final float FACE_TANGENT = 1.0F / (1.0F - 6.0F / FACE_HEIGHT);
     /** Degrees the shadow map shows past the beam's edge, for the filter there. */
     private static final double MARGIN = 1.0;
     /** Degrees the camera may turn until the next frame, for which entities are collected in this one. */
@@ -141,13 +147,23 @@ public final class LampView {
         for (int i = 0; i < shining.size(); i++) {
             Lamp lamp = shining.get(i).lamp();
             Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z());
-            double half = Math.toRadians(lamp.look().angle() + MARGIN);
-            Matrix4f axes = axes(lamp);
             int x = i % across * SIZE;
             int y = i / across * SIZE;
-            Gl.viewport(x, y, SIZE, SIZE);
-            Gl.scissorBox(x, y, SIZE, SIZE);
+            tile(x, y, SIZE, SIZE);
             GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{1.0F});
+            if (!lamp.look().cone()) {
+                float reach = lamp.look().reach();
+                for (int face = 0; face < 6; face++) {
+                    Matrix4f matrix = face(face, reach);
+                    tile(x + face % 2 * FACE_WIDTH, y + face / 2 * FACE_HEIGHT, FACE_WIDTH, FACE_HEIGHT);
+                    ViewRenderer.drawShadow(matrix, inside(matrix, place, camera), camera, place, terrain, reach);
+                }
+                beams.add(around(place, camera, reach));
+                row(info, (i + 1) * TEXELS * 4, shining.get(i), camera);
+                continue;
+            }
+            double half = Math.toRadians(lamp.look().angle() + MARGIN);
+            Matrix4f axes = axes(lamp);
             Matrix4f matrix = new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, lamp.look().reach()).mul(axes);
             ViewRenderer.drawShadow(matrix, beam(axes, half, lamp.look().reach(), place, camera), camera, place, terrain, lamp.look().reach());
             beams.add(beam(axes, Math.min(half + Math.toRadians(TURN), Math.toRadians(85.0)), lamp.look().reach(), place, camera));
@@ -161,6 +177,25 @@ public final class LampView {
         seen = all;
     }
 
+    private static void tile(int x, int y, int width, int height) {
+        Gl.viewport(x, y, width, height);
+        Gl.scissorBox(x, y, width, height);
+    }
+
+    /**
+     * What a face of a lamp that shines all round is drawn with, for positions relative to the lamp: 0 to 5 look along x, -x, y,
+     * -y, z and -z. Across a face runs z on the first two and x on the others, up it y, but z on those along y; none is turned
+     * round, so the pack finds a point's place from its coordinates alone.
+     */
+    static Matrix4f face(int face, float reach) {
+        int along = face / 2;
+        float sign = face % 2 == 0 ? 1.0F : -1.0F;
+        // Its rows: across, up, and against the direction it looks in
+        Matrix4f axes = new Matrix4f().zero().m33(1.0F);
+        axes.setRowColumn(0, along == 0 ? 2 : 0, 1.0F).setRowColumn(1, along == 1 ? 2 : 1, 1.0F).setRowColumn(2, along, -sign);
+        return new Matrix4f().setPerspective((float) (2.0 * Math.atan(FACE_TANGENT)), 1.0F, NEAR, reach).mul(axes);
+    }
+
     /** The lamp's own axes, for positions relative to it: x and y across the beam, -z along it. */
     static Matrix4f axes(Lamp lamp) {
         // Upright but for a beam that points nearly straight up or down
@@ -170,9 +205,23 @@ public final class LampView {
 
     /** Which boxes, relative to the camera, a beam of this half angle can meet. */
     private static BoxTest beam(Matrix4f axes, double half, float reach, Vec3 place, Vec3 camera) {
-        FrustumIntersection frustum = new FrustumIntersection(new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach).mul(axes)
-                .translate((float) (camera.x - place.x), (float) (camera.y - place.y), (float) (camera.z - place.z)));
+        return inside(new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach).mul(axes), place, camera);
+    }
+
+    /** Which boxes, relative to the camera, what is drawn with this matrix from the lamp's place can meet. */
+    private static BoxTest inside(Matrix4f matrix, Vec3 place, Vec3 camera) {
+        FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(matrix).translate((float) (camera.x - place.x), (float) (camera.y - place.y),
+                (float) (camera.z - place.z)));
         return (minX, minY, minZ, maxX, maxY, maxZ) -> frustum.testAab((float) minX, (float) minY, (float) minZ, (float) maxX, (float) maxY, (float) maxZ);
+    }
+
+    /** Which boxes, relative to the camera, are within a lamp's reach on any side. */
+    private static BoxTest around(Vec3 place, Vec3 camera, float reach) {
+        double x = place.x - camera.x;
+        double y = place.y - camera.y;
+        double z = place.z - camera.z;
+        return (minX, minY, minZ, maxX, maxY, maxZ) -> maxX > x - reach && minX < x + reach && maxY > y - reach && minY < y + reach && maxZ > z - reach
+                && minZ < z + reach;
     }
 
     /**
@@ -190,6 +239,24 @@ public final class LampView {
                 color[0] * strength, color[1] * strength, color[2] * strength, (float) Math.cos(Math.toRadians(lamp.look().core())),
                 axes.m00() / tangent, axes.m10() / tangent, axes.m20() / tangent, lamp.held() ? 1.0F : 0.0F,
                 axes.m01() / tangent, axes.m11() / tangent, axes.m21() / tangent, tangent
+        };
+        System.arraycopy(row, 0, info, at, row.length);
+    }
+
+    /**
+     * The row of a lamp that shines all round: as above, but it has no direction and the cosine of 180 degrees for both angles;
+     * in place of the shadow map's directions whether it is a flash, and the tangent of what a face shows.
+     */
+    private static void row(float[] info, int at, Lamps.Shining one, Vec3 camera) {
+        Lamp lamp = one.lamp();
+        float[] color = lamp.look().color();
+        float strength = lamp.look().strength() * one.share();
+        float[] row = {
+                (float) (lamp.x() - camera.x), (float) (lamp.y() - camera.y), (float) (lamp.z() - camera.z), lamp.look().reach(),
+                0.0F, 0.0F, 0.0F, -1.0F,
+                color[0] * strength, color[1] * strength, color[2] * strength, -1.0F,
+                lamp.flash() ? 1.0F : 0.0F, 0.0F, 0.0F, lamp.held() ? 1.0F : 0.0F,
+                0.0F, 0.0F, 0.0F, FACE_TANGENT
         };
         System.arraycopy(row, 0, info, at, row.length);
     }
