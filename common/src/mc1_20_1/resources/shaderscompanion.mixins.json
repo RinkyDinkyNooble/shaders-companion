@@ -19,6 +19,7 @@
     "CustomTextureMixin",
     "EntityRenderDispatcherAccessor",
     "EntityRenderDispatcherMixin",
+    "EntityRendererMixin",
     "EntityRidingAccessor",
     "ExplosionPacketMixin",
     "ExplosionParticleMixin",
