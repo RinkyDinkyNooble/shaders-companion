@@ -1,4 +1,4 @@
-# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 3, heat protocol 1)
+# Shaders Companion: API for shader packs (cube protocol 2, mirror view protocol 3, rain cover protocol 1, lattice protocol 1, material table protocol 1, far terrain protocol 1, fluid table protocol 1, clouds protocol 1, fog protocol 3, heat protocol 1, lamps protocol 1)
 
 Shaders Companion hands the active shader pack textures, which the pack binds by name. Nothing else is needed on the pack's side, and a pack that uses them still works without the mod. Each interface is independent: bind only what you read.
 
@@ -14,6 +14,7 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0 |
 | [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0 |
 | [Heat](#heat) | `heat_*` | the hot air around hot blocks, and how hot the place is | 4.2.0 (1.20.1) |
+| [Lamps](#lamps) | `lamps_*` | beams of light from what players hold and from other mods, with their shadow maps | 4.5.0 (1.20.1) |
 | [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0 |
 
 What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
@@ -575,12 +576,86 @@ The field is simulated 20 times a second from the blocks in the [lattice](#latti
 
 Config `heat` turns it off.
 
+## Lamps
+
+Since 4.5.0, on Minecraft 1.20.1.
+
+```properties
+customTexture.scLampsInfo = shaderscompanion:lamps_info
+customTexture.scLampsShadow = shaderscompanion:lamps_shadow
+```
+
+```glsl
+uniform sampler2D scLampsInfo;
+uniform sampler2D scLampsShadow;
+```
+
+Up to four beams of light, each with a place, a direction and a shadow map, for a pack to light the world with: flashlights and gun lights in players' hands, and what [other mods hand over](#lights-from-other-mods). They are this frame's, not the last one's. While none shines nothing is drawn, and the shadow maps' memory is freed.
+
+**`lamps_info`** (`RGBA32F`, 5 x 5, `texelFetch`). Row 0:
+
+- texel 0: `(4248, protocol 1, lamps, N)`: how many lamps shine, 0 to 4, and the pixels along a side of a shadow map (1024). Magic 0 while the lamps aren't kept; without the mod the texture has another size: check it first.
+- texel 1: `x` how many shadow maps lie side by side in `lamps_shadow`, 1 or 2.
+
+Row 1 to 4, a lamp each; the player's own come first:
+
+- texel 0: `xyz` its place relative to the camera, in blocks; `w` its reach in blocks, past which it gives no light.
+- texel 1: `xyz` the way it shines, one long; `w` the cosine of the angle from the beam's middle to its edge.
+- texel 2: `rgb` its colour times its strength, linear; 1 is a normal lamp. It rises and falls over 0.2 seconds as a lamp comes in or gives way to another. `w` the cosine of the angle to where the beam begins to fade.
+- texel 3: `xyz` the direction along the shadow map's x, divided by the tangent of the map's half angle; `w` 1 if the player holds it before their own eyes, else 0. What is drawn as their hand isn't where the hand is in the world, so such a lamp shouldn't light it.
+- texel 4: `xyz` the same along the map's y; `w` that tangent.
+
+How bright a lamp is and how it fades with the distance is the pack's.
+
+**`lamps_shadow`** (16-bit depth, nearest, no comparison): the depth of what each lamp's light meets first, as the distance along the lamp's direction over its reach; 1 where there is nothing. The map of lamp `i` (0 to 3) starts at texel `ivec2(i % side, i / side) * N`. For a point `p` relative to the lamp:
+
+```glsl
+float along = dot(p, way);                                          // texel 1
+vec2 coord = vec2(dot(p, right), dot(p, up)) / along * 0.5 + 0.5;   // texels 3 and 4: 0 to 1 within the lamp's map
+bool lit = along / reach <= texelFetch(scLampsShadow, tile + ivec2(coord * N), 0).r + bias;
+```
+
+Blocks, mobs, other players and block entities are in it, but no water or glass, whose light passes. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
+
+Config `lights` turns the lamps off.
+
+### The lights file
+
+`config/shaderscompanion-lights.json` says which items and which of TaCZ's attachments shine while a player holds them, and how. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains every setting.
+
+```json
+{
+  "format": 1,
+  "lights": {
+    "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 }
+  },
+  "items": { "somemod:flashlight": "handheld" },
+  "taczAttachments": { "somepack:weapon_light": "weapon" }
+}
+```
+
+- An item shines in either hand, from the hand along the look.
+- An attachment shines in the laser slot of the gun in the main hand, from the `laser_beam` bone of its model along the bone's -Z, or from the gun's muzzle if it shows none.
+- Every player's lamps are seen, as the game tells everyone what the others hold. The server needs nothing.
+
+### Lights from other mods
+
+`com.rinkynooble.shaderscompanion.api.ShadersCompanionLights`, on the client. Register a source once; it is asked each frame, on the render thread, before the world is drawn:
+
+```java
+ShadersCompanionLights.register("mymod:lamps", partialTick -> List.of(
+        ShadersCompanionLights.cone("mymod:lamps/1", x, y, z, dirX, dirY, dirZ, 25, 12, 32, 0xFFF2BF, 1)));
+```
+
+The arguments of `cone`: an id that stays the same from frame to frame, the place in the world, the direction, the angle and the core in degrees, the reach in blocks, the colour and the strength. A light that isn't in the list is off. `point` makes a light that shines all round, which isn't drawn yet. A source that throws is left out until the next world. Of more than four lamps the player's own come first, then the strongest and nearest.
+
 ## Versions
 
 The protocols and textures are the same on every Minecraft version the mod runs on. The versions other than 1.20.1 went from 3.0.4 to 4.1.0 and have all that 3.1.0, 4.0.0 and 4.1.0 changed. The protocol number goes up whenever a texture's layout or meaning changes; a pack should check it. What a release changed for packs:
 
 | Version | Change |
 |---|---|
+| 4.5.0 (1.20.1) | New: `lamps_*` |
 | 4.3.0 (1.20.1) | New: `mirror_blocks`, material class 22 (`mirror`). The light in `far_data`, and that of the far terrain in the cube and mirror views, is the light the block's model is drawn with where that is more than the light in front of the face |
 | 4.2.0 (1.20.1) | New: `heat_*` |
 | 4.1.0 | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |

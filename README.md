@@ -12,6 +12,7 @@ The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the oth
 | Far terrain out to 1,024 blocks by default, which a server with the mod can share with its players | [Far terrain](#far-terrain), [Servers](#servers) | [Far terrain](API.md#far-terrain) |
 | Every liquid's look, and drops on the screen | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
 | Hot air (4.2.0) | [Hot air](#hot-air) | [Heat](API.md#heat) |
+| Flashlights and gun lights, and other mods' lights (4.5.0) | [Lamps](#lamps) | [Lamps](API.md#lamps) |
 | World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
 | Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
@@ -98,6 +99,16 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 - `HeatMods` (`loader/forge`) asks Cold Sweat for the biome's temperature and the blocks its settings call hot, Ad Astra for the planet's temperature, and Mekanism which reactors and boilers run. Another mod needs a `HeatReader` (`client/material/HeatReader.java`) added at the client's start.
 - The strength follows Minecraft's Distortion Effects setting.
 
+### Lamps
+
+4.5.0, on Minecraft 1.20.1. `lights`, on. Beams of light with shadows from walls and mobs, for a pack that draws them. They come from what players hold and from other mods; while none shines nothing is drawn.
+
+- `config/shaderscompanion-lights.json` names the items, and the attachments in the laser slot of TaCZ's guns, that shine while held, and each light's angle, reach, colour and strength. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains the settings.
+- Other players' lamps are seen too. The server needs nothing.
+- Up to four at once: your own first, then the strongest and nearest.
+- Other mods and KubeJS scripts hand over lights with [`ShadersCompanionLights`](API.md#lights-from-other-mods).
+- `client/lamps` says which lamps shine and where (`HeldLamps`, `Lenses`), `client/view/LampView` draws their shadow maps. Where a gun's lens is comes from TaCZ's own draw of the gun (`TaczLensMixin`), a frame old.
+
 ### Fog and clouds
 
 4.1.0. The mod says where fog and clouds are in the world; the shader pack shapes, lights and draws them.
@@ -171,6 +182,7 @@ Client commands, all under `/shaderscompanion`:
 | `dump` | Saves the faces to `screenshots/shaderscompanion-<time>-preview.png`, `-albedo.png` and `-distance.png`, and the mirror view to `-mirror.png` |
 | `off`, `on` | Stops all of the mod's drawing at once, without a restart or a shader reload (reflections fall back to the pack's own), and starts it again, with it anything that stopped after an error. Both set `enabled` in the config |
 | `fog status`, `clouds status` | What the fog and the clouds have where you stand: whether rain or snow falls there, how much outside air gets in, how the air moves (4.1.0, as the next four) |
+| `lights status`, `lights reload` | The lamps that shine now and what is wrong with the lights file; reads it again (4.5.0) |
 | `heat status`, `heat reload` | How hot the place and the air where you stand are; reads `heat.txt` again (4.2.0) |
 | `fog reload`, `clouds reload` | Reads the settings file again |
 | `fog dump`, `clouds dump` | Saves their maps as pictures (the clouds' noise and wakes too) |
@@ -207,7 +219,7 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 | What is drawn into the views | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
 | The mirror view | `mirror` (on), `mirrorScale` (percent of the screen's resolution, 100), `mirrorShadows` (on), `mirrorLod` (on: lower resolution for water or glass that covers little of the screen) |
 | The lattice and light | `lattice` (on), `latticeSize` (64, 128 or 256 blocks; 128), `latticeBudget` (microseconds a frame, 1000), `lightLeakFix` (on) |
-| Materials, liquids, fog, hot air, clouds | `materials`, `fluids`, `fog`, `heat`, `clouds` (all on) |
+| Materials, liquids, fog, hot air, lamps, clouds | `materials`, `fluids`, `fog`, `heat`, `lights`, `clouds` (all on) |
 | Far terrain: what is drawn | `farTerrain` (`auto`), `farRange` (1,024 blocks), `farPixelsPerVoxel` (2), `farEdgeFade` (on), `farShadowSize` (2,048), `farHiddenBlocks` (command, structure and jigsaw blocks), `farTerrainDebug` (off) |
 | Far terrain: the store | `farStore` (on), `farAutoImport` (on), `farStoreBudget` (microseconds a frame, 150), `farStoreCacheMb` (64), `farStoreDiskMb` (4,096), `farGpuMb` (256) |
 | Far terrain from servers | `farServerTerrain` (on), `farServerDiskMb` (2,048), `farServerKbps` (1,024) |
