@@ -22,13 +22,13 @@ final class Levels {
     }
 
     /** Called as the shader loader starts, before it compiles a pack. */
-    static void start(PackLoader loader, Supplier<Hardware> hardware) {
+    static void start(PackLoader loader, Supplier<Hardware> hardware, Supplier<Pixels> pixels) {
         if (started || !LevelsLaunch.on()) {
             return;
         }
         started = true;
         try {
-            LevelManager fresh = create(loader, hardware);
+            LevelManager fresh = create(loader, hardware, pixels);
             if (fresh != null) {
                 fresh.start(LevelsLaunch.earlierSettings(), otherChooser());
                 manager = fresh;
@@ -38,7 +38,7 @@ final class Levels {
         }
     }
 
-    private static LevelManager create(PackLoader loader, Supplier<Hardware> hardware) throws IOException {
+    private static LevelManager create(PackLoader loader, Supplier<Hardware> hardware, Supplier<Pixels> pixels) throws IOException {
         LevelsReader.Result read = LevelsReader.read(Files.readString(LevelsLaunch.file(), StandardCharsets.UTF_8));
         read.warnings().forEach(warning -> ShadersCompanion.LOGGER.warn("Shaders Companion: {}: {}", LevelsLaunch.FILE_NAME, warning));
         read.errors().forEach(error -> ShadersCompanion.LOGGER.error("Shaders Companion: {}: {}", LevelsLaunch.FILE_NAME, error));
@@ -52,8 +52,9 @@ final class Levels {
             return null;
         }
         Path folder = Platform.INSTANCE.configDir().resolve(ShadersCompanion.MOD_ID).resolve("levels");
-        return new LevelManager(read.file(), hardware.get(), loader, new PackOptionFiles(Platform.INSTANCE.gameDir().resolve("shaderpacks")), new SettingsCopies(folder),
-                new StateFile(folder.resolve("state.json")));
+        Hardware found = hardware.get();
+        return new LevelManager(read.file(), Card.of(found, CardSpecs.table(), read.file().cards()), found.gl43(), pixels, loader,
+                new PackOptionFiles(Platform.INSTANCE.gameDir().resolve("shaderpacks")), new SettingsCopies(folder), new StateFile(folder.resolve("state.json")));
     }
 
     /** Another mod that has its say on the first start, or null. */

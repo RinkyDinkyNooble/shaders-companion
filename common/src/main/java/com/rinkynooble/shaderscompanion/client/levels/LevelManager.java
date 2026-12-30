@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 
 /**
  * The levels at work: which one is recommended, which one is in use, and switching between them. The screen and the
@@ -39,25 +40,32 @@ final class LevelManager {
     enum Result { DONE, PACK_MISSING, NOT_COPIED, FAILED }
 
     private final LevelsFile file;
-    private final Hardware hardware;
+    private final Card card;
+    private final boolean gl43;
+    private final Supplier<Pixels> pixels;
     private final PackLoader loader;
     private final PackOptionFiles packs;
     private final SettingsCopies copies;
     private final StateFile stateFile;
-    private final Recommendation recommendation;
 
     private State state;
     private boolean stateUnreadable;
     private boolean fellBack;
 
-    LevelManager(LevelsFile file, Hardware hardware, PackLoader loader, PackOptionFiles packs, SettingsCopies copies, StateFile stateFile) {
+    /**
+     * @param gl43   whether the parts of OpenGL 4.3 that large shader packs use are there
+     * @param pixels the size the game renders at now
+     */
+    LevelManager(LevelsFile file, Card card, boolean gl43, Supplier<Pixels> pixels, PackLoader loader, PackOptionFiles packs, SettingsCopies copies,
+                 StateFile stateFile) {
         this.file = file;
-        this.hardware = hardware;
+        this.card = card;
+        this.gl43 = gl43;
+        this.pixels = pixels;
         this.loader = loader;
         this.packs = packs;
         this.copies = copies;
         this.stateFile = stateFile;
-        this.recommendation = Recommendation.of(file, hardware, level -> !level.shaders() || packs.packThere(level.pack()));
     }
 
     // At a start of the game
@@ -69,9 +77,10 @@ final class LevelManager {
      * @param otherChooser    another mod that chooses at the first start, null for none
      */
     void start(String earlierSettings, String otherChooser) {
-        ShadersCompanion.LOGGER.info("Shaders Companion: {}, {} MB, screen {} x {}: score {} ({}), recommended level: {}", this.hardware.card(),
-                this.hardware.memoryMb() == 0 ? "?" : this.hardware.memoryMb(), this.hardware.width(), this.hardware.height(), this.recommendation.score(),
-                this.recommendation.card().kind(), this.recommendation.level() == null ? "none" : this.recommendation.level().id());
+        Recommendation recommendation = this.recommendation();
+        ShadersCompanion.LOGGER.info("Shaders Companion: {}, {} MB, {} points by {}: score {} at {} x {}, recommended level: {}", this.card.name(),
+                this.card.memoryMb() == 0 ? "?" : this.card.memoryMb(), Math.round(this.card.points()), this.card.basis(), recommendation.score(),
+                recommendation.pixels().width(), recommendation.pixels().height(), recommendation.level() == null ? "none" : recommendation.level().id());
         try {
             this.state = this.stateFile.read();
         } catch (IOException e) {
@@ -92,7 +101,7 @@ final class LevelManager {
                 ShadersCompanion.LOGGER.info("Shaders Companion: no level is chosen, because {}", earlierSettings != null
                         ? earlierSettings + " was there before this start: the player's settings stay"
                         : otherChooser + " is installed and may choose as well");
-                this.remember(State.own(this.hardware.card()));
+                this.remember(State.own(this.card.name()));
             }
             case FIRST_CHOICE -> this.firstChoice();
             case AFTER_CRASH -> this.afterCrash();
@@ -127,11 +136,11 @@ final class LevelManager {
     }
 
     private void firstChoice() {
-        Level level = this.recommendation.level();
+        Level level = this.recommendation().level();
         if (level == null) {
             ShadersCompanion.LOGGER.warn("Shaders Companion: no level is chosen, because none of them can be used here");
-            this.remember(State.own(this.hardware.card()));
-        } else if (this.apply(level, State.By.SCORE, this.hardware.card(), true, true) == Result.DONE) {
+            this.remember(State.own(this.card.name()));
+        } else if (this.apply(level, State.By.SCORE, this.card.name(), true, true) == Result.DONE) {
             ShadersCompanion.LOGGER.info("Shaders Companion: first start, the level {} is set", level.id());
         }
     }
@@ -145,7 +154,7 @@ final class LevelManager {
         }
         ShadersCompanion.LOGGER.warn("Shaders Companion: the game didn't close properly after its first start with the level {}, so the lowest one, {}, is set",
                 this.state.level(), lowest.id());
-        this.fellBack = this.apply(lowest, State.By.CRASH, this.hardware.card(), false, false) == Result.DONE;
+        this.fellBack = this.apply(lowest, State.By.CRASH, this.card.name(), false, false) == Result.DONE;
     }
 
     /** The first start has gone well: the player has been in a world for a while. */
@@ -172,12 +181,13 @@ final class LevelManager {
         return this.file;
     }
 
-    Hardware hardware() {
-        return this.hardware;
+    Card card() {
+        return this.card;
     }
 
+    /** The level that suits the card at the size the game renders at now. */
     Recommendation recommendation() {
-        return this.recommendation;
+        return Recommendation.of(this.file, this.card, this.pixels.get(), level -> this.blockOf(level) == Block.NONE);
     }
 
     Status status() {
@@ -200,8 +210,11 @@ final class LevelManager {
 
     /** Whether the graphics card is another one than at the last choice, and another level is recommended for it. */
     boolean newCard() {
-        return this.state != null && this.state.card() != null && !this.state.card().equals(this.hardware.card()) && this.recommendation.level() != null
-                && !this.recommendation.level().id().equals(this.state.level());
+        if (this.state == null || this.state.card() == null || this.state.card().equals(this.card.name())) {
+            return false;
+        }
+        Level level = this.recommendation().level();
+        return level != null && !level.id().equals(this.state.level());
     }
 
     /** Why a level can't be chosen here. */
@@ -209,7 +222,7 @@ final class LevelManager {
         if (level.shaders() && !this.packs.packThere(level.pack())) {
             return Block.PACK_MISSING;
         }
-        return level.needsGl43() && !this.hardware.gl43() ? Block.NEEDS_GL43 : Block.NONE;
+        return level.needsGl43() && !this.gl43 ? Block.NEEDS_GL43 : Block.NONE;
     }
 
     // Switching
@@ -221,7 +234,7 @@ final class LevelManager {
             ShadersCompanion.LOGGER.warn("Shaders Companion: the level {} can't be chosen here: {}", level.id(), block);
             return block == Block.PACK_MISSING ? Result.PACK_MISSING : Result.FAILED;
         }
-        Result result = this.apply(level, State.By.PLAYER, this.hardware.card(), false, false);
+        Result result = this.apply(level, State.By.PLAYER, this.card.name(), false, false);
         if (result == Result.DONE) {
             ShadersCompanion.LOGGER.info("Shaders Companion: the player chose the level {}", level.id());
         }
@@ -249,7 +262,7 @@ final class LevelManager {
             if (mine.shaders() && mine.pack() != null && this.loader.packOptions() == null) {
                 throw new IOException(mine.pack() + " couldn't be loaded");
             }
-            this.save(State.own(this.hardware.card()));
+            this.save(State.own(this.card.name()));
             ShadersCompanion.LOGGER.info("Shaders Companion: the player's own settings are back");
             return Result.DONE;
         } catch (IOException | RuntimeException | LinkageError e) {
@@ -289,7 +302,7 @@ final class LevelManager {
             return Result.DONE;
         } catch (IOException | RuntimeException | LinkageError e) {
             ShadersCompanion.LOGGER.error("Shaders Companion: the level {} couldn't be set, the settings from before stay", level.id(), e);
-            this.putBack(before, old != null ? old : State.own(this.hardware.card()));
+            this.putBack(before, old != null ? old : State.own(this.card.name()));
             return Result.FAILED;
         }
     }

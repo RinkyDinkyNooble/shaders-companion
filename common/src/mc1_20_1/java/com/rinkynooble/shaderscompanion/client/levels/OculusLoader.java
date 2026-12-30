@@ -55,7 +55,7 @@ public final class OculusLoader implements PackLoader {
 
     /** Oculus has just read its settings and the chosen pack, and compiles it only when the main menu opens. */
     public static void started() {
-        Levels.start(new OculusLoader(), HardwareReader::read);
+        Levels.start(new OculusLoader(), HardwareReader::card, HardwareReader::pixels);
     }
 
     @Override

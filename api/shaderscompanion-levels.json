@@ -1,13 +1,14 @@
-// Levels for ABZA Shader, which Shaders Companion installs itself: config/shaderscompanion-levels.json
+// Levels for ABZA Shader, which Shaders Companion installs itself. Copy to config/shaderscompanion-levels.json.
+// ABZA_MODPACK is an option for the ABZA modpack: leave it out in others.
 {
   "mainMenuButton": true,
   "unknownCard": "low",
   "levels": [
     { "id": "off", "name": "No Shaders", "minScore": 0, "shaders": false },
-    { "id": "low", "name": "Low", "minScore": 33, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "LOW", "options": { "ABZA_MODPACK": "true" } },
-    { "id": "medium", "name": "Medium", "minScore": 44, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "MEDIUM", "options": { "ABZA_MODPACK": "true" } },
-    { "id": "high", "name": "High", "minScore": 67, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "HIGH", "options": { "ABZA_MODPACK": "true" } },
-    { "id": "ultra", "name": { "en_us": "Ultra", "de_de": "Sehr hoch" }, "minScore": 83, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "ULTRA", "options": { "ABZA_MODPACK": "true" } },
+    { "id": "low", "name": "Low", "minScore": 20, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "LOW", "options": { "ABZA_MODPACK": "true" } },
+    { "id": "medium", "name": "Medium", "minScore": 38, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "MEDIUM", "options": { "ABZA_MODPACK": "true" } },
+    { "id": "high", "name": "High", "minScore": 57, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "HIGH", "options": { "ABZA_MODPACK": "true" } },
+    { "id": "ultra", "name": { "en_us": "Ultra", "de_de": "Sehr hoch" }, "minScore": 71, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "ULTRA", "options": { "ABZA_MODPACK": "true" } },
     { "id": "max", "name": "Maximum", "automatic": false, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "MAX", "options": { "ABZA_MODPACK": "true" } }
   ]
 }

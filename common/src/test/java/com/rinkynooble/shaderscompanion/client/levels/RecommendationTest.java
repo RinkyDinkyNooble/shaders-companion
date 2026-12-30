@@ -6,64 +6,87 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** The example file for ABZA Shader, with the score and the level it gives. */
 class RecommendationTest {
-    private static LevelsFile abza;
+    private static final Map<String, CardSpecs> TABLE = CardSpecs.table();
+    private static final Pixels FULL_HD = new Pixels(1920, 1080);
+    private static LevelsFile example;
 
     @BeforeAll
     static void readExample() throws IOException {
         LevelsReader.Result result = LevelsReader.read(Files.readString(Path.of(System.getProperty("shaderscompanion.api"), "shaderscompanion-levels.json")));
         assertEquals("[] []", result.errors() + " " + result.warnings());
-        abza = result.file();
+        example = result.file();
     }
 
-    private static Hardware hardware(String renderer, int memory, int width, int height, boolean gl43) {
-        return new Hardware(renderer, CardName.clean(renderer), memory, width, height, gl43);
+    private static Card card(String name, int memoryMb) {
+        return Card.of(new Hardware(name, name, 0, memoryMb, memoryMb > 0, true), TABLE, Map.of());
     }
 
-    private static String level(Hardware hardware) {
-        return Recommendation.of(abza, hardware, level -> true).level().id();
+    private static String level(LevelsFile file, String card, int memoryMb, Pixels pixels, Predicate<Level> usable) {
+        Level level = Recommendation.of(file, card(card, memoryMb), pixels, usable).level();
+        return level == null ? null : level.id();
     }
 
-    @Test
-    void theScreenCounts() {
-        assertEquals(100, Score.of(100, 1920, 1080));
-        assertEquals(62, Score.of(100, 2560, 1440));
-        assertEquals(29, Score.of(100, 3840, 2160));
-        assertEquals(100, Score.of(100, 0, 0));
+    private static int score(double points, int width, int height) {
+        return Recommendation.of(example, new Card("", points, Card.Basis.SPECS, 0), new Pixels(width, height), level -> true).score();
     }
 
     @Test
-    void theScoreChooses() {
-        assertEquals("ultra", level(hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 8151, 1920, 1080, true)));
-        assertEquals("medium", level(hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 8151, 2560, 1440, true)));
-        assertEquals("off", level(hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 8151, 3840, 2160, true)));
-        assertEquals("off", level(hardware("Intel(R) UHD Graphics 620", 0, 1920, 1080, true)));
-        assertEquals("off", level(hardware("llvmpipe (LLVM 15.0.7, 256 bits)", 0, 1920, 1080, true)));
+    void thePixelsCount() {
+        assertEquals(100, score(100, 1920, 1080));
+        assertEquals(62, score(100, 2560, 1440));
+        assertEquals(29, score(100, 3840, 2160));
+        assertEquals(100, score(100, 0, 0));
+    }
+
+    /** What common cards get at 1920 x 1080, 2560 x 1440 and 3840 x 2160. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            GeForce GTX 1060 6GB        | low    | low    | off
+            GeForce GTX 1650            | low    | off    | off
+            GeForce RTX 3060            | ultra  | high   | low
+            GeForce RTX 4060            | ultra  | ultra  | low
+            GeForce RTX 4060 Laptop GPU | ultra  | medium | low
+            GeForce RTX 5050            | ultra  | high   | low
+            GeForce RTX 4070 SUPER      | ultra  | ultra  | ultra
+            Radeon RX 580               | medium | low    | off
+            Radeon RX 6600              | high   | medium | low
+            Radeon RX 7800 XT           | ultra  | ultra  | medium
+            Arc B580                    | ultra  | high   | low
+            Radeon 780M                 | off    | off    | off
+            Intel UHD Graphics 630      | off    | off    | off
+            """)
+    void commonCards(String card, String fullHd, String quadHd, String fourK) {
+        assertEquals(fullHd, level(example, card, 0, FULL_HD, level -> true));
+        assertEquals(quadHd, level(example, card, 0, new Pixels(2560, 1440), level -> true));
+        assertEquals(fourK, level(example, card, 0, new Pixels(3840, 2160), level -> true));
     }
 
     @Test
     void maximumIsNeverRecommended() {
-        assertEquals("ultra", level(hardware("NVIDIA GeForce RTX 5090/PCIe/SSE2", 32000, 1920, 1080, true)));
+        assertEquals("ultra", level(example, "GeForce RTX 5090", 0, FULL_HD, level -> true));
     }
 
     @Test
     void anUnknownCardGetsTheLowestWithShaders() {
-        assertEquals("low", level(hardware("Some Future Card 9000", 0, 1920, 1080, true)));
-        LevelsFile without = new LevelsFile(true, null, abza.cards(), abza.levels());
-        assertEquals("low", Recommendation.of(without, hardware("NV136", 0, 1920, 1080, true), level -> true).level().id());
+        assertEquals("low", level(example, "Some Future Card 9000", 0, FULL_HD, level -> true));
+        LevelsFile without = new LevelsFile(true, null, example.cards(), example.levels());
+        assertEquals("low", level(without, "NV136", 0, FULL_HD, level -> true));
+        assertEquals("off", level(example, "Some Future Card 9000", 0, FULL_HD, level -> !level.shaders()));
     }
 
     @Test
     void levelsThatCannotBeUsedAreLeftOut() {
-        assertEquals("off", level(hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 8151, 1920, 1080, false)));
-        assertEquals("off", level(hardware("Some Future Card 9000", 0, 1920, 1080, false)));
-        assertEquals("off", Recommendation.of(abza, hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 0, 1920, 1080, true),
-                level -> !level.shaders()).level().id());
-        assertNull(Recommendation.of(abza, hardware("NVIDIA GeForce RTX 5050/PCIe/SSE2", 0, 1920, 1080, true), level -> false).level());
+        assertEquals("off", level(example, "GeForce RTX 5050", 0, FULL_HD, level -> !level.needsGl43()));
+        assertNull(level(example, "GeForce RTX 5050", 0, FULL_HD, level -> false));
     }
 
     @Test
@@ -71,9 +94,8 @@ class RecommendationTest {
         LevelsFile file = LevelsReader.read("""
                 { "levels": [ { "id": "light", "name": "Light", "minScore": 0, "pack": "A.zip" },
                               { "id": "full", "name": "Full", "minScore": 50, "minVramMb": 8192, "pack": "A.zip" } ] }""").file();
-        String card = "NVIDIA GeForce RTX 3060/PCIe/SSE2";
-        assertEquals("full", Recommendation.of(file, hardware(card, 8151, 1920, 1080, true), level -> true).level().id());
-        assertEquals("light", Recommendation.of(file, hardware(card, 6144, 1920, 1080, true), level -> true).level().id());
-        assertEquals("full", Recommendation.of(file, hardware(card, 0, 1920, 1080, true), level -> true).level().id());
+        assertEquals("full", level(file, "GeForce RTX 3060", 8151, FULL_HD, level -> true));
+        assertEquals("light", level(file, "GeForce RTX 3060", 6144, FULL_HD, level -> true));
+        assertEquals("full", level(file, "Radeon 8060S", 0, FULL_HD, level -> true), "shared memory rules nothing out");
     }
 }

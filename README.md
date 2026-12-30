@@ -16,7 +16,7 @@ The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the oth
 | World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
 | Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
-The rest of this page: [Versions](#versions), [Install](#install), [Bundled shader pack](#bundled-shader-pack), [Requirements](#requirements), [Commands](#commands), [Settings](#settings), [Building](#building), [Unit tests](#unit-tests), [Dev check](#dev-check). [PORTING.md](PORTING.md) says where code goes and which package holds what.
+The rest of this page: [Versions](#versions), [Install](#install), [Bundled shader pack](#bundled-shader-pack), [Shader levels](#shader-levels), [Requirements](#requirements), [Commands](#commands), [Settings](#settings), [Building](#building), [Unit tests](#unit-tests), [Dev check](#dev-check). [PORTING.md](PORTING.md) says where code goes and which package holds what.
 
 ABZA Shader comes with the mod in the same version and reads all of it.
 
@@ -161,9 +161,38 @@ The jar carries ABZA Shader (the version in `bundled/pack.properties` inside it)
 - It writes the file only when it is missing, or when it is a copy of the mod's and the jar carries another version: the copy it wrote last (its SHA-256 is kept in `config/shaderscompanion/bundled-pack.properties`), or one any released version carried (`bundled/released-packs.txt` in the jar). A file you put there yourself is left alone (the log says so); delete it to get the mod's copy back. Nothing else in `shaderpacks` is touched, and the mod never changes which pack is selected.
 - `installBundledPack = false` in `config/shaderscompanion-client.toml` turns it off; a modpack can ship that in `defaultconfigs/shaderscompanion-client.toml`.
 - It runs as the game launches, from the mixin config plugin: Oculus reads its pack when the renderer starts, which is before mods are constructed and their configs loaded. The config file is read directly there.
-- A modpack that wants ABZA Shader on by default ships `config/oculus.properties` with `shaderPack=ABZA Shader.zip` (and its own `shaderpacks/ABZA Shader.zip.txt` for settings), but not the zip itself.
+- A modpack that wants ABZA Shader on by default ships `config/oculus.properties` with `shaderPack=ABZA Shader.zip` (and its own `shaderpacks/ABZA Shader.zip.txt` for settings), but not the zip itself. With [shader levels](#shader-levels) it ships neither.
 
 ABZA Shader is GPL-3.0 (a fork of Sundial Lite by GeForceLegend). It ships unchanged as a separate file with its licence inside; its source is at https://github.com/RinkyDinkyNooble/abza-shader-pack. This mod's own code stays 0BSD.
+
+## Shader levels
+
+On Minecraft 1.20.1, for modpacks. With `config/shaderscompanion-levels.json` in the pack, the first start picks a shader pack and its settings by the graphics card, and the main menu shows the level in use with a small screen to change it. Without that file nothing happens. `levels = false` in `shaderscompanion-client.toml` turns it off too.
+
+A level is a shader pack with one of its presets and single options, or no shaders. [`api/shaderscompanion-levels.json`](api/shaderscompanion-levels.json) is a complete file for ABZA Shader. The mod only reads the file, so an update of the modpack may replace it. The log lists every mistake in it, and with a mistake it isn't used.
+
+| Key | Meaning |
+|---|---|
+| `mainMenuButton` | `false` leaves the button out |
+| `unknownCard` | The level for a card nothing is known about. Without it: the lowest one with shaders |
+| `cards` | Points for single cards, such as `{ "Radeon 780M": 30 }`. The name must match to its end: "RTX 3060" isn't the RTX 3060 Ti |
+| `levels` | Up to 10 levels, shown in this order, each with the keys below |
+| `id` | Small letters, digits, `_` and `-`. The mod remembers the level by it, so don't change it later |
+| `name` | A text, or texts by language: `{ "en_us": "High", "de_de": "Hoch" }` |
+| `minScore` | The lowest score at which the first start picks it |
+| `automatic` | `false`: only the player can pick it |
+| `shaders`, `pack`, `profile`, `options` | `"shaders": false`, or the pack's file name in `shaderpacks`, its preset (read each time, so it follows the pack's updates) and single options on top |
+| `minVramMb`, `needsGl43` | What the card must have |
+
+**The score** is an estimate from the card's specifications: shader cores x clock, 100 for a GeForce RTX 5050 (2,560 cores, 2,572 MHz) at 1920 x 1080. Less than 4 GB of memory lowers it, and so does built-in graphics, which counts as 2 GB. Maker and generation don't count, so of two cards with the same score one can be faster. The numbers come from `levels/cards.txt` in the jar, one line a card. For a card that isn't in it, the driver's number of cores (NVIDIA) or its memory is used. The size Minecraft renders at divides the score by 0.2 + 0.8 x pixels / (1920 x 1080), a guess; while the window has its default size, the monitor's size counts. The log and the screen show the score.
+
+**Whose choice wins:**
+
+- The score chooses only at the very first start. If `options.txt`, `config/oculus.properties`, `config/iris.properties` or a `.txt` in `shaderpacks` is there already, the player has settings: nothing changes and a level is only recommended. So a modpack must not ship those files, nor the folder `config/shaderscompanion/levels`.
+- A level the player picks stays. Before each switch the settings are copied; "My settings" brings back the player's own. The last 20 copies are in `config/shaderscompanion/levels/copies`.
+- When an update changes a level, one the mod picked follows if the player hasn't changed it. For one the player picked, the screen offers the new settings.
+- A new graphics card or another resolution only changes the recommendation. After a crash in the first start the lowest level is set.
+- With Sodium Config Presets or Distant Horizons installed, the first start picks nothing.
 
 ## Requirements
 
@@ -210,6 +239,7 @@ The files are in `config/` and are read again whenever they change.
 - `shaderscompanion-client.toml`: the client's settings, below. What each does is written in the file.
 - `shaderscompanion-common.toml`: the server's far terrain sharing and distant entities, see [Servers](#servers).
 - `shaderscompanion-fog.json` and `shaderscompanion-clouds.json` (4.1.0): the fog's and the clouds' settings per dimension and biome. Each holds only what you change; everything else follows the mod's own settings, so they can improve with an update. `shaderscompanion/fog-defaults.json` and `clouds-defaults.json` list those with what they do. Saving a file doesn't start the fog or the sky over, and the chat says what is wrong in it and at which line.
+- `shaderscompanion-levels.json`: a modpack's [shader levels](#shader-levels), read when the game starts. The mod doesn't write it.
 - `shaderscompanion/*.rules`: material classes, see [Materials](#materials). `shaderscompanion/fluids.txt`: liquids, see [Liquids](#liquids).
 
 A TOML file with a mistake in it is left alone and changes nothing: the settings read before stay (at the start the defaults, and a server shares no far terrain) until it is mended, and the chat or the server's console names the line and column (4.1.0).
@@ -225,7 +255,7 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 | Far terrain: what is drawn | `farTerrain` (`auto`), `farRange` (1,024 blocks), `farPixelsPerVoxel` (2), `farEdgeFade` (on), `farShadowSize` (2,048), `farHiddenBlocks` (command, structure and jigsaw blocks), `farTerrainDebug` (off) |
 | Far terrain: the store | `farStore` (on), `farAutoImport` (on), `farStoreBudget` (microseconds a frame, 150), `farStoreCacheMb` (64), `farStoreDiskMb` (4,096), `farGpuMb` (256) |
 | Far terrain from servers | `farServerTerrain` (on), `farServerDiskMb` (2,048), `farServerKbps` (1,024) |
-| The bundled pack | `installBundledPack` (on) |
+| The bundled pack, shader levels | `installBundledPack`, `levels` (both on; read when the game starts) |
 
 The mod draws a view only while the active shader pack reads it. In ABZA Shader, turning off "Surround Reflections" and "Planar Mirrors" (or reflections altogether, as the Low and Medium presets do) stops the cube and the mirror view.
 

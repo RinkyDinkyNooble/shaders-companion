@@ -1,0 +1,304 @@
+# Graphics cards by the makers' official specifications, for the shader levels: name | shader cores | boost clock in MHz | memory in GB
+# A new card is one line. The name is the one the driver tells, without the maker where some drivers leave it out. "shared": the
+# card is built into a processor and has no memory of its own.
+# Sources: Wikipedia's lists of NVIDIA, AMD and Intel graphics processors and of processors with graphics, read on 2026-12-30.
+# Several cards by one name: the first or smaller one, for built-in graphics the strongest. Laptop cards from the RTX 30 series
+# on: the middle of the maker's range of boost clocks. AMD's cores are stream processors, without dual issue; Intel's are 128 to
+# an Xe core.
+
+# NVIDIA, desktop cards
+GeForce GTX 950 | 768 | 1188 | 2
+GeForce GTX 960 | 1024 | 1178 | 2
+GeForce GTX 970 | 1664 | 1178 | 4
+GeForce GTX 980 | 2048 | 1216 | 4
+GeForce GTX 980 Ti | 2816 | 1076 | 6
+GeForce GTX TITAN X | 3072 | 1089 | 12
+GeForce GT 1030 | 384 | 1468 | 2
+GeForce GTX 1050 | 640 | 1455 | 2
+GeForce GTX 1050 Ti | 768 | 1392 | 4
+GeForce GTX 1060 3GB | 1152 | 1708 | 3
+GeForce GTX 1060 5GB | 1280 | 1709 | 5
+GeForce GTX 1060 6GB | 1280 | 1708 | 6
+GeForce GTX 1070 | 1920 | 1683 | 8
+GeForce GTX 1070 Ti | 2432 | 1683 | 8
+GeForce GTX 1080 | 2560 | 1733 | 8
+GeForce GTX 1080 Ti | 3584 | 1582 | 11
+TITAN X (Pascal) | 3584 | 1531 | 12
+TITAN Xp | 3840 | 1582 | 12
+TITAN V | 5120 | 1455 | 12
+GeForce GTX 1630 | 512 | 1785 | 4
+GeForce GTX 1650 | 896 | 1665 | 4
+GeForce GTX 1650 SUPER | 1280 | 1725 | 4
+GeForce GTX 1660 | 1408 | 1785 | 6
+GeForce GTX 1660 SUPER | 1408 | 1785 | 6
+GeForce GTX 1660 Ti | 1536 | 1770 | 6
+GeForce RTX 2060 | 1920 | 1680 | 6
+GeForce RTX 2060 SUPER | 2176 | 1650 | 8
+GeForce RTX 2070 | 2304 | 1620 | 8
+GeForce RTX 2070 SUPER | 2560 | 1770 | 8
+GeForce RTX 2080 | 2944 | 1710 | 8
+GeForce RTX 2080 SUPER | 3072 | 1815 | 8
+GeForce RTX 2080 Ti | 4352 | 1545 | 11
+TITAN RTX | 4608 | 1770 | 24
+GeForce RTX 3050 6GB | 2304 | 1470 | 6
+GeForce RTX 3050 | 2560 | 1777 | 8
+GeForce RTX 3060 | 3584 | 1777 | 8
+GeForce RTX 3060 Ti | 4864 | 1665 | 8
+GeForce RTX 3070 | 5888 | 1725 | 8
+GeForce RTX 3070 Ti | 6144 | 1770 | 8
+GeForce RTX 3080 | 8704 | 1710 | 10
+GeForce RTX 3080 Ti | 10240 | 1665 | 12
+GeForce RTX 3090 | 10496 | 1695 | 24
+GeForce RTX 3090 Ti | 10752 | 1860 | 24
+GeForce RTX 4060 | 3072 | 2460 | 8
+GeForce RTX 4060 Ti | 4352 | 2535 | 8
+GeForce RTX 4070 | 5888 | 2475 | 12
+GeForce RTX 4070 SUPER | 7168 | 2475 | 12
+GeForce RTX 4070 Ti | 7680 | 2610 | 12
+GeForce RTX 4070 Ti SUPER | 8448 | 2610 | 16
+GeForce RTX 4080 | 9728 | 2505 | 16
+GeForce RTX 4080 SUPER | 10240 | 2550 | 16
+GeForce RTX 4090 D | 14592 | 2520 | 24
+GeForce RTX 4090 | 16384 | 2520 | 24
+GeForce RTX 5050 | 2560 | 2572 | 8
+GeForce RTX 5060 | 3840 | 2497 | 8
+GeForce RTX 5060 Ti | 4608 | 2572 | 8
+GeForce RTX 5070 | 6144 | 2512 | 12
+GeForce RTX 5070 Ti | 8960 | 2452 | 16
+GeForce RTX 5080 | 10752 | 2617 | 16
+GeForce RTX 5090 D | 21760 | 2407 | 32
+GeForce RTX 5090 D V2 | 21760 | 2407 | 24
+GeForce RTX 5090 | 21760 | 2407 | 32
+
+# NVIDIA, laptop cards
+GeForce 910M | 384 | 641 | 2
+GeForce 920M | 384 | 954 | 2
+GeForce 930M | 384 | 941 | 2
+GeForce 940M | 384 | 1176 | 2
+GeForce 940MX | 384 | 1242 | 2
+GeForce GTX 950M | 640 | 914 | 2
+GeForce GTX 960M | 640 | 1176 | 2
+GeForce GTX 965M | 1024 | 944 | 2
+GeForce GTX 970M | 1280 | 993 | 3
+GeForce GTX 980M | 1536 | 1127 | 4
+GeForce GTX 1060 | 1280 | 1670 | 6
+GeForce GTX 1060 Max-Q | 1280 | 1480 | 6
+GeForce GTX 1070 Max-Q | 2048 | 1379 | 8
+GeForce GTX 1080 Max-Q | 2560 | 1468 | 8
+GeForce GTX 1650 Max-Q | 1024 | 1245 | 4
+GeForce GTX 1650 Ti | 1024 | 1485 | 4
+GeForce GTX 1650 Ti Max-Q | 1024 | 1200 | 4
+GeForce GTX 1660 Ti Max-Q | 1536 | 1335 | 6
+GeForce RTX 2050 | 2048 | 1477 | 4
+GeForce RTX 2060 Max-Q | 1920 | 1175 | 6
+GeForce RTX 2070 Max-Q | 2304 | 1185 | 8
+GeForce RTX 2070 SUPER Max-Q | 2560 | 1155 | 8
+GeForce RTX 2080 Max-Q | 2944 | 1095 | 8
+GeForce RTX 2080 SUPER Max-Q | 3072 | 1080 | 8
+GeForce RTX 3050 Laptop GPU | 2048 | 1398 | 4
+GeForce RTX 3050 6GB Laptop GPU | 2560 | 1241 | 6
+GeForce RTX 3050 Ti Laptop GPU | 2560 | 1365 | 4
+GeForce RTX 3060 Laptop GPU | 3840 | 1492 | 6
+GeForce RTX 3070 Laptop GPU | 5120 | 1505 | 8
+GeForce RTX 3070 Ti Laptop GPU | 5888 | 1260 | 8
+GeForce RTX 3080 Laptop GPU | 6144 | 1527 | 8
+GeForce RTX 3080 Ti Laptop GPU | 7424 | 1357 | 16
+GeForce RTX 4050 Laptop GPU | 2560 | 1987 | 6
+GeForce RTX 4060 Laptop GPU | 3072 | 1920 | 8
+GeForce RTX 4070 Laptop GPU | 4608 | 1702 | 8
+GeForce RTX 4080 Laptop GPU | 7424 | 1815 | 12
+GeForce RTX 4090 Laptop GPU | 9728 | 2017 | 16
+GeForce RTX 5050 Laptop GPU | 2560 | 2081 | 8
+GeForce RTX 5060 Laptop GPU | 3328 | 1976 | 8
+GeForce RTX 5070 Laptop GPU | 4608 | 1886 | 8
+GeForce RTX 5070 Ti Laptop GPU | 5888 | 1833 | 12
+GeForce RTX 5080 Laptop GPU | 7680 | 1893 | 16
+GeForce RTX 5090 Laptop GPU | 10496 | 1878 | 24
+GeForce MX110 | 256 | 993 | 2
+GeForce MX130 | 384 | 1242 | 2
+GeForce MX150 | 384 | 1532 | 2
+GeForce MX230 | 256 | 1531 | 2
+GeForce MX250 | 384 | 1582 | 2
+GeForce MX330 | 384 | 1594 | 2
+GeForce MX350 | 640 | 1468 | 2
+GeForce MX450 | 896 | 1575 | 2
+GeForce MX550 | 1024 | 1320 | 2
+GeForce MX570 | 2048 | 1155 | 2
+
+# AMD, desktop cards
+Radeon RX 460 | 896 | 1200 | 2
+Radeon RX 470 | 2048 | 1206 | 4
+Radeon RX 480 | 2304 | 1266 | 4
+Radeon RX 550 | 512 | 1183 | 2
+Radeon RX 550X | 512 | 1287 | 2
+Radeon RX 560 | 896 | 1175 | 2
+Radeon RX 570 | 2048 | 1244 | 4
+Radeon RX 580 2048SP | 2048 | 1284 | 4
+Radeon RX 580 | 2304 | 1340 | 4
+Radeon RX 590 | 2304 | 1545 | 8
+Radeon RX Vega | 3584 | 1471 | 8
+Radeon RX Vega 56 | 3584 | 1471 | 8
+Radeon RX Vega 64 | 4096 | 1546 | 8
+Radeon VII | 3840 | 1800 | 16
+Radeon RX 5300 | 1408 | 1645 | 3
+Radeon RX 5500 | 1408 | 1845 | 4
+Radeon RX 5500 XT | 1408 | 1845 | 4
+Radeon RX 5600 | 2048 | 1560 | 6
+Radeon RX 5600 XT | 2304 | 1560 | 6
+Radeon RX 5700 | 2304 | 1725 | 8
+Radeon RX 5700 XT | 2560 | 1905 | 8
+Radeon RX 6400 | 768 | 2321 | 4
+Radeon RX 6500 XT | 1024 | 2815 | 4
+Radeon RX 6600 | 1792 | 2491 | 8
+Radeon RX 6600 XT | 2048 | 2589 | 8
+Radeon RX 6650 XT | 2048 | 2635 | 8
+Radeon RX 6700 | 2304 | 2450 | 10
+Radeon RX 6700 XT | 2560 | 2581 | 12
+Radeon RX 6750 XT | 2560 | 2600 | 12
+Radeon RX 6800 | 3840 | 2105 | 16
+Radeon RX 6800 XT | 4608 | 2250 | 16
+Radeon RX 6900 XT | 5120 | 2250 | 16
+Radeon RX 6950 XT | 5120 | 2310 | 16
+Radeon RX 7600 | 2048 | 2655 | 8
+Radeon RX 7600 XT | 2048 | 2755 | 16
+Radeon RX 7650 GRE | 2048 | 2695 | 8
+Radeon RX 7700 | 2560 | 2459 | 16
+Radeon RX 7700 XT | 3456 | 2544 | 12
+Radeon RX 7800 XT | 3840 | 2430 | 16
+Radeon RX 7900 GRE | 5120 | 2245 | 16
+Radeon RX 7900 XT | 5376 | 2400 | 20
+Radeon RX 7900 XTX | 6144 | 2500 | 24
+Radeon RX 9050 | 1024 | 2600 | 4
+Radeon RX 9060 | 1792 | 2990 | 8
+Radeon RX 9060 XT | 2048 | 3130 | 8
+Radeon RX 9070 GRE | 3072 | 2790 | 12
+Radeon RX 9070 | 3584 | 2520 | 16
+Radeon RX 9070 XT | 4096 | 2970 | 16
+
+# AMD, laptop cards
+Radeon RX 540 | 512 | 1219 | 2
+Radeon RX 560X | 896 | 1223 | 4
+Radeon RX 5300M | 1408 | 1445 | 3
+Radeon RX 5500M | 1408 | 1645 | 4
+Radeon RX 5600M | 2304 | 1265 | 6
+Radeon RX 5700M | 2304 | 1720 | 8
+Radeon RX 6300M | 768 | 1512 | 2
+Radeon RX 6450M | 768 | 2220 | 4
+Radeon RX 6500M | 1024 | 2191 | 4
+Radeon RX 6550M | 1024 | 2560 | 4
+Radeon RX 6550S | 1024 | 2170 | 4
+Radeon RX 6600S | 1792 | 1881 | 4
+Radeon RX 6600M | 1792 | 2177 | 8
+Radeon RX 6650M | 1792 | 2222 | 8
+Radeon RX 6650M XT | 2048 | 2162 | 8
+Radeon RX 6700S | 1792 | 1890 | 8
+Radeon RX 6700M | 2304 | 2300 | 10
+Radeon RX 6800S | 2048 | 1975 | 8
+Radeon RX 6800M | 2560 | 2300 | 12
+Radeon RX 6850M XT | 2560 | 2580 | 12
+Radeon RX 7600S | 1792 | 2200 | 8
+Radeon RX 7600M | 1792 | 2410 | 8
+Radeon RX 7600M XT | 2048 | 2615 | 8
+Radeon RX 7700S | 2048 | 2500 | 8
+Radeon RX 7800M | 3840 | 2335 | 12
+Radeon RX 7900M | 4608 | 2090 | 16
+
+# Intel Arc
+Arc A310 | 768 | 2000 | 4
+Arc A380 | 1024 | 2050 | 6
+Arc A580 | 3072 | 1700 | 8
+Arc A750 | 3584 | 2400 | 8
+Arc A770 | 4096 | 2400 | 8
+Arc A350M | 768 | 2200 | 4
+Arc A370M | 1024 | 2050 | 4
+Arc A530M | 1536 | 1300 | 4
+Arc A550M | 2048 | 1700 | 8
+Arc A570M | 2048 | 1300 | 8
+Arc A730M | 3072 | 2050 | 12
+Arc A770M | 4096 | 2050 | 16
+Arc B570 | 2304 | 2500 | 10
+Arc B580 | 2560 | 2670 | 12
+
+# Built into AMD's processors: the strongest that goes by the name
+Radeon Vega 3 | 192 | 1200 | shared
+Radeon Vega 6 | 384 | 1200 | shared
+Radeon Vega 8 | 512 | 1250 | shared
+Radeon Vega 9 | 576 | 1300 | shared
+Radeon Vega 10 | 640 | 1400 | shared
+Radeon RX Vega 10 | 640 | 1400 | shared
+Radeon Vega 11 | 704 | 1400 | shared
+Radeon RX Vega 11 | 704 | 1400 | shared
+Radeon Graphics | 512 | 2100 | shared
+Radeon 610M | 128 | 2200 | shared
+Radeon 660M | 384 | 1900 | shared
+Radeon 680M | 768 | 2400 | shared
+Radeon 740M | 256 | 2800 | shared
+Radeon 760M | 512 | 2800 | shared
+Radeon 780M | 768 | 2900 | shared
+Radeon 820M | 128 | 2800 | shared
+Radeon 840M | 256 | 2900 | shared
+Radeon 860M | 512 | 3000 | shared
+Radeon 880M | 768 | 2900 | shared
+Radeon 890M | 1024 | 2900 | shared
+Radeon 8040S | 1024 | 2800 | shared
+Radeon 8050S | 2048 | 2800 | shared
+Radeon 8060S | 2560 | 2900 | shared
+AMD Custom GPU 0405 | 512 | 1600 | shared
+
+# Built into Intel's processors: the strongest that goes by the name
+Intel HD Graphics | 80 | 1150 | shared
+Intel HD Graphics 400 | 96 | 700 | shared
+Intel HD Graphics 405 | 144 | 740 | shared
+Intel HD Graphics 500 | 96 | 750 | shared
+Intel HD Graphics 505 | 144 | 800 | shared
+Intel HD Graphics 510 | 96 | 1050 | shared
+Intel HD Graphics 515 | 192 | 1000 | shared
+Intel HD Graphics 520 | 192 | 1050 | shared
+Intel HD Graphics 530 | 192 | 1150 | shared
+Intel HD Graphics P530 | 192 | 1150 | shared
+Intel HD Graphics 610 | 96 | 1100 | shared
+Intel HD Graphics 615 | 192 | 1050 | shared
+Intel HD Graphics 620 | 192 | 1150 | shared
+Intel HD Graphics 630 | 192 | 1150 | shared
+Intel HD Graphics P630 | 192 | 1150 | shared
+Intel HD Graphics 2500 | 48 | 1150 | shared
+Intel HD Graphics 4000 | 128 | 1300 | shared
+Intel HD Graphics 4200 | 160 | 850 | shared
+Intel HD Graphics 4400 | 160 | 1150 | shared
+Intel HD Graphics 4600 | 160 | 1350 | shared
+Intel HD Graphics 5000 | 320 | 1100 | shared
+Intel HD Graphics 5300 | 192 | 900 | shared
+Intel HD Graphics 5500 | 192 | 950 | shared
+Intel HD Graphics 5600 | 192 | 1050 | shared
+Intel HD Graphics 6000 | 384 | 1000 | shared
+Intel Iris Graphics 540 | 384 | 1050 | shared
+Intel Iris Graphics 550 | 384 | 1100 | shared
+Intel Iris Graphics 5100 | 320 | 1200 | shared
+Intel Iris Graphics 6100 | 384 | 1100 | shared
+Intel Iris Pro Graphics 580 | 576 | 1150 | shared
+Intel Iris Pro Graphics 5200 | 320 | 1300 | shared
+Intel Iris Pro Graphics 6200 | 384 | 1150 | shared
+Intel Iris Plus Graphics | 512 | 1100 | shared
+Intel Iris Plus Graphics 640 | 384 | 1100 | shared
+Intel Iris Plus Graphics 645 | 384 | 1150 | shared
+Intel Iris Plus Graphics 650 | 384 | 1150 | shared
+Intel Iris Plus Graphics 655 | 384 | 1200 | shared
+Intel UHD Graphics | 512 | 1400 | shared
+Intel UHD Graphics 600 | 96 | 750 | shared
+Intel UHD Graphics 605 | 144 | 800 | shared
+Intel UHD Graphics 610 | 96 | 1050 | shared
+Intel UHD Graphics 620 | 192 | 1150 | shared
+Intel UHD Graphics 630 | 192 | 1200 | shared
+Intel UHD Graphics 710 | 128 | 1350 | shared
+Intel UHD Graphics 730 | 192 | 1450 | shared
+Intel UHD Graphics 750 | 256 | 1300 | shared
+Intel UHD Graphics 770 | 256 | 1650 | shared
+Intel Iris Xe Graphics | 768 | 1450 | shared
+Intel Graphics | 512 | 2500 | shared
+Intel Arc Graphics | 1024 | 2350 | shared
+Intel Arc 130V | 896 | 1850 | shared
+Intel Arc 140V | 1024 | 2050 | shared
+Intel Arc 130T | 896 | 2200 | shared
+Intel Arc 140T | 1024 | 2350 | shared
+Intel Arc B370 | 1280 | 2400 | shared
+Intel Arc B390 | 1536 | 2500 | shared

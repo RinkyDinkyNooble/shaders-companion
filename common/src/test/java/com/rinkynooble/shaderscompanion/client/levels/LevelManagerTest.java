@@ -24,8 +24,8 @@ class LevelManagerTest {
     private static final String LEVELS = """
             { "levels": [
                 { "id": "off",  "name": "No Shaders", "minScore": 0,  "shaders": false },
-                { "id": "good", "name": "Good", "minScore": 33, "pack": "ABZA Shader.zip", "profile": "LOW",  "options": { "MODPACK": "true" } },
-                { "id": "high", "name": "High", "minScore": 67, "pack": "ABZA Shader.zip", "profile": "HIGH", "options": { "MODPACK": "true" } },
+                { "id": "good", "name": "Good", "minScore": 20, "pack": "ABZA Shader.zip", "profile": "LOW",  "options": { "MODPACK": "true" } },
+                { "id": "high", "name": "High", "minScore": 57, "pack": "ABZA Shader.zip", "profile": "HIGH", "options": { "MODPACK": "true" } },
                 { "id": "max",  "name": "Maximum", "automatic": false, "pack": "ABZA Shader.zip", "profile": "MAX" } ] }""";
 
     @TempDir
@@ -34,6 +34,7 @@ class LevelManagerTest {
     private LevelManager manager;
     private String levels = LEVELS;
     private String card = GOOD_CARD;
+    private Pixels pixels = new Pixels(1920, 1080);
 
     @BeforeEach
     void installPacks() throws IOException {
@@ -54,7 +55,9 @@ class LevelManagerTest {
 
     private LevelManager create() {
         Path config = game.resolve("config/shaderscompanion/levels");
-        return new LevelManager(LevelsReader.read(levels).file(), new Hardware(card, CardName.clean(card), 0, 1920, 1080, true), oculus,
+        LevelsFile file = LevelsReader.read(levels).file();
+        Card found = Card.of(new Hardware(card, CardName.clean(card), 0, 0, false, true), CardSpecs.table(), file.cards());
+        return new LevelManager(file, found, true, () -> pixels, oculus,
                 new PackOptionFiles(game.resolve("shaderpacks")), new SettingsCopies(config), new StateFile(config.resolve("state.json")));
     }
 
@@ -384,6 +387,28 @@ class LevelManagerTest {
         card = "AMD Radeon RX 6800 (radeonsi, navi21, LLVM 17.0.6, DRM 3.57, 6.9.3)";
         nextStart();
         assertFalse(manager.newCard());
+    }
+
+    // The size the game renders at
+
+    @Test
+    void anotherSizeChangesOnlyTheRecommendation() throws IOException {
+        firstStart();
+        playAndClose();
+        pixels = new Pixels(3840, 2160);
+        assertEquals("good", manager.recommendation().level().id());
+        assertInUse(Kind.LEVEL, "high");
+        assertFalse(manager.newCard());
+        nextStart();
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals("high", option("SHADOWS"));
+    }
+
+    @Test
+    void theFirstStartOnALargeMonitorTakesALowerLevel() throws IOException {
+        pixels = new Pixels(3840, 2160);
+        firstStart();
+        assertInUse(Kind.LEVEL, "good");
     }
 
     // Row 7: a crash during the first start with a level
