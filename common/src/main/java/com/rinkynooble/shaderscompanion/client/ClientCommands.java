@@ -12,8 +12,10 @@ import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.heat.Heat;
+import com.rinkynooble.shaderscompanion.client.lamps.Lamps;
 import com.rinkynooble.shaderscompanion.client.pack.Feature;
 import com.rinkynooble.shaderscompanion.client.settings.Config;
+import com.rinkynooble.shaderscompanion.client.view.LampView;
 import com.rinkynooble.shaderscompanion.client.view.ViewPictures;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -30,6 +32,7 @@ import net.minecraft.network.chat.Style;
  * companion clouds', {@code fog status}, {@code reload}, {@code dump} and {@code flow} (shows the air's movement around
  * you in the corner, the same again hides it) the fog's; {@code fog rotors} turns the wind of helicopters' rotors off and
  * on, to compare. {@code heat status} says how hot it is here, {@code heat reload} reads the user's hot blocks again.
+ * {@code lights status} lists the lamps that shine, {@code lights reload} reads config/shaderscompanion-lights.json again.
  * {@code lod map <level> [radius]}
  * saves a map of the far store's level around you, {@code lod stats} prints its sizes and {@code lod import [radius]}
  * (singleplayer) adds the world's saved chunks within that many chunks of you to it, {@code lod import stop} stops
@@ -72,6 +75,7 @@ public final class ClientCommands<S> {
                 .then(clouds())
                 .then(fog())
                 .then(heat())
+                .then(lights())
                 .then(lod())
                 .then(far()));
     }
@@ -88,6 +92,12 @@ public final class ClientCommands<S> {
         return literal("heat")
                 .then(literal("status").executes(context -> say(context.getSource(), Heat.statusLines().toArray(String[]::new))))
                 .then(literal("reload").executes(context -> say(context.getSource(), Heat.reload())));
+    }
+
+    private LiteralArgumentBuilder<S> lights() {
+        return literal("lights")
+                .then(literal("status").executes(context -> say(context.getSource(), LampView.statusLines().toArray(String[]::new))))
+                .then(literal("reload").executes(context -> say(context.getSource(), Lamps.reload())));
     }
 
     private LiteralArgumentBuilder<S> fog() {

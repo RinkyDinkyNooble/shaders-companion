@@ -1,0 +1,50 @@
+package com.rinkynooble.shaderscompanion.client.lamps;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.junit.jupiter.api.Test;
+
+/** The gun is drawn with the hand's field of view: its lens has to be where it is seen in the world's. */
+class LensesTest {
+    private static Matrix4f projection(double degrees) {
+        return new Matrix4f().setPerspective((float) Math.toRadians(degrees), 16.0F / 9.0F, 0.05F, 512.0F);
+    }
+
+    private static Vector3f onScreen(Matrix4f projection, Vector3f place) {
+        Vector4f clip = projection.transform(new Vector4f(place, 1.0F));
+        return new Vector3f(clip.x / clip.w, clip.y / clip.w, clip.w);
+    }
+
+    private static void same(Vector3f expected, Vector3f is) {
+        assertEquals(0.0F, expected.distance(is), 1.0e-4F, () -> expected + " and " + is);
+    }
+
+    @Test
+    void theLensStaysWhereItIsSeen() {
+        // As Oculus squeezes the hand's depth
+        Matrix4f hand = new Matrix4f().scaling(1.0F, 1.0F, 0.125F).mul(projection(70.0));
+        Matrix4f world = projection(100.0);
+        Vector3f lens = new Vector3f(0.2F, -0.15F, -0.9F);
+        Vector3f way = new Vector3f(-0.1F, 0.05F, -1.0F).normalize();
+        Vector3f ahead = new Vector3f(way).mul(0.5F).add(lens);
+        Vector3f seenLens = onScreen(hand, lens);
+        Vector3f seenAhead = onScreen(hand, ahead);
+
+        Lenses.seenAs(lens, way, hand, world);
+        assertEquals(1.0F, way.length(), 1.0e-5F);
+        same(seenLens, onScreen(world, lens));
+        // The point ahead, as far before the eye as it was
+        Vector3f moved = new Vector3f(way).mul((ahead.z - lens.z) / way.z).add(lens);
+        same(seenAhead, onScreen(world, moved));
+    }
+
+    @Test
+    void aBeamAlongTheSightStaysSo() {
+        Vector3f way = new Vector3f(0.0F, 0.0F, -1.0F);
+        Lenses.seenAs(new Vector3f(0.3F, -0.2F, -1.0F), way, projection(70.0), projection(110.0));
+        same(new Vector3f(0.0F, 0.0F, -1.0F), way);
+    }
+}

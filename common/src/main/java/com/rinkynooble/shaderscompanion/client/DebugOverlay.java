@@ -17,6 +17,7 @@ import com.rinkynooble.shaderscompanion.client.liquid.Fluids;
 import com.rinkynooble.shaderscompanion.client.material.Materials;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import com.rinkynooble.shaderscompanion.client.view.DistantView;
+import com.rinkynooble.shaderscompanion.client.view.LampView;
 import com.rinkynooble.shaderscompanion.client.view.ViewPictures;
 import com.rinkynooble.shaderscompanion.client.world.RainCover;
 import com.rinkynooble.shaderscompanion.client.world.WorldClock;
@@ -51,6 +52,7 @@ public final class DebugOverlay {
                 "Clouds: " + Clouds.status(),
                 "Fog: " + Fog.status(),
                 "Heat: " + Heat.status(),
+                "Lamps: " + LampView.status(),
                 "Lattice: " + Lattice.status(),
                 "Materials: " + Materials.status,
                 "Fluids: " + Fluids.statusLine(),

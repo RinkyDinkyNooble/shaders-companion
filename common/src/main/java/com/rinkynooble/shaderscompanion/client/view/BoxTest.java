@@ -7,6 +7,16 @@ interface BoxTest {
 
     boolean visible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ);
 
+    /** The same for boxes that come within this distance of the camera alone. */
+    default BoxTest within(double distance) {
+        return this == NONE ? this : (minX, minY, minZ, maxX, maxY, maxZ) -> {
+            double x = Math.max(Math.max(minX, -maxX), 0.0);
+            double y = Math.max(Math.max(minY, -maxY), 0.0);
+            double z = Math.max(Math.max(minZ, -maxZ), 0.0);
+            return x * x + y * y + z * z <= distance * distance && this.visible(minX, minY, minZ, maxX, maxY, maxZ);
+        };
+    }
+
     default BoxTest or(BoxTest other) {
         if (this == NONE) {
             return other;

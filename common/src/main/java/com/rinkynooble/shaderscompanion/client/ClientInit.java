@@ -9,6 +9,7 @@ import com.rinkynooble.shaderscompanion.client.far.StateColors;
 import com.rinkynooble.shaderscompanion.client.fog.Fog;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.gl.Backend;
+import com.rinkynooble.shaderscompanion.client.lamps.Lamps;
 import com.rinkynooble.shaderscompanion.client.lattice.Lattice;
 import com.rinkynooble.shaderscompanion.client.light.DoorLight;
 import com.rinkynooble.shaderscompanion.client.light.LightLeaks;
@@ -47,6 +48,7 @@ public final class ClientInit {
         Config.SPEC.load(ShadersCompanion.MOD_ID + "-client.toml");
         Fog.loadSettings();
         Clouds.loadSettings();
+        Lamps.loadSettings();
         FarNet.client = new FarLink();
     }
 
@@ -100,6 +102,7 @@ public final class ClientInit {
         if (Backend.openGl()) {
             Clouds.clientTick();
             Fog.clientTick();
+            Lamps.clientTick();
         }
     }
 

@@ -1,0 +1,20 @@
+// Your lights, for a shader pack that draws Shaders Companion's lamps (ABZA Shader).
+// They shine from what players hold: an item in either hand, or a TaCZ gun with an attachment in its laser slot.
+//
+// The settings and the built-in lights are explained in shaderscompanion/lights-defaults.json (written again at every start).
+// The file is read again when you save it. The chat says what is wrong with it; /shaderscompanion lights status lists
+// everything, and the lamps that shine now.
+//
+// An example: a torch with a wide yellow beam, and TaCZ's green laser as a gun light.
+//   "lights": { "wide": { "angle": 40, "core": 20, "reach": 20, "color": "#FFD27F" } },
+//   "items": { "minecraft:torch": "wide" },
+//   "taczAttachments": { "tacz:laser_nightstick": "weapon" }
+{
+  "format": 1,
+  "lights": {
+  },
+  "items": {
+  },
+  "taczAttachments": {
+  }
+}

@@ -44,10 +44,19 @@ public final class SodiumTerrain {
     private static final int[] ATTRIBUTE_LOCATIONS = {1, 2, 3, 4, 10, 11, 14};
     private static final int MAX_DRAWS = 256 * ModelQuadFacing.COUNT;
 
+    /** One of the programs the terrain is drawn with, and where its uniforms are. */
+    private record Drawer(ViewProgram program, int regionOffset, int translucent) {
+        static Drawer make(String fragmentDefines) {
+            ViewProgram program = new ViewProgram("cube_terrain", "", fragmentDefines, ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
+            Gl.useProgram(program.id);
+            GL20C.glUniform1i(program.uniform("u_BlockAtlas"), 0);
+            return new Drawer(program, program.uniform("u_RegionOffset"), program.uniform("u_Translucent"));
+        }
+    }
+
     // GL objects, created on first use.
-    private static ViewProgram program;
-    private static int uRegionOffset;
-    private static int uTranslucent;
+    private static Drawer views;
+    private static Drawer shadows;
     private static int vertexArray;
     private static IntBuffer drawCounts;
     private static IntBuffer drawBaseVertices;
@@ -114,11 +123,10 @@ public final class SodiumTerrain {
         return null;
     }
 
-    /** Creates the program, the vertex array and the draw lists (once). */
+    /** Creates the programs, the vertex array and the draw lists (once). */
     static void createResources() {
-        program = new ViewProgram("cube_terrain", ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
-        uRegionOffset = program.uniform("u_RegionOffset");
-        uTranslucent = program.uniform("u_Translucent");
+        views = Drawer.make("");
+        shadows = Drawer.make(ViewProgram.SHADOW);
         vertexArray = GL30C.glGenVertexArrays();
         Gl.bindVertexArray(vertexArray);
         for (int location : ATTRIBUTE_LOCATIONS) {
@@ -126,8 +134,6 @@ public final class SodiumTerrain {
         }
         QuadIndices.bind();
         Gl.bindVertexArray(0);
-        Gl.useProgram(program.id);
-        GL20C.glUniform1i(program.uniform("u_BlockAtlas"), 0);
         drawCounts = MemoryUtil.memAllocInt(MAX_DRAWS);
         drawBaseVertices = MemoryUtil.memAllocInt(MAX_DRAWS);
         drawOffsets = MemoryUtil.memCallocPointer(MAX_DRAWS);
@@ -174,7 +180,19 @@ public final class SodiumTerrain {
      * view's origin: the camera for the cube, the mirrored camera for the mirror view.
      */
     void draw(BoxTest seen, Vec3 camera, Vec3 origin, boolean translucent) {
-        ViewRenderer.use(program);
+        this.draw(views, seen, camera, origin, translucent);
+    }
+
+    /**
+     * Draws the depth of the opaque chunk meshes in a lamp's beam ({@code seen}, boxes relative to the camera), positioned
+     * relative to the lamp.
+     */
+    void drawShadow(BoxTest seen, Vec3 camera, Vec3 lamp) {
+        this.draw(shadows, seen, camera, lamp, false);
+    }
+
+    private void draw(Drawer drawer, BoxTest seen, Vec3 camera, Vec3 origin, boolean translucent) {
+        ViewRenderer.use(drawer.program);
         Gl.depthFunc(GL11C.GL_LESS);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
         Gl.bindTexture(GameTexture.BLOCKS.glId());
@@ -191,7 +209,7 @@ public final class SodiumTerrain {
         int boundElements = QuadIndices.buffer();
         for (TerrainRenderPass pass : passes) {
             boolean sorted = pass.isSorted();
-            GL20C.glUniform1i(uTranslucent, pass == DefaultTerrainRenderPasses.TRANSLUCENT ? 1 : 0);
+            GL20C.glUniform1i(drawer.translucent, pass == DefaultTerrainRenderPasses.TRANSLUCENT ? 1 : 0);
             for (RenderRegion region : this.regions.getLoadedRegions()) {
                 SectionRenderDataStorage storage = region.getStorage(pass);
                 RenderRegion.DeviceResources resources = region.getResources();
@@ -223,7 +241,7 @@ public final class SodiumTerrain {
                 if (!sorted) {
                     QuadIndices.ensure(mostElements / 6);
                 }
-                GL20C.glUniform3f(uRegionOffset, (float) (region.getOriginX() - origin.x), (float) (region.getOriginY() - origin.y),
+                GL20C.glUniform3f(drawer.regionOffset, (float) (region.getOriginX() - origin.x), (float) (region.getOriginY() - origin.y),
                         (float) (region.getOriginZ() - origin.z));
                 drawCounts.position(0).limit(draws);
                 drawBaseVertices.position(0).limit(draws);

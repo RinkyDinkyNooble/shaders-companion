@@ -20,6 +20,14 @@ out vec4 outData;
 out vec4 outDistance;
 out vec4 outPreview;
 
+// With LAMP_SHADOW (a lamp's shadow map) none of these: only the depth, the distance along the lamp's direction (1 /
+// gl_FragCoord.w) as a share of its reach, of which u_LogDepth is then the inverse
+#ifdef LAMP_SHADOW
+// The vertices are a frame old, so a mob that walks would shade its own front: what faces the lamp is put this far behind
+// itself (blocks), and the model's far side casts its shadow
+const float FRONT_BEHIND = 0.3;
+#endif
+
 vec2 octEncode(vec3 n) {
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
@@ -39,6 +47,13 @@ void main() {
     if (texel.a < 0.1) {
         discard;
     }
+#ifdef LAMP_SHADOW
+    float along = 1.0 / gl_FragCoord.w;
+    if (along < u_Near || v_Glow != 0u || (u_Translucent != 0 && texel.a < 0.5)) {
+        discard;
+    }
+    gl_FragDepth = clamp((along + (dot(normal, v_Position) < 0.0 ? FRONT_BEHIND : 0.0)) * u_LogDepth, 0.0, 1.0);
+#else
     texel.rgb = mix(texel.rgb, v_Overlay.rgb, v_Overlay.a);
     // Faces drawn from behind (entity models aren't culled) take the side facing the origin
     if (dot(normal, v_Position) > 0.0) {
@@ -56,4 +71,5 @@ void main() {
     float shade = 0.75 + 0.25 * abs(normal.y) + 0.1 * normal.x;
     float light = max(max(v_Light.x, v_Light.y), glow);
     outPreview = vec4(texel.rgb * shade * (0.08 + 0.92 * light), 1.0);
+#endif
 }

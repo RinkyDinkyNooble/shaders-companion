@@ -8,6 +8,7 @@ import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.far.FarTerrain;
 import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.hud.HudCanvas;
+import com.rinkynooble.shaderscompanion.client.lamps.TaczGuns;
 import com.rinkynooble.shaderscompanion.client.world.StandIns;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
@@ -52,6 +53,7 @@ final class ForgeClient {
         event.enqueueWork(ClientInit::clientSetup);
         event.enqueueWork(SuperbWarfareRotors::add);
         event.enqueueWork(HeatMods::add);
+        event.enqueueWork(TaczGuns::add);
     }
 
     private static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {

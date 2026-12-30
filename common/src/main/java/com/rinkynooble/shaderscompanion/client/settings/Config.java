@@ -31,6 +31,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue CLOUDS;
     public static final ConfigSpec.BooleanValue FOG;
     public static final ConfigSpec.BooleanValue HEAT;
+    public static final ConfigSpec.BooleanValue LIGHTS;
     public static final ConfigSpec.BooleanValue FAR_STORE;
     public static final ConfigSpec.IntValue FAR_STORE_BUDGET;
     public static final ConfigSpec.IntValue FAR_STORE_CACHE_MB;
@@ -130,6 +131,9 @@ public final class Config {
         HEAT = builder
                 .comment("Hot air, for a shader pack that shows it (ABZA Shader's Thermal Air Simulation): the mod works out how heat rises from lava, fire and other hot blocks and how hot the place is, and the pack makes the air shimmer there. Which blocks are hot can be changed in config/shaderscompanion/heat.txt; /shaderscompanion heat reload reads it again.")
                 .define("heat", true);
+        LIGHTS = builder
+                .comment("Lamps, for a shader pack that draws them: beams with shadows from what players hold (the items and TaCZ attachments in config/shaderscompanion-lights.json) and from other mods. /shaderscompanion lights reload reads the JSON file again.")
+                .define("lights", true);
         FAR_STORE = builder
                 .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);

@@ -26,6 +26,9 @@ final class ViewRenderer {
     static final float[] NO_OFFSET = {0.0F, 0.0F, 0.0F};
 
     private static final String[] ENTITY_ATTRIBUTES = {"a_Position", "a_Color", "a_TexCoord", "a_Light", "a_Normal", "a_Meta"};
+    private static final int[] ENTITY_LOCATIONS = {0, 1, 2, 3, 4, 5};
+    /** Entities cast no lamp's shadow from nearer to it than this (blocks): the holder's hand, the gun beside its lens. */
+    private static final float LAMP_ENTITY_NEAR = 0.8F;
 
     // Counts for the status line: this frame's views together
     static int sectionsDrawn;
@@ -47,6 +50,8 @@ final class ViewRenderer {
     // GL objects, created on first use.
     private static ViewProgram entityProgram;
     private static int uEntityTranslucent;
+    private static ViewProgram entityShadowProgram;
+    private static int uShadowTranslucent;
     private static int entityVertexArray;
     private static int entityBuffer;
     private static int playerVertexArray;
@@ -61,7 +66,8 @@ final class ViewRenderer {
         if (entityProgram != null) {
             return;
         }
-        ViewProgram entities = new ViewProgram("cube_entity", EntityVertices.DEFINES, ENTITY_ATTRIBUTES, new int[]{0, 1, 2, 3, 4, 5});
+        ViewProgram entities = new ViewProgram("cube_entity", EntityVertices.DEFINES, ENTITY_ATTRIBUTES, ENTITY_LOCATIONS);
+        ViewProgram shadows = new ViewProgram("cube_entity", EntityVertices.DEFINES, ViewProgram.SHADOW, ENTITY_ATTRIBUTES, ENTITY_LOCATIONS);
         SodiumTerrain.createResources();
         uEntityTranslucent = entities.uniform("u_Translucent");
         entityBuffer = GL15C.glGenBuffers();
@@ -71,6 +77,10 @@ final class ViewRenderer {
         Gl.bindVertexArray(0);
         Gl.useProgram(entities.id);
         GL20C.glUniform1i(entities.uniform("u_Texture"), 0);
+        Gl.useProgram(shadows.id);
+        GL20C.glUniform1i(shadows.uniform("u_Texture"), 0);
+        uShadowTranslucent = shadows.uniform("u_Translucent");
+        entityShadowProgram = shadows;
         matrixBuffer = MemoryUtil.memAllocFloat(16);
         entityProgram = entities;
     }
@@ -103,6 +113,10 @@ final class ViewRenderer {
         drawCalls = 0;
         quadsDrawn = 0;
         logDepth = (float) (1.0 / (Math.log(far / near) / Math.log(2.0)));
+        setState();
+    }
+
+    private static void setState() {
         Gl.disableBlend();
         Gl.disableCull();
         Gl.enableDepthTest();
@@ -230,6 +244,47 @@ final class ViewRenderer {
             GL11C.glDisable(GL11C.GL_STENCIL_TEST);
             viewClipPlane = NO_CLIP;
             viewCamera = NO_OFFSET;
+        }
+    }
+
+    /** Sets the GL state lamps' shadow maps are drawn with (the caller has saved it, and binds their target). */
+    static void beginShadows() {
+        setState();
+    }
+
+    /**
+     * Draws a lamp's shadow map into the bound target (viewport and scissor set, its depth cleared): the depth of the chunk
+     * meshes and of the entities the last frame collected, as shares of the lamp's reach. Water and glass let its light
+     * through. The counts of the frame's views stay as they are.
+     *
+     * @param viewProjection the lamp's matrix for positions relative to it
+     * @param seen           what lies in its beam (boxes relative to the camera)
+     */
+    static void drawShadow(Matrix4f viewProjection, BoxTest seen, Vec3 camera, Vec3 lamp, SodiumTerrain terrain, float reach) {
+        int sections = sectionsDrawn;
+        int draws = drawCalls;
+        long quads = quadsDrawn;
+        float viewsDepth = logDepth;
+        viewProjection.get(matrixBuffer);
+        logDepth = 1.0F / reach;
+        viewCamera = new float[]{(float) (camera.x - lamp.x), (float) (camera.y - lamp.y), (float) (camera.z - lamp.z)};
+        try {
+            terrain.drawShadow(seen, camera, lamp);
+            if (!entityBatches.isEmpty()) {
+                entityShadowProgram.use(matrixBuffer, logDepth, LAMP_ENTITY_NEAR, NO_CLIP, viewCamera);
+                entityShadowProgram.setCamera(viewCamera[0] + entityOffset[0], viewCamera[1] + entityOffset[1], viewCamera[2] + entityOffset[2]);
+                Gl.bindVertexArray(entityVertexArray);
+                for (int translucent = 0; translucent <= 1; translucent++) {
+                    GL20C.glUniform1i(uShadowTranslucent, translucent);
+                    drawEntityBatches(entityBatches, translucent != 0);
+                }
+            }
+        } finally {
+            viewCamera = NO_OFFSET;
+            logDepth = viewsDepth;
+            sectionsDrawn = sections;
+            drawCalls = draws;
+            quadsDrawn = quads;
         }
     }
 

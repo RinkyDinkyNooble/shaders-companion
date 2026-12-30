@@ -37,6 +37,7 @@
     "TaczFirstPersonMixin",
     "TaczGunModelMixin",
     "TaczGunVboMixin",
+    "TaczLensMixin",
     "TaczMuzzleFlashMixin",
     "TaczShellMixin",
     "TextureShardInvoker"

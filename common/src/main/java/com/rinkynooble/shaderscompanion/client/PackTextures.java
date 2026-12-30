@@ -10,6 +10,7 @@ import com.rinkynooble.shaderscompanion.client.material.Materials;
 import com.rinkynooble.shaderscompanion.client.pack.TextureDemand;
 import com.rinkynooble.shaderscompanion.client.pack.TextureNames;
 import com.rinkynooble.shaderscompanion.client.view.CubeTextures;
+import com.rinkynooble.shaderscompanion.client.view.LampView;
 import com.rinkynooble.shaderscompanion.client.world.RainCover;
 import java.util.HashMap;
 import java.util.Map;
@@ -53,6 +54,7 @@ public final class PackTextures {
         Clouds.name(names);
         Fog.name(names);
         Heat.name(names);
+        LampView.name(names);
     }
 
     /** A 2D texture by its name, or null for a name the mod doesn't have. */
@@ -78,5 +80,6 @@ public final class PackTextures {
         Clouds.allocate();
         Fog.allocate();
         Heat.allocate();
+        LampView.allocate();
     }
 }

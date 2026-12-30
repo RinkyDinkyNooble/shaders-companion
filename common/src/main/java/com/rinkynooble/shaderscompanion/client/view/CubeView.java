@@ -121,7 +121,7 @@ public final class CubeView {
      */
     public static void collectEntitiesAfterFrame(Camera camera, float partialTick) {
         long start = System.nanoTime();
-        if (collectAfterFrame) {
+        if (collectAfterFrame || LampView.seen() != BoxTest.NONE) {
             feature.run(() -> collectForNextFrame(Minecraft.getInstance(), camera, partialTick));
         }
         collectNanos = System.nanoTime() - start;
@@ -140,9 +140,15 @@ public final class CubeView {
             int face = (nextFace + i) % 6;
             seen = seen.or((minX, minY, minZ, maxX, maxY, maxZ) -> boxInFace(face, minX, minY, minZ, maxX, maxY, maxZ));
         }
+        double distance = Config.ENTITY_DISTANCE.get();
+        if (LampView.seen() != BoxTest.NONE) {
+            // What stands in a lamp's beam casts its shadow from farther away than the views show it
+            seen = seen.within(distance).or(LampView.seen());
+            distance = Math.max(distance, LampView.ENTITY_DISTANCE);
+        }
         GlState saved = GlState.capture();
         try {
-            collectEntities(mc, camera, partialTick, seen, terrain);
+            collectEntities(mc, camera, partialTick, seen, distance, terrain);
         } finally {
             saved.restore();
         }
@@ -228,6 +234,12 @@ public final class CubeView {
     private static void takeEntities(Minecraft mc, Camera camera, Vec3 cameraPos, float partialTick, boolean mirror) {
         long start = System.nanoTime();
         collectLocalPlayer(mc, camera, partialTick, mirror ? MirrorView.seen() : BoxTest.NONE);
+        placeEntities(mc, cameraPos);
+        playerNanos = System.nanoTime() - start;
+    }
+
+    /** The mobs and block entities collected after the last frame, seen from this frame's camera; none if they are older. */
+    static void placeEntities(Minecraft mc, Vec3 cameraPos) {
         boolean current = entityHookFrame == hookFrame - 1 && entityLevel == mc.level;
         if (!current) {
             ViewRenderer.clearEntities();
@@ -236,7 +248,11 @@ public final class CubeView {
             entitiesReused = 0;
         }
         ViewRenderer.setEntityOffset((float) (entityCamera.x - cameraPos.x), (float) (entityCamera.y - cameraPos.y), (float) (entityCamera.z - cameraPos.z));
-        playerNanos = System.nanoTime() - start;
+    }
+
+    /** Whether the cube is drawn, which has all the terrain around the camera built. */
+    static boolean cubeLinked() {
+        return cubeLinked;
     }
 
     /** Draws the next faces in turn into the bound cube. */
@@ -351,10 +367,10 @@ public final class CubeView {
     }
 
     /**
-     * Collects the mobs and block entities the given views can see (boxes relative to the camera) and uploads them
-     * once; the next frame's views then draw them.
+     * Collects the mobs (within {@code distance}) and block entities the given views can see (boxes relative to the camera)
+     * and uploads them once; the next frame's views then draw them.
      */
-    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, SodiumTerrain terrain) {
+    private static void collectEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, double distance, SodiumTerrain terrain) {
         ViewRenderer.clearEntities();
         entitiesDrawn = 0;
         blockEntitiesDrawn = 0;
@@ -364,7 +380,7 @@ public final class CubeView {
             return;
         }
         if (Config.ENTITIES.get()) {
-            entities.collect(mc, camera, partialTick, seen, Config.ENTITY_DISTANCE.get(), Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
+            entities.collect(mc, camera, partialTick, seen, distance, Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
         }
         if (Config.BLOCK_ENTITIES.get()) {
             entities.collectBlockEntities(mc, camera, partialTick, seen, terrain,

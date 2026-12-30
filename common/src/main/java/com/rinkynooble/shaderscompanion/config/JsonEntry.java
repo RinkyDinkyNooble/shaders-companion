@@ -42,6 +42,11 @@ public final class JsonEntry {
         return this.ask(name) != null;
     }
 
+    /** Every name in this group but the player's notes, for a group whose names aren't the mod's. */
+    public List<String> names() {
+        return this.json.keySet().stream().filter(name -> !name.startsWith("_")).toList();
+    }
+
     public float number(String name, float otherwise, float min, float max) {
         JsonElement element = this.ask(name);
         if (element == null) {

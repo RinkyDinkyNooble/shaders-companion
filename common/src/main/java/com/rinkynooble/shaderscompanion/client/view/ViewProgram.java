@@ -15,6 +15,11 @@ final class ViewProgram {
     static final String[] OUTPUTS = {"outAlbedo", "outData", "outDistance", "outPreview"};
     /** The distance output's index in {@link #OUTPUTS}. */
     static final int DISTANCE_OUTPUT = 2;
+    /**
+     * Makes a program draw a lamp's shadow map: the depth alone, which is the distance along the lamp's direction as a share of
+     * its reach (what {@link #use} gives as the depth is then 1 / reach), of what is at least the near plane's distance away.
+     */
+    static final String SHADOW = "#define LAMP_SHADOW\n";
     /** Surfaces along a view's cut plane closer than this in front of it are left out with what is behind it (view_cut.glsl). */
     static final float SURFACE_MARGIN = 0.01F;
 
@@ -31,9 +36,14 @@ final class ViewProgram {
 
     /** Compiles and links the program, with its vertex attributes at the given locations and the vertex shader's defines. */
     ViewProgram(String name, String defines, String[] attributes, int[] locations) {
+        this(name, defines, "", attributes, locations);
+    }
+
+    /** As above, with defines for the fragment shader too ({@link #SHADOW}). */
+    ViewProgram(String name, String defines, String fragmentDefines, String[] attributes, int[] locations) {
         int vertex = Shaders.compile(GL20C.GL_VERTEX_SHADER, name + ".vsh", defines);
         int fragment = Shaders.compile(GL20C.GL_FRAGMENT_SHADER, name + ".fsh",
-                "#define SURFACE_MARGIN " + SURFACE_MARGIN + "\n" + Shaders.source("view_cut.glsl"));
+                fragmentDefines + "#define SURFACE_MARGIN " + SURFACE_MARGIN + "\n" + Shaders.source("view_cut.glsl"));
         this.id = Shaders.link(name, program -> {
             for (int i = 0; i < attributes.length; i++) {
                 GL20C.glBindAttribLocation(program, locations[i], attributes[i]);

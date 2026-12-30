@@ -1,0 +1,27 @@
+// The built-in lights of this version of Shaders Companion, and what each setting does.
+// Changing this file does nothing: it is written again at every start. Copy what you want to change, with the group it is
+// in, into config/shaderscompanion-lights.json and change it there.
+{
+  "format": 1,
+
+  // Lights by name, for items and taczAttachments below. A light of the same name in your file takes the place of the one
+  // here; what it leaves out stays as it is here. You can add as many as you like.
+  //   shape: cone (a beam). point (all round) isn't drawn yet.
+  //   angle: degrees from the beam's middle to its edge (1 to 75).
+  //   core: degrees from the middle to where the beam starts to fade (0 to angle).
+  //   reach: how far it shines, in blocks (1 to 256).
+  //   color: its colour. strength: 1 is normal (0 to 100).
+  "lights": {
+    "handheld": { "shape": "cone", "angle": 25, "core": 12, "reach": 32, "color": "#FFF2BF", "strength": 1.0 },
+    "weapon": { "shape": "cone", "angle": 14, "core": 6, "reach": 96, "color": "#FFF2BF", "strength": 1.0 }
+  },
+
+  // Which items shine while a player holds them in either hand: the item's id and the name of its light.
+  "items": {
+  },
+
+  // Which attachments in the laser slot of a TaCZ gun shine while a player holds the gun: the attachment's id and the name
+  // of its light. The beam starts at the attachment's laser_beam bone, or at the muzzle if it has none.
+  "taczAttachments": {
+  }
+}
