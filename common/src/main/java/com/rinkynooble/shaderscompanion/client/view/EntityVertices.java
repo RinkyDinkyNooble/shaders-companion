@@ -36,8 +36,12 @@ final class EntityVertices {
     private final boolean glowing;
     private ByteBuffer data;
     private int count;
-    /** The runs of vertices that cast no lamp's shadow, first to last: where each begins, then where it ends. */
-    private final IntArrayList shadowless = new IntArrayList();
+    /** What vertices are for: the views and the lamps' shadows, the views alone, or the shadows alone. */
+    static final int ALL = 0;
+    static final int VIEWS = 1;
+    static final int SHADOWS = 2;
+    /** The runs of vertices that aren't for all, first to last: where each begins, where it ends, what it is for. */
+    private final IntArrayList limited = new IntArrayList();
 
     EntityVertices(DrawnType type, int kind) {
         this(type, kind, MemoryUtil.memAlloc(STRIDE * 1024));
@@ -81,42 +85,43 @@ final class EntityVertices {
     /** Drops every vertex: a new collection starts. */
     void empty() {
         this.count = 0;
-        this.shadowless.clear();
+        this.limited.clear();
     }
 
-    /** The vertices from this one on cast no lamp's shadow. */
-    void noShadowFrom(int first) {
+    /** The vertices from this one on are for the views alone ({@link #VIEWS}) or for the lamps' shadows alone ({@link #SHADOWS}). */
+    void limitFrom(int first, int use) {
         if (this.count == first) {
             return;
         }
-        int last = this.shadowless.size() - 1;
-        if (last > 0 && this.shadowless.getInt(last) == first) {
-            this.shadowless.set(last, this.count);
+        int last = this.limited.size() - 1;
+        if (last > 0 && this.limited.getInt(last - 1) == first && this.limited.getInt(last) == use) {
+            this.limited.set(last - 1, this.count);
         } else {
-            this.shadowless.add(first);
-            this.shadowless.add(this.count);
+            this.limited.add(first);
+            this.limited.add(this.count);
+            this.limited.add(use);
         }
     }
 
-    /** Takes a run of vertices that all cast lamps' shadows, or all cast none. */
+    /** Takes a run of vertices that are all for the same. */
     interface Runs {
-        void run(int first, int count, boolean casts);
+        void run(int first, int count, int use);
     }
 
     /** All the vertices in their order, in as few runs as they come to. */
     void eachRun(Runs to) {
         int at = 0;
-        for (int i = 0; i < this.shadowless.size(); i += 2) {
-            int from = this.shadowless.getInt(i);
-            int end = this.shadowless.getInt(i + 1);
+        for (int i = 0; i < this.limited.size(); i += 3) {
+            int from = this.limited.getInt(i);
+            int end = this.limited.getInt(i + 1);
             if (from > at) {
-                to.run(at, from - at, true);
+                to.run(at, from - at, ALL);
             }
-            to.run(from, end - from, false);
+            to.run(from, end - from, this.limited.getInt(i + 2));
             at = end;
         }
         if (this.count > at) {
-            to.run(at, this.count - at, true);
+            to.run(at, this.count - at, ALL);
         }
     }
 

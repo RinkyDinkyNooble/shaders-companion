@@ -45,29 +45,32 @@ class EntityVerticesTest {
 
     private static List<String> runs(EntityVertices vertices) {
         List<String> runs = new ArrayList<>();
-        vertices.eachRun((first, count, casts) -> runs.add(first + "+" + count + (casts ? " casts" : "")));
+        vertices.eachRun((first, count, use) -> runs.add(first + "+" + count + (use == EntityVertices.ALL ? " all" : use == EntityVertices.VIEWS ? " views" : " shadows")));
         return runs;
     }
 
-    /** What the game doesn't draw casts no lamp's shadow: the views still draw every vertex, in the same order. */
+    /** What only the views show, or only the lamps' shadows, is told apart: every vertex stays, in the same order. */
     @Test
-    void theOnesWithoutAShadowAreRunsOfTheirOwn() {
+    void theOnesForOneThingAloneAreRunsOfTheirOwn() {
         EntityVertices vertices = quads();
         assertEquals(List.of(), runs(vertices));
         add(vertices, 0, 1, 2, 3);
-        assertEquals(List.of("0+4 casts"), runs(vertices));
-        vertices.noShadowFrom(4);
-        assertEquals(List.of("0+4 casts"), runs(vertices));
+        assertEquals(List.of("0+4 all"), runs(vertices));
+        vertices.limitFrom(4, EntityVertices.VIEWS);
+        assertEquals(List.of("0+4 all"), runs(vertices));
         add(vertices, 4, 5, 6, 7);
-        vertices.noShadowFrom(4);
+        vertices.limitFrom(4, EntityVertices.VIEWS);
         add(vertices, 8, 9, 10, 11);
-        vertices.noShadowFrom(8);
-        assertEquals(List.of("0+4 casts", "4+8"), runs(vertices));
+        vertices.limitFrom(8, EntityVertices.VIEWS);
+        assertEquals(List.of("0+4 all", "4+8 views"), runs(vertices));
         add(vertices, 12, 13, 14, 15);
-        assertEquals(List.of("0+4 casts", "4+8", "12+4 casts"), runs(vertices));
+        vertices.limitFrom(12, EntityVertices.SHADOWS);
+        assertEquals(List.of("0+4 all", "4+8 views", "12+4 shadows"), runs(vertices));
+        add(vertices, 16, 17, 18, 19);
+        assertEquals(List.of("0+4 all", "4+8 views", "12+4 shadows", "16+4 all"), runs(vertices));
         vertices.empty();
         add(vertices, 0, 1, 2, 3);
-        assertEquals(List.of("0+4 casts"), runs(vertices));
+        assertEquals(List.of("0+4 all"), runs(vertices));
     }
 
     /** Everything a layer holds, as ints. */

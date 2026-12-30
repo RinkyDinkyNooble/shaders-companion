@@ -334,10 +334,11 @@ final class ViewRenderer {
     }
 
     private static void drawEntityBatches(List<EntityCapture.Batch> batches, boolean translucent, boolean shadows) {
+        int notFor = shadows ? EntityVertices.VIEWS : EntityVertices.SHADOWS;
         GameTexture bound = null;
         boolean skip = false;
         for (EntityCapture.Batch batch : batches) {
-            if ((batch.kind() == EntityCapture.KIND_TRANSLUCENT) != translucent || shadows && !batch.casts()) {
+            if ((batch.kind() == EntityCapture.KIND_TRANSLUCENT) != translucent || batch.use() == notFor) {
                 continue;
             }
             if (!batch.texture().equals(bound)) {

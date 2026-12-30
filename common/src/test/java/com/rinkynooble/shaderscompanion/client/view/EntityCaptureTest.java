@@ -46,6 +46,15 @@ class EntityCaptureTest {
         assertEquals(List.of(1, 2), many);
     }
 
+    /** Two settings, either of which may be the larger: how far the views show block entities, how far their shadows reach. */
+    @Test
+    void aBlockEntityFarAwayIsDrawnForItsShadowAlone() {
+        assertEquals(EntityVertices.ALL, EntityCapture.blockEntityUse(24 * 24, 24, 64));
+        assertEquals(EntityVertices.SHADOWS, EntityCapture.blockEntityUse(24.1 * 24.1, 24, 64));
+        assertEquals(EntityVertices.VIEWS, EntityCapture.blockEntityUse(20 * 20, 24, 16));
+        assertEquals(EntityVertices.VIEWS, EntityCapture.blockEntityUse(4, 24, 0));
+    }
+
     @Test
     void whatGlowsAndWhatShowsWhatIsBehindIt() {
         assertEquals(EntityCapture.KIND_EMISSIVE, EntityCapture.kind("eyes"));

@@ -66,8 +66,8 @@ final class EntityCapture {
     private static final int MAX_LAYERS = 1024;
     private static final int MAX_TYPES = 4096;
 
-    /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer; whether they cast lamps' shadows. */
-    record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount, boolean casts) {
+    /** A run of vertices sharing a texture and kind, at {@code firstVertex} in the uploaded buffer, and what they are for ({@link EntityVertices#ALL}). */
+    record Batch(GameTexture texture, int kind, int firstVertex, int vertexCount, int use) {
     }
 
     /**
@@ -266,7 +266,7 @@ final class EntityCapture {
                 int left = this.reuseOrSkip(entity, x, y, z, System.nanoTime() - start < budgetNanos);
                 if (left != DRAW) {
                     this.entitiesDrawn += left;
-                    this.noShadowSince(before);
+                    this.limitSince(before, EntityVertices.VIEWS);
                     continue;
                 }
                 this.currentId = ENTITY_ID_BIT | idOf(entityIds, entity);
@@ -280,7 +280,7 @@ final class EntityCapture {
                 } catch (Throwable t) {
                     this.fail(marks, entity.getType(), String.valueOf(EntityType.getKey(entity.getType())), t);
                 }
-                this.noShadowSince(before);
+                this.limitSince(before, EntityVertices.VIEWS);
             }
         }
     }
@@ -403,17 +403,22 @@ final class EntityCapture {
      * Draws the block entities (chests, signs, modded machines) of the built terrain within range that a view can see
      * ({@code seen}, boxes relative to the camera) or that stand in a lamp's beam, nearest first, until the count
      * ({@link #cut}) or the time budget runs out.
+     *
+     * @param maxDistance   how far away the views show them
+     * @param beamsDistance how far away they cast lamps' shadows; past {@code maxDistance} they are drawn for those alone. The
+     *                      game's own distance for each (64 blocks for most) holds as well: its dispatcher leaves out the others
      */
     void collectBlockEntities(Minecraft mc, Camera camera, float partialTick, BoxTest seen, BoxTest beams, SodiumTerrain terrain,
-                              double maxDistance, int maxCount, long budgetNanos) {
+                              double maxDistance, double beamsDistance, int maxCount, long budgetNanos) {
         if (mc.level == null || maxCount <= 0 || !EntityDraw.ready(mc)) {
             return;
         }
         Vec3 origin = ClientCalls.position(camera);
-        double maxDistanceSq = maxDistance * maxDistance;
         this.blockCandidates.clear();
         BoxTest either = seen.or(beams);
-        terrain.blockEntities(origin, either, maxDistanceSq, blockEntities -> this.addBlockEntities(blockEntities, origin, either, maxDistanceSq));
+        double farthest = beams == BoxTest.NONE ? maxDistance : Math.max(maxDistance, beamsDistance);
+        terrain.blockEntities(origin, either, farthest * farthest,
+                blockEntities -> this.addBlockEntities(blockEntities, origin, either, beams, maxDistance, beamsDistance));
         if (this.blockCandidates.isEmpty()) {
             return;
         }
@@ -425,9 +430,12 @@ final class EntityCapture {
                 double x = blockEntity.getBlockPos().getX() - origin.x;
                 double y = blockEntity.getBlockPos().getY() - origin.y;
                 double z = blockEntity.getBlockPos().getZ() - origin.z;
+                int use = blockEntityUse(middleDistanceSq(x, y, z), maxDistance, beamsDistance);
+                int[] before = use == EntityVertices.ALL ? null : this.vertexCounts();
                 int left = this.reuseOrSkip(blockEntity, x, y, z, System.nanoTime() - start < budgetNanos);
                 if (left != DRAW) {
                     this.blockEntitiesDrawn += left;
+                    this.limitSince(before, use);
                     continue;
                 }
                 this.currentId = ENTITY_ID_BIT;
@@ -441,11 +449,22 @@ final class EntityCapture {
                 } catch (Throwable t) {
                     this.fail(marks, blockEntity.getType(), "block entity " + BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntity.getType()), t);
                 }
+                this.limitSince(before, use);
             }
         }
     }
 
-    private void addBlockEntities(BlockEntity[] blockEntities, Vec3 origin, BoxTest seen, double maxDistanceSq) {
+    /** What a block entity this far away is drawn for, within one of the two distances. */
+    static int blockEntityUse(double distanceSq, double viewsDistance, double beamsDistance) {
+        return distanceSq > viewsDistance * viewsDistance ? EntityVertices.SHADOWS : distanceSq > beamsDistance * beamsDistance ? EntityVertices.VIEWS : EntityVertices.ALL;
+    }
+
+    /** From the camera to the middle of a block, whose corner is at x, y, z relative to it. */
+    private static double middleDistanceSq(double x, double y, double z) {
+        return (x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5);
+    }
+
+    private void addBlockEntities(BlockEntity[] blockEntities, Vec3 origin, BoxTest either, BoxTest beams, double maxDistance, double beamsDistance) {
         if (blockEntities == null) {
             return;
         }
@@ -456,10 +475,9 @@ final class EntityCapture {
             double x = blockEntity.getBlockPos().getX() - origin.x;
             double y = blockEntity.getBlockPos().getY() - origin.y;
             double z = blockEntity.getBlockPos().getZ() - origin.z;
-            if ((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5) > maxDistanceSq) {
-                continue;
-            }
-            if (visible(blockEntity, origin, seen)) {
+            double distanceSq = middleDistanceSq(x, y, z);
+            if (distanceSq <= maxDistance * maxDistance ? visible(blockEntity, origin, either)
+                    : distanceSq <= beamsDistance * beamsDistance && visible(blockEntity, origin, beams)) {
                 this.blockCandidates.add(blockEntity);
             }
         }
@@ -517,13 +535,13 @@ final class EntityCapture {
         return counts;
     }
 
-    /** What every sink got since these counts casts no lamp's shadow (null: it does); sinks past them are new and count from 0. */
-    private void noShadowSince(int[] counts) {
+    /** What every sink got since these counts is for this alone (null: for all); sinks past them are new and count from 0. */
+    private void limitSince(int[] counts, int use) {
         if (counts == null) {
             return;
         }
         for (int i = 0; i < this.sinkList.size(); i++) {
-            this.sinkList.get(i).out.noShadowFrom(i < counts.length ? counts[i] : 0);
+            this.sinkList.get(i).out.limitFrom(i < counts.length ? counts[i] : 0, use);
         }
     }
 
@@ -570,7 +588,7 @@ final class EntityCapture {
                 out.writeTo(target, vertex);
                 GameTexture texture = out.type.texture();
                 int start = vertex;
-                out.eachRun((first, count, casts) -> batches.add(new Batch(texture, out.kind, start + first, count, casts)));
+                out.eachRun((first, count, use) -> batches.add(new Batch(texture, out.kind, start + first, count, use)));
                 vertex += out.count();
             }
         }

@@ -32,6 +32,7 @@ public final class Config {
     public static final ConfigSpec.BooleanValue FOG;
     public static final ConfigSpec.BooleanValue HEAT;
     public static final ConfigSpec.BooleanValue LIGHTS;
+    public static final ConfigSpec.IntValue LIGHTS_BLOCK_ENTITY_DISTANCE;
     public static final ConfigSpec.BooleanValue FAR_STORE;
     public static final ConfigSpec.IntValue FAR_STORE_BUDGET;
     public static final ConfigSpec.IntValue FAR_STORE_CACHE_MB;
@@ -134,6 +135,9 @@ public final class Config {
         LIGHTS = builder
                 .comment("Lamps, for a shader pack that draws them: beams with shadows from what players hold (the items and TaCZ attachments in config/shaderscompanion-lights.json), the muzzle flashes of TaCZ's guns, and lights from other mods. /shaderscompanion lights reload reads the JSON file again.")
                 .define("lights", true);
+        LIGHTS_BLOCK_ENTITY_DISTANCE = builder
+                .comment("How far from you chests, signs, machines and other block entities cast shadows in a lamp's light, in blocks. Minecraft draws most of them up to 64 blocks away. A higher number costs speed in rooms full of them.")
+                .defineInRange("lightsBlockEntityDistance", 64, 0, 256);
         FAR_STORE = builder
                 .comment("Far terrain past the chunk terrain: keep the mod's own copy of the world for it in shaderscompanion/lod (the chunks you load; in singleplayer the world's saved chunks too; on a server with Shaders Companion what it shares), for a shader pack that draws it, such as ABZA Shader. /shaderscompanion far on and far off change this and farTerrain together.")
                 .define("farStore", true);
