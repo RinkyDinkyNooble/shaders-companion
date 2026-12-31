@@ -109,7 +109,7 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 - Up to four at once: your own first, then the strongest and nearest. A shot takes the place of the least of them, unless it is far away.
 - `"taczMuzzleFlashes": { "*": "none" }` in the lights file turns the muzzle flashes off, with what their shadows cost.
 - Other mods and KubeJS scripts hand over lights with [`ShadersCompanionLights`](API.md#lights-from-other-mods).
-- `client/lamps` says which lamps shine and where (`HeldLamps`, `Flashes`; `HandPlace` and `Lenses` for the place), `client/view/LampView` draws their shadow maps, six faces for a lamp that shines all round. `loader/forge`'s `TaczShots` hears the shots. Where a gun's lens and muzzle are comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old; whose gun it is, from whom the game draws just then (`EntityRenderDispatcherMixin`).
+- `client/lamps` says which lamps shine and where (`HeldLamps`, `Flashes`; `HandPlace` and `Lenses` for the place), `client/view/LampView` draws their shadow maps, six faces for a lamp that shines all round. For a pack that reads `lamps_through` (4.6.0) `client/view/SunBeams` draws the beams' maps in Oculus's own shadow step instead (`ShadowRendererMixin`), so they hold what the sun's shadow map does. `loader/forge`'s `TaczShots` hears the shots. Where a gun's lens and muzzle are comes from TaCZ's own draw of the gun (`TaczLenses`), a frame old; whose gun it is, from whom the game draws just then (`EntityRenderDispatcherMixin`).
 
 ### Fog and clouds
 

@@ -32,6 +32,16 @@ public abstract class ShadowRendererMixin {
     @Shadow
     @Final
     private boolean shouldRenderTranslucent;
+    @Shadow
+    private boolean packHasVoxelization;
+
+    /** Where there is no sky the pack has the step for the beams alone, or for what its shadow program records of the world. */
+    @Inject(method = "renderShadows", at = @At("HEAD"), cancellable = true)
+    private void shaderscompanion$notForNothing(LevelRendererAccessor levelRenderer, Camera playerCamera, CallbackInfo ci) {
+        if (!this.packHasVoxelization && !levelRenderer.getLevel().dimensionType().hasSkyLight() && SunBeams.none()) {
+            ci.cancel();
+        }
+    }
 
     @Inject(method = "renderShadows", at = @At(value = "INVOKE", ordinal = 0,
             target = "Lnet/irisshaders/iris/shadows/ShadowRenderer;createShadowFrustum(FLnet/irisshaders/iris/shadows/frustum/FrustumHolder;)Lnet/irisshaders/iris/shadows/frustum/FrustumHolder;"))

@@ -147,6 +147,16 @@ public final class LampView {
         }
     }
 
+    /** The shadow step has begun, in a world without a sky: true if it has nothing to draw there, as no beam shines. */
+    static boolean sunStepIdle() {
+        if (!feature.linked() || !sunDemand.wanted() || !beams.isEmpty()) {
+            return false;
+        }
+        // It would have come
+        framesWithoutStep = 0;
+        return true;
+    }
+
     private static void dropBeams() {
         beams = List.of();
     }

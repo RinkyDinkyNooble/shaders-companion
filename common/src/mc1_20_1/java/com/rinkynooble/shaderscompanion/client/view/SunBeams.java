@@ -52,6 +52,11 @@ public final class SunBeams {
         LampView.sunStep(beams -> drawAll(level, camera, targets, buffers, batching, translucent, beams));
     }
 
+    /** Whether the pack takes the beams from the step, and none shines now. */
+    public static boolean none() {
+        return LampView.sunStepIdle();
+    }
+
     private static void drawAll(LevelRendererAccessor level, Camera camera, ShadowRenderTargets targets, RenderBuffers buffers, RenderBuffersExt batching,
                                 boolean translucent, List<LampView.Beam> beams) throws IllegalAccessException {
         Minecraft mc = Minecraft.getInstance();

@@ -595,7 +595,7 @@ Up to four lights, each with a place, a direction and a shadow map, for a pack t
 **`lamps_info`** (`RGBA32F`, 5 x 5, `texelFetch`). Row 0:
 
 - texel 0: `(4248, protocol 1, lamps, N)`: how many lamps shine, 0 to 4, and the pixels along a side of a shadow map (1024). Magic 0 while the lamps aren't kept; without the mod the texture has another size: check it first.
-- texel 1: `x` how many shadow maps lie side by side in `lamps_shadow`, 1 or 2.
+- texel 1: `x` how many shadow maps lie side by side in `lamps_shadow`, 1 or 2; `y` 1 while the beams' maps come from the shadow pass (`lamps_through`, below), else 0.
 
 Row 1 to 4, a lamp each; the player's own come first:
 
@@ -630,6 +630,15 @@ bool lit = along / reach <= texelFetch(scLampsShadow, tile + face + ivec2(coord 
 ```
 
 Blocks, mobs, other players and block entities (those within `lightsBlockEntityDistance` of the camera, 64 blocks) are in it, but no water or glass, whose light passes. A mob too far away for the game to draw (its size and the video settings' Entity Distance say when) isn't. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
+
+**`lamps_through`** (`RGBA16UI`, as large as `lamps_shadow`), for packs that want beams to behave like the sun. While a pack names it, the maps of lamps that shine one way are drawn on 1.20.1 in Oculus's shadow pass, by the pack's own shadow program, right before the sun's: plants sway in them, and glass, water and other mods' blocks are what they are in the sun's shadow map. Lamps that shine all round are drawn as before. The pack has to take part:
+
+- `shadow.enabled = true` in shaders.properties, or there is no shadow pass in worlds where no program reads the shadow map. In a world without a sky the pass is left out while no beam shines, unless the shadow program writes images.
+- The shadow program runs once for each beam and then for the sun. It knows a beam by its projection, which has a perspective: `gl_ProjectionMatrix[2][3]` is -1, and 0 for the sun. Every uniform holds the sun's throughout, `shadowModelView` too. `gl_ModelViewMatrix` and `gl_ProjectionMatrix` are the beam's, but the projection's last column has the camera's place as the lamp sees it in its `x`, `y` and `w`, so leave those out: `clip = vec4(P[0][0] * v.x, P[1][1] * v.y, P[2][2] * v.z + P[3][2], -v.z)`. Blocks come relative to the camera, as for the sun.
+- It draws into the corner of the shadow map that is `min(resolution, 2048)` pixels wide, in this layout: what is solid in the upper right quarter, glass in the upper left, water in the lower right. In colour 0 it writes black for the player's own model and white for all else that is solid, the root of the light that comes through glass, and in red the root of the light that water's waves gather.
+- For everything but blocks clip distance 0 is on: `gl_ClipDistance[0] = clip.w - 0.8` leaves out the holder's hand and the gun beside the lamp.
+
+Then `lamps_shadow` has 0 in a beam's lowest bit where the player's own model stands, 1 elsewhere, and a texel of `lamps_through` is `x` the distance of the glass before it, as `lamps_shadow` has it (65535: none), `y` its red and green in 8 bits each, `z` the distance of the water, `w` the glass' blue and the water's red. Whom the camera looks through casts no shadow in the light they hold; in others' beams they do. If the pass doesn't run (shadow distance 0) or fails, the beams are drawn as without this texture, and texel 1 `y` of the head is 0: `lamps_through` holds nothing then.
 
 Config `lights` turns the lamps off.
 
@@ -681,6 +690,7 @@ The protocols and textures are the same on every Minecraft version the mod runs 
 
 | Version | Change |
 |---|---|
+| 4.6.0 (1.20.1) | New: `lamps_through`, with the beams' maps from the shadow pass |
 | 4.5.0 (1.20.1) | New: `lamps_*` |
 | 4.3.0 (1.20.1) | New: `mirror_blocks`, material class 22 (`mirror`). The light in `far_data`, and that of the far terrain in the cube and mirror views, is the light the block's model is drawn with where that is more than the light in front of the face |
 | 4.2.0 (1.20.1) | New: `heat_*` |
