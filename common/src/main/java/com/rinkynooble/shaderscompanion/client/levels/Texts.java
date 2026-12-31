@@ -16,12 +16,13 @@ final class Texts {
         return Component.literal(level.name(Minecraft.getInstance().getLanguageManager().getSelected()));
     }
 
-    /** "High", "High (changed)" or "My settings". */
+    /** "High", "High (changed)", "My settings" or "Other settings". */
     static Component inUse(LevelManager.Status status) {
         return switch (status.kind()) {
             case OWN -> Component.translatable("shaderscompanion.levels.my_settings");
             case LEVEL -> name(status.level());
             case CHANGED -> Component.translatable("shaderscompanion.levels.changed", name(status.level()));
+            case OTHER -> Component.translatable("shaderscompanion.levels.other");
         };
     }
 

@@ -29,6 +29,10 @@ final class FakeOculus implements PackLoader {
         }
     }
 
+    /** The game was killed, or ran out of memory. */
+    static final class GameEnded extends Error {
+    }
+
     final Map<String, Pack> packs = new HashMap<>();
     private final Path folder;
     private final PackOptionFiles files;
@@ -37,6 +41,8 @@ final class FakeOculus implements PackLoader {
     String chosen;
     int loads;
     boolean loadingFails;
+    /** The game ends at this load, once the options file is written. */
+    int endsAt = -1;
     private Map<String, String> loaded;
 
     FakeOculus(Path folder) {
@@ -84,6 +90,9 @@ final class FakeOculus implements PackLoader {
         Map<String, String> changed = new TreeMap<>(options);
         changed.entrySet().removeIf(option -> pack.defaults.get(option.getKey()).equals(option.getValue()));
         files.write(chosen, changed.isEmpty() ? null : changed);
+        if (loads == endsAt) {
+            throw new GameEnded();
+        }
         loaded = options;
     }
 

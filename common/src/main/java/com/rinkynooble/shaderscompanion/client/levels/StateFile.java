@@ -14,9 +14,11 @@ final class StateFile {
     }
 
     private final Path file;
+    private final Path aside;
 
     StateFile(Path file) {
         this.file = file;
+        this.aside = file.resolveSibling("state-unreadable.json");
     }
 
     /** The state, or null if there is no file yet. */
@@ -39,10 +41,17 @@ final class StateFile {
         JsonRecords.write(this.file, new Content(COMMENT, FORMAT, state));
     }
 
-    /** Moves an unreadable file out of the way, so it isn't lost when a new one is written. */
+    /** Copies an unreadable file, so it isn't lost when a new one is written. */
     void setAside() throws IOException {
         if (Files.exists(this.file)) {
-            Files.move(this.file, this.file.resolveSibling("state-unreadable.json"), StandardCopyOption.REPLACE_EXISTING);
+            Files.copy(this.file, this.aside, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** Puts the unreadable file back in its place. */
+    void bringBack() throws IOException {
+        if (Files.exists(this.aside)) {
+            Files.move(this.aside, this.file, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 }

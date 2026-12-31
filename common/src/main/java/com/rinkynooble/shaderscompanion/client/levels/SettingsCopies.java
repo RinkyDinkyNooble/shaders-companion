@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Keeps copies of the player's settings: {@code my-settings.json}, which "My settings" brings back, and in
+ * Keeps copies of the player's settings: {@code my-settings.json}, the player's own that "My settings" brings back, and in
  * {@code copies} what was there before each of the last switches, for bringing something back by hand.
  */
 final class SettingsCopies {

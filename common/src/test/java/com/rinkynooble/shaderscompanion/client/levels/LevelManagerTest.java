@@ -3,6 +3,7 @@ package com.rinkynooble.shaderscompanion.client.levels;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.rinkynooble.shaderscompanion.client.levels.LevelManager.Kind;
@@ -94,6 +95,30 @@ class LevelManagerTest {
 
     private String option(String name) {
         return oculus.packOptions().get(name);
+    }
+
+    private Path stateFile() {
+        return game.resolve("config/shaderscompanion/levels/state.json");
+    }
+
+    /** How many of the copies hold this text. */
+    private long copiesWith(String text) throws IOException {
+        try (var copies = Files.list(game.resolve("config/shaderscompanion/levels/copies"))) {
+            long count = 0;
+            for (Path copy : copies.toList()) {
+                count += Files.readString(copy).contains(text) ? 1 : 0;
+            }
+            return count;
+        }
+    }
+
+    /** "My settings" brings back what {@link #ownSettings} has set. */
+    private void assertTheWayBack() {
+        assertTrue(manager.hasMySettings());
+        assertEquals(Result.DONE, manager.chooseMySettings());
+        assertInUse(Kind.OWN, null);
+        assertTrue(oculus.on);
+        assertEquals(Map.of("SHADOWS", "medium", "BLOOM", "false", "MODPACK", "false", "EXPOSURE", "1.5"), oculus.packOptions());
     }
 
     // Row 1: first start
@@ -219,9 +244,32 @@ class LevelManagerTest {
         assertInUse(Kind.CHANGED, "high");
         assertEquals("medium", option("SHADOWS"));
         choose("good");
+        assertFalse(manager.hasMySettings(), "a changed level is no settings of one's own");
+        assertEquals(1, copiesWith("medium"));
+    }
+
+    @Test
+    void mySettingsAreThePlayersOwnAndNothingElse() throws IOException {
+        ownSettings();
+        start("options.txt", null);
+        choose("high");
+        oculus.playerSets("SHADOWS", "higher");
+        assertInUse(Kind.CHANGED, "high");
+        choose("high");
+        assertEquals(1, copiesWith("higher"));
+        // Oculus's key for shaders on and off
+        oculus.on = false;
+        oculus.restart();
+        assertInUse(Kind.CHANGED, "high");
+        for (int i = 0; i < 25; i++) {
+            choose(i % 2 == 0 ? "good" : "high");
+        }
+        assertTheWayBack();
+        // Own settings changed since then are the ones that count
+        oculus.playerSets("EXPOSURE", "1.7");
+        choose("high");
         manager.chooseMySettings();
-        assertEquals("medium", option("SHADOWS"));
-        assertEquals("true", option("BLOOM"));
+        assertEquals("1.7", option("EXPOSURE"));
     }
 
     @Test
@@ -269,6 +317,47 @@ class LevelManagerTest {
     }
 
     @Test
+    void anUpdateNeverReplacesWhatThePlayerHasSet() throws IOException {
+        firstStart();
+        oculus.playerSets("EXPOSURE", "2.0");
+        playAndClose();
+        // The level names an option it left alone before
+        oculus.packs.get(ABZA).profile("HIGH", Map.of("SHADOWS", "higher", "BLOOM", "true", "EXPOSURE", "1.2"));
+        nextStart();
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals("2.0", option("EXPOSURE"));
+        assertEquals("high", option("SHADOWS"));
+        assertTrue(manager.status().newSettings(), "it is offered");
+        choose("high");
+        assertEquals("1.2", option("EXPOSURE"));
+    }
+
+    @Test
+    void aNewOptionThePlayerHasNotSetIsFollowed() throws IOException {
+        firstStart();
+        playAndClose();
+        oculus.packs.get(ABZA).profile("HIGH", Map.of("SHADOWS", "high", "BLOOM", "true", "EXPOSURE", "1.2"));
+        nextStart();
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals("1.2", option("EXPOSURE"));
+    }
+
+    @Test
+    void anUpdateToAnotherPackNeverReplacesThePlayersOptionsForIt() throws IOException {
+        firstStart();
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thick");
+        oculus.playerPicks(ABZA);
+        playAndClose();
+        levels = LEVELS.replace("\"pack\": \"ABZA Shader.zip\", \"profile\": \"HIGH\", \"options\": { \"MODPACK\": \"true\" }", "\"pack\": \"Other.zip\", \"options\": { \"FOG\": \"none\" }");
+        nextStart();
+        assertEquals(ABZA, oculus.chosen);
+        assertTrue(manager.status().newSettings());
+        oculus.playerPicks(OTHER);
+        assertEquals("thick", option("FOG"));
+    }
+
+    @Test
     void aChangedAutomaticLevelDoesNotFollow() throws IOException {
         firstStart();
         oculus.playerSets("BLOOM", "false");
@@ -304,6 +393,21 @@ class LevelManagerTest {
         assertInUse(Kind.LEVEL, "high");
         assertEquals("high", option("SHADOWS"));
         assertFalse(manager.status().newSettings());
+    }
+
+    @Test
+    void severalMovedDefaultsAreNotThePlayersChangeEither() throws IOException {
+        oculus.packs.get(ABZA).profile("HIGH", Map.of("SHADOWS", "high", "BLOOM", "true", "EXPOSURE", "1.0"));
+        firstStart();
+        playAndClose();
+        // One of the level's values becomes the default and leaves the options file, one that was the default no longer is
+        oculus.packs.get(ABZA).option("SHADOWS", "high").option("EXPOSURE", "1.1");
+        nextStart();
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals("high", option("SHADOWS"));
+        assertEquals("1.0", option("EXPOSURE"), "it follows");
+        oculus.playerSets("SHADOWS", "low");
+        assertInUse(Kind.CHANGED, "high");
     }
 
     @Test
@@ -357,10 +461,27 @@ class LevelManagerTest {
         playAndClose();
         levels = LEVELS.replace("\"high\"", "\"higher\"");
         nextStart();
-        assertInUse(Kind.OWN, null);
+        assertInUse(Kind.OTHER, null);
         assertEquals("high", option("SHADOWS"));
         choose("good");
-        assertTrue(manager.hasMySettings());
+        assertInUse(Kind.LEVEL, "good");
+        assertFalse(manager.hasMySettings(), "a level's settings aren't the player's own");
+    }
+
+    @Test
+    void aLevelThatIsGoneLeavesTheWayBack() throws IOException {
+        ownSettings();
+        start("options.txt", null);
+        choose("high");
+        levels = LEVELS.replace("\"high\"", "\"higher\"");
+        nextStart();
+        assertInUse(Kind.OTHER, null);
+        assertTheWayBack();
+        choose("higher");
+        levels = LEVELS;
+        nextStart();
+        choose("good");
+        assertTheWayBack();
     }
 
     // Row 6: a new graphics card
@@ -426,11 +547,38 @@ class LevelManagerTest {
 
     @Test
     void aCrashWhileTheFirstChoiceIsBeingSetCountsToo() throws IOException {
-        Path file = game.resolve("config/shaderscompanion/levels/state.json");
-        new StateFile(file).write(new State("high", State.By.SCORE, "NVIDIA GeForce RTX 5050", null, true, true));
+        new StateFile(stateFile()).write(new State("high", State.By.SCORE, "NVIDIA GeForce RTX 5050", null, true, true));
         nextStart();
         assertInUse(Kind.LEVEL, "off");
         assertTrue(manager.fellBack());
+    }
+
+    @Test
+    void theLowestLevelIsSetAgainIfTheGameEndedOnTheWay() throws IOException {
+        levels = LEVELS.replace("{ \"id\": \"off\",  \"name\": \"No Shaders\", \"minScore\": 0,  \"shaders\": false },", "");
+        pixels = new Pixels(3840, 2160);
+        // The pack is chosen by then, its options aren't set
+        oculus.endsAt = oculus.loads + 2;
+        assertThrows(FakeOculus.GameEnded.class, this::firstStart);
+        nextStart();
+        assertInUse(Kind.LEVEL, "good");
+        assertEquals("true", option("MODPACK"));
+        assertTrue(manager.fellBack());
+        nextStart();
+        assertInUse(Kind.LEVEL, "good");
+        assertFalse(manager.fellBack());
+    }
+
+    @Test
+    void theLowestLevelIsTriedOnlyOnceMore() throws IOException {
+        firstStart();
+        oculus.endsAt = oculus.loads + 2;
+        levels = LEVELS.replace("{ \"id\": \"off\",  \"name\": \"No Shaders\", \"minScore\": 0,  \"shaders\": false },", "");
+        assertThrows(FakeOculus.GameEnded.class, this::nextStart);
+        int loads = oculus.loads;
+        nextStart();
+        assertInUse(Kind.CHANGED, "good");
+        assertEquals(loads + 1, oculus.loads, "only the start's own");
     }
 
     @Test
@@ -469,7 +617,7 @@ class LevelManagerTest {
     @Test
     void anUnreadableMemoryChangesNothing() throws IOException {
         ownSettings();
-        Path file = game.resolve("config/shaderscompanion/levels/state.json");
+        Path file = stateFile();
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{ \"format\": 1, \"state\": ");
         start(null, null);
@@ -480,6 +628,66 @@ class LevelManagerTest {
         assertTrue(Files.exists(file.resolveSibling("state-unreadable.json")));
         manager.chooseMySettings();
         assertEquals("medium", option("SHADOWS"));
+    }
+
+    @Test
+    void anUnreadableMemoryLeavesTheWayBack() throws IOException {
+        ownSettings();
+        start("options.txt", null);
+        choose("high");
+        Files.writeString(stateFile(), "");
+        nextStart();
+        assertInUse(Kind.OTHER, null);
+        assertEquals("high", option("SHADOWS"));
+        // A switch that fails changes nothing about that
+        oculus.packs.get(ABZA).profiles.remove("MAX");
+        assertEquals(Result.FAILED, choose("max"));
+        assertInUse(Kind.OTHER, null);
+        nextStart();
+        assertInUse(Kind.OTHER, null);
+        choose("good");
+        assertInUse(Kind.LEVEL, "good");
+        assertTheWayBack();
+        nextStart();
+        assertInUse(Kind.OWN, null);
+    }
+
+    @Test
+    void aGameThatEndsDuringASwitchLeavesTheWayBack() throws IOException {
+        ownSettings();
+        // While the pack is loaded, and while its options are set
+        for (int load = 1; load <= 2; load++) {
+            start("options.txt", null);
+            oculus.endsAt = oculus.loads + load;
+            assertThrows(FakeOculus.GameEnded.class, () -> choose("high"));
+            nextStart();
+            assertInUse(Kind.CHANGED, "high");
+            choose("good");
+            assertTheWayBack();
+        }
+        // The way back itself
+        choose("high");
+        oculus.endsAt = oculus.loads + 1;
+        assertThrows(FakeOculus.GameEnded.class, manager::chooseMySettings);
+        nextStart();
+        assertTheWayBack();
+    }
+
+    @Test
+    void aMissingPackOfMySettingsPushesNoCopyOut() throws IOException {
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thick");
+        start("options.txt", null);
+        choose("high");
+        Files.delete(game.resolve("shaderpacks/" + OTHER));
+        for (int i = 0; i < 25; i++) {
+            assertEquals(Result.PACK_MISSING, manager.chooseMySettings());
+        }
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals(1, copiesWith("\"pack\": \"Other.zip\""));
+        oculus.install(OTHER).option("FOG", "thin");
+        assertEquals(Result.DONE, manager.chooseMySettings());
+        assertEquals("thick", option("FOG"));
     }
 
     @Test

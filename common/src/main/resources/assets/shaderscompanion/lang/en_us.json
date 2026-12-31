@@ -11,6 +11,7 @@
   "shaderscompanion.levels.recommended.new_card": "You have a new graphics card. Recommended for it: %s",
   "shaderscompanion.levels.recommended.none": "None of the levels works on this computer.",
   "shaderscompanion.levels.my_settings": "My settings",
+  "shaderscompanion.levels.other": "Other settings",
   "shaderscompanion.levels.my_settings.in_use": "Your own shader settings are in use. They are copied before you switch to a level.",
   "shaderscompanion.levels.my_settings.back": "Brings back the shader settings you had before you switched to a level.",
   "shaderscompanion.levels.my_settings.none": "You have no settings of your own yet.",
