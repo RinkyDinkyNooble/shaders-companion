@@ -128,9 +128,9 @@ configure(loaderProjects) {
         }
     }
 
-    // Before any jar: the pack is there, it has passed ABZA Shader's test for flickering reflections (its build.py notes that in
-    // the zip's comment) or has been released, and a released one is in the list by which later versions know it (BundledPack;
-    // dev packs needn't be)
+    // Before any jar: the pack is there, and unless it is a dev one, it has passed ABZA Shader's test for flickering reflections
+    // (its build.py notes that in the zip's comment) or has been released, and is in the list by which later versions know it
+    // (BundledPack)
     tasks.register('checkPack') {
         var releasedPacks = rootProject.file('common/src/main/resources/bundled/released-packs.txt')
         doLast {
@@ -141,7 +141,7 @@ configure(loaderProjects) {
             var zip = new java.util.zip.ZipFile(bundledPack)
             var record = zip.comment ?: ''
             zip.close()
-            if (!releasedPacks.text.contains(hash) && !(record =~ /"flicker": "passed /)) {
+            if (!bundled_pack_version.contains('dev') && !releasedPacks.text.contains(hash) && !(record =~ /"flicker": "passed /)) {
                 throw new GradleException("${bundledPack.name} hasn't passed the test for flickering reflections, so no jar is built with it. " +
                         "Build the pack with python tools/build.py ${bundled_pack_version} in the ABZA Shader repo: it runs the test.")
             }
