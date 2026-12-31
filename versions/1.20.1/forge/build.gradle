@@ -145,6 +145,10 @@ dependencies {
         modRuntimeOnly "local:mekanism:10.4.16.80"
         modRuntimeOnly "local:mekanismgenerators:10.4.16.80"
     }
+    // -PdevPlants: Farmer's Delight, for another mod's crops and wild plants, which no shader pack lists
+    if (project.hasProperty('devPlants')) {
+        modRuntimeOnly "local:farmersdelight:1.3.4"
+    }
     // -PdevEyes: Flerovium, Entity Texture Features and Entity Model Features, for glowing parts of mobs
     if (project.hasProperty('devEyes')) {
         modRuntimeOnly "local:flerovium:1.2.19"

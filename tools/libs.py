@@ -46,6 +46,9 @@ FETCHED = {
                                 "3b0d191fa4a45e662f9725991d76a30192f30186abb2ba694b873b5f7b9358d2"),
     "mekanismgenerators-10.4.16.80.jar": ("devMek", "as it is", "OFVYKsAk/versions/Th4Czz4N/MekanismGenerators-1.20.1-10.4.16.80.jar",
                                           "be2d5b8553f8638cfabf491002f95cef6acef210f627addb391f5af713502512"),
+    "farmersdelight-1.3.4.jar": ("devPlants", "stripped", "R2OftAxM/versions/SiIpcZzM/FarmersDelight-1.20.1-1.3.4.jar",
+                                 "932ae0ab95fa0755bb5a79fbf1d1e31d0e86f3c0f5186796ed06973a3019a618"
+                                 "ee8c66a4eae5b901909aed6232abb2bd3b1ff0e1905f74fc70644fada94a80b5"),
     "flerovium-1.2.19.jar": ("devEyes", "official", "4Rh1Mobu/versions/nBTmGp0v/flerovium-forge-1.20.1-1.2.19-all.jar",
                              "a137aed55fc3a845df7a7b8dfa3c59107bcb1aa0490f2d5f442b2b21a40fdf0f"
                              "dddd43da2a3d80417e7eb8dc701e6e1cded341889a69dc5ca45356c7417101b7"),
