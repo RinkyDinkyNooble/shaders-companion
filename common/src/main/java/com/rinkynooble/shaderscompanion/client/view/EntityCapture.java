@@ -178,14 +178,14 @@ final class EntityCapture {
     }
 
     /**
-     * Leaves the first ones, and those in a beam up to the same number of them. The views' faces take turns, so who is among the
+     * Leaves the first ones, and those in a beam up to twice as many of them. The views' faces take turns, so who is among the
      * first changes from frame to frame: which ones in a beam are left must not depend on it, or their shadows would come and go.
      */
     static <T> void cut(List<T> nearestFirst, int most, Predicate<T> inBeam) {
         if (nearestFirst.size() > most) {
             List<T> rest = nearestFirst.subList(most, nearestFirst.size());
             long lit = nearestFirst.subList(0, most).stream().filter(inBeam).count();
-            List<T> more = rest.stream().filter(inBeam).limit(most - lit).toList();
+            List<T> more = rest.stream().filter(inBeam).limit(2L * most - lit).toList();
             rest.clear();
             nearestFirst.addAll(more);
         }
