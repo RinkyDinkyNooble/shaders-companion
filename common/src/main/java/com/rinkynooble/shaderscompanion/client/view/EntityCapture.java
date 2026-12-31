@@ -491,7 +491,7 @@ final class EntityCapture {
     }
 
     /** Whether a view can see the block entity, which may be larger than its block. */
-    private static boolean visible(BlockEntity blockEntity, Vec3 origin, BoxTest seen) {
+    static boolean visible(BlockEntity blockEntity, Vec3 origin, BoxTest seen) {
         double x = blockEntity.getBlockPos().getX() - origin.x;
         double y = blockEntity.getBlockPos().getY() - origin.y;
         double z = blockEntity.getBlockPos().getZ() - origin.z;

@@ -33,6 +33,7 @@
     "MaterialMappingMixin",
     "RenderStateShardAccessor",
     "ShadowCullingMixin",
+    "ShadowRendererMixin",
     "SystemTimeUniformsMixin",
     "TaczArmMixin",
     "TaczFirstPersonMixin",

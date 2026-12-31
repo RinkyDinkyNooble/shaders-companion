@@ -4,6 +4,8 @@ import com.rinkynooble.shaderscompanion.client.game.ClientCalls;
 import com.rinkynooble.shaderscompanion.client.gl.Gl;
 import com.rinkynooble.shaderscompanion.client.gl.GlState;
 import com.rinkynooble.shaderscompanion.client.gl.GpuMemory;
+import com.rinkynooble.shaderscompanion.client.gl.Program;
+import com.rinkynooble.shaderscompanion.client.gl.Shaders;
 import com.rinkynooble.shaderscompanion.client.lamps.Lamp;
 import com.rinkynooble.shaderscompanion.client.lamps.Lamps;
 import com.rinkynooble.shaderscompanion.client.pack.CompanionTexture;
@@ -23,8 +25,11 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL14C;
+import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
+import org.lwjgl.opengl.GL33C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -32,12 +37,32 @@ import org.lwjgl.system.MemoryUtil;
  * shadow map, the depth of the blocks and entities in its beam, drawn anew each frame by {@link ViewRenderer}. That of a lamp
  * that shines all round holds six faces ({@link #face}). While no lamp shines nothing is drawn, and the shadow maps' memory is
  * freed. Render thread only.
+ * <p>
+ * A pack that reads {@code lamps_through} too gets the beams' maps from the shader loader's own shadow step, where that runs and
+ * a class of the version's calls {@link #sunStep}: with swaying plants, and the glass and water before them.
  */
 public final class LampView {
+    /**
+     * A beam the shadow step draws.
+     *
+     * @param held       whether whom the camera looks through holds it before their own eyes
+     * @param axes       {@link LampView#axes}
+     * @param projection the beam's, for what {@code axes} turned
+     * @param seen       what stands in it (boxes relative to the camera)
+     * @param x          its place in the shadow maps' texture, in pixels
+     */
+    record Beam(boolean held, Vec3 place, float reach, Matrix4f axes, Matrix4f projection, BoxTest seen, int x, int y) {
+    }
+
+    /** What draws beams in the shadow step. */
+    interface BeamDrawer {
+        void draw(List<Beam> beams) throws Exception;
+    }
+
     private static final int PROTOCOL = 1;
     private static final float MAGIC = 4248.0F;
     /** Pixels along a side of a lamp's shadow map. */
-    private static final int SIZE = 1024;
+    static final int SIZE = 1024;
     /** The info texture: a row for the head and one for each of the four lamps. */
     private static final int TEXELS = 5;
     private static final int ROWS = 5;
@@ -62,6 +87,20 @@ public final class LampView {
     private static final CompanionTexture SHADOW = new CompanionTexture(demand, GL14C.GL_DEPTH_COMPONENT16, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_UNSIGNED_SHORT,
             GL11C.GL_NEAREST);
 
+    private static final TextureDemand sunDemand = new TextureDemand();
+    /** The beams by the shadow step; an error there takes only that away. */
+    private static final Feature sun = new Feature("Sun-Style Flashlights", LampView::dropBeams);
+    private static final CompanionTexture THROUGH = new CompanionTexture(sunDemand, GL30C.GL_RGBA16UI, GL30C.GL_RGBA_INTEGER, GL11C.GL_UNSIGNED_SHORT, GL11C.GL_NEAREST);
+    /** Those of this frame, until the shadow step has drawn them. */
+    private static List<Beam> beams = List.of();
+    /** Frames the shadow step may not have come for until the beams are drawn without it. */
+    private static final int STEP_FRAMES = 2;
+    private static int framesWithoutStep = STEP_FRAMES;
+    private static Program copy;
+    private static int copyArray;
+    private static int copySampler;
+    private static int copyFramebuffer;
+
     private static int framebuffer;
     /** Shadow maps side by side in the texture: 0 (it is one texel), 1 or 2. */
     private static int across;
@@ -80,18 +119,41 @@ public final class LampView {
     public static void name(TextureNames names) {
         names.flat("lamps_info", INFO);
         names.flat("lamps_shadow", SHADOW);
+        names.flat("lamps_through", THROUGH);
     }
 
     /** At startup with the other textures (render thread). */
     public static void allocate() {
         INFO.allocate(TEXELS, ROWS);
         SHADOW.allocate(1, 1);
+        THROUGH.allocate(1, 1);
     }
 
     /** Each frame before the world is drawn, after the cube and the mirror view, whose entities it shares. */
     public static void frame(Camera camera, float partialTick, Matrix4fc view) {
         seen = BoxTest.NONE;
+        dropBeams();
+        framesWithoutStep++;
         feature.frame(() -> work(Minecraft.getInstance(), camera, partialTick, view));
+    }
+
+    /** The shadow step of the shader loader has begun, and nothing is drawn in it yet: it draws this frame's beams. */
+    static void sunStep(BeamDrawer drawer) {
+        framesWithoutStep = 0;
+        List<Beam> now = beams;
+        dropBeams();
+        if (!now.isEmpty()) {
+            sun.run(() -> drawer.draw(now));
+        }
+    }
+
+    private static void dropBeams() {
+        beams = List.of();
+    }
+
+    /** Whether the shadow step draws the beams: the pack reads what it gives, and the step runs. */
+    private static boolean bySunStep() {
+        return sunDemand.update() && framesWithoutStep <= STEP_FRAMES && !sun.failing();
     }
 
     /** What stands in the beams, or {@link BoxTest#NONE} while no lamp shines. */
@@ -108,6 +170,7 @@ public final class LampView {
         }
         List<Lamps.Shining> shining = Lamps.frame(mc, camera, partialTick, view);
         feature.link();
+        boolean bySun = bySunStep();
         if (shining.isEmpty()) {
             if (!emptyWritten) {
                 write(new float[ROWS * TEXELS * 4], 0);
@@ -123,27 +186,32 @@ public final class LampView {
         shone = start;
         GlState saved = GlState.capture();
         try {
-            draw(mc, ClientCalls.position(camera), terrain, shining);
+            draw(mc, ClientCalls.position(camera), terrain, shining, bySun);
         } finally {
             saved.restore();
             nanos = System.nanoTime() - start;
         }
     }
 
-    private static void draw(Minecraft mc, Vec3 camera, SodiumTerrain terrain, List<Lamps.Shining> shining) throws IllegalAccessException {
+    private static void draw(Minecraft mc, Vec3 camera, SodiumTerrain terrain, List<Lamps.Shining> shining, boolean bySun) throws IllegalAccessException {
         ViewRenderer.ensureResources();
-        if (!CubeView.cubeLinked()) {
+        List<Lamps.Shining> here = shining.stream().filter(one -> !bySun || !one.lamp().look().cone()).toList();
+        if (!CubeView.cubeLinked() && !here.isEmpty()) {
             // Behind the player only what was in sight before is built, unless the cube has it built
             double farthest = 0.0;
-            for (Lamps.Shining one : shining) {
+            for (Lamps.Shining one : here) {
                 farthest = Math.max(farthest, one.lamp().look().reach() + new Vec3(one.lamp().x(), one.lamp().y(), one.lamp().z()).distanceTo(camera));
             }
             terrain.build(camera, (float) Math.min(farthest, mc.options.getEffectiveRenderDistance() * 16.0));
         }
         ensureMaps(shining.size() > 1 ? 2 : 1);
+        if (bySun) {
+            ensureThrough();
+        }
         CubeView.placeEntities(mc, camera);
         float[] info = new float[ROWS * TEXELS * 4];
         BoxTest lit = BoxTest.NONE;
+        List<Beam> forStep = new ArrayList<>();
         Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
         ViewRenderer.beginShadows();
         for (int i = 0; i < shining.size(); i++) {
@@ -151,12 +219,30 @@ public final class LampView {
             int row = (i + 1) * TEXELS * 4;
             int x = i % across * SIZE;
             int y = i / across * SIZE;
+            if (!here.contains(one)) {
+                forStep.add(beam(one, camera, info, row, x, y));
+                continue;
+            }
             tile(x, y, SIZE, SIZE);
             GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[]{1.0F});
             lit = lit.or(one.lamp().look().cone() ? drawBeam(one, camera, terrain, info, row) : drawRound(one, camera, terrain, info, row, x, y));
         }
+        info[5] = bySun ? 1.0F : 0.0F;
         write(info, shining.size());
         seen = lit;
+        beams = forStep;
+    }
+
+    /** A beam for the shadow step, and its row. */
+    private static Beam beam(Lamps.Shining one, Vec3 camera, float[] info, int row, int x, int y) {
+        Lamp lamp = one.lamp();
+        Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z());
+        float reach = lamp.look().reach();
+        double half = Math.toRadians(lamp.look().angle() + MARGIN);
+        Matrix4f axes = axes(lamp);
+        Matrix4f projection = new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach);
+        beamRow(info, row, one, camera, axes, (float) Math.tan(half));
+        return new Beam(lamp.held(), place, reach, axes, projection, inside(new Matrix4f(projection).mul(axes), place, camera), x, y);
     }
 
     /** The shadow map of a beam and its row; what stands in the beam now or, as the camera turns, in the next frame. */
@@ -169,10 +255,14 @@ public final class LampView {
         Matrix4f axes = axes(lamp);
         Matrix4f matrix = new Matrix4f().setPerspective((float) (2.0 * half), 1.0F, NEAR, reach).mul(axes);
         ViewRenderer.drawShadow(matrix, inside(matrix, place, camera), camera, place, terrain, reach);
-        row(info, row, one, camera, new Vector3f(axes.m00() / tangent, axes.m10() / tangent, axes.m20() / tangent),
-                new Vector3f(axes.m01() / tangent, axes.m11() / tangent, axes.m21() / tangent), tangent);
+        beamRow(info, row, one, camera, axes, tangent);
         double wider = Math.min(half + Math.toRadians(TURN), Math.toRadians(85.0));
         return inside(new Matrix4f().setPerspective((float) (2.0 * wider), 1.0F, NEAR, reach).mul(axes), place, camera);
+    }
+
+    private static void beamRow(float[] info, int row, Lamps.Shining one, Vec3 camera, Matrix4f axes, float tangent) {
+        row(info, row, one, camera, new Vector3f(axes.m00() / tangent, axes.m10() / tangent, axes.m20() / tangent),
+                new Vector3f(axes.m01() / tangent, axes.m11() / tangent, axes.m21() / tangent), tangent);
     }
 
     /** The six faces of a lamp that shines all round, in its shadow map at x, y, and its row; what is within its reach. */
@@ -253,7 +343,10 @@ public final class LampView {
         System.arraycopy(row, 0, info, at, row.length);
     }
 
-    /** Writes the info texture: the head (magic, protocol, lamps, the maps' side; maps side by side) before the lamps' rows. */
+    /**
+     * Writes the info texture: the head (magic, protocol, lamps, the maps' side; maps side by side, whether the beams' maps are the
+     * shadow step's) before the lamps' rows.
+     */
     private static void write(float[] info, int count) {
         info[0] = MAGIC;
         info[1] = PROTOCOL;
@@ -293,15 +386,91 @@ public final class LampView {
         across = wanted;
     }
 
+    /** The texture of what lies before the beams' maps, as large as theirs, and the framebuffer with both. */
+    private static void ensureThrough() {
+        if (THROUGH.width() == SHADOW.width() && copyFramebuffer != 0) {
+            return;
+        }
+        int side = SHADOW.width();
+        GpuMemory.allocate("glass and water in the flashlights' beams", 8L * side * side, () -> THROUGH.allocate(side, side));
+        if (copyFramebuffer == 0) {
+            copyFramebuffer = GL30C.glGenFramebuffers();
+        }
+        Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, copyFramebuffer);
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_DEPTH_ATTACHMENT, GL11C.GL_TEXTURE_2D, SHADOW.glId(), 0);
+        GL30C.glFramebufferTexture2D(GL30C.GL_FRAMEBUFFER, GL30C.GL_COLOR_ATTACHMENT0, GL11C.GL_TEXTURE_2D, THROUGH.glId(), 0);
+        int status = GL30C.glCheckFramebufferStatus(GL30C.GL_FRAMEBUFFER);
+        if (status != GL30C.GL_FRAMEBUFFER_COMPLETE) {
+            throw new IllegalStateException("the beams' framebuffer is incomplete: 0x" + Integer.toHexString(status));
+        }
+    }
+
+    /**
+     * Takes a beam's picture out of the shadow map it was drawn into: what is solid lies in the upper right quarter of
+     * {@code quarter} x {@code quarter} pixels, what is glass left of it, water below it, as ABZA Shader draws the sun's.
+     */
+    static void keep(Beam beam, int depth, int color, int quarter) {
+        GlState saved = GlState.capture();
+        try {
+            if (copy == null) {
+                copy = new Program("the beams' maps", Shaders.compile(GL20C.GL_VERTEX_SHADER, "far_overlay.vsh"), Shaders.compile(GL20C.GL_FRAGMENT_SHADER, "lamp_keep.fsh"));
+                copyArray = GL30C.glGenVertexArrays();
+                // The shadow map's own settings compare
+                copySampler = GL33C.glGenSamplers();
+                GL33C.glSamplerParameteri(copySampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+                GL33C.glSamplerParameteri(copySampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+            }
+            Gl.bindFramebuffer(GL30C.GL_FRAMEBUFFER, copyFramebuffer);
+            tile(beam.x(), beam.y(), SIZE, SIZE);
+            Gl.enableScissorTest();
+            Gl.disableBlend();
+            Gl.disableCull();
+            Gl.disableStencilTest();
+            Gl.colorMask(true, true, true, true);
+            Gl.enableDepthTest();
+            Gl.depthFunc(GL11C.GL_ALWAYS);
+            Gl.depthMask(true);
+            copy.use();
+            copy.set("u_Tile", beam.x(), beam.y(), SIZE);
+            copy.set("u_Quarter", quarter);
+            copy.set("u_Near", NEAR);
+            copy.set("u_Reach", beam.reach());
+            Gl.bindVertexArray(copyArray);
+            // Unit 1 is Minecraft's: left as it was, past its record
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE1);
+            int texture = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+            int sampler = GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, color);
+            GL33C.glBindSampler(1, copySampler);
+            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            Gl.bindTexture(depth);
+            GL33C.glBindSampler(0, copySampler);
+            try {
+                GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+            } finally {
+                GL33C.glBindSampler(0, 0);
+                GL13C.glActiveTexture(GL13C.GL_TEXTURE1);
+                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+                GL33C.glBindSampler(1, sampler);
+                GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            }
+        } finally {
+            saved.restore();
+        }
+    }
+
     private static void free() {
         across = 0;
         SHADOW.allocate(1, 1);
+        THROUGH.allocate(1, 1);
         CubeView.lampsIdle();
     }
 
     /** The info says there are no lamps, not even that they are kept, and the shadow maps' memory goes. */
     private static void unlink() {
         seen = BoxTest.NONE;
+        dropBeams();
+        sunDemand.reset();
         emptyWritten = false;
         upload(new float[ROWS * TEXELS * 4]);
         free();
@@ -310,7 +479,11 @@ public final class LampView {
 
     /** For the debug overlay and the status command. */
     public static String status() {
-        return feature.off() != null ? feature.off() : Lamps.status() + (seen == BoxTest.NONE ? "" : String.format(Locale.ROOT, " (%.2f ms)", nanos / 1.0e6));
+        if (feature.off() != null) {
+            return feature.off();
+        }
+        String beamsBy = !sunDemand.wanted() ? "" : sun.failing() ? ", sun-style " + sun.off() : framesWithoutStep <= STEP_FRAMES ? ", sun-style" : ", sun-style without the shadow step";
+        return Lamps.status() + beamsBy + (seen == BoxTest.NONE ? "" : String.format(Locale.ROOT, " (%.2f ms)", nanos / 1.0e6));
     }
 
     /** {@code /shaderscompanion lights status}. */
