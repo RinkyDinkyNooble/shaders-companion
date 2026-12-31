@@ -33,17 +33,33 @@ class EntityCaptureTest {
         assertEquals(0, capture.sinkCount());
     }
 
-    /** The nearest, and of the rest what is in a beam (the even ones here), as many again at most. */
+    /** The nearest, and what is in a beam (the even ones here) up to twice as many. */
     @Test
     void whatIsInABeamIsntLeftOut() {
         List<Integer> few = new ArrayList<>(List.of(1, 2, 3));
         EntityCapture.cut(few, 3, i -> true);
         assertEquals(List.of(1, 2, 3), few);
         List<Integer> many = new ArrayList<>(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12));
-        EntityCapture.cut(many, 3, i -> i % 2 == 0);
-        assertEquals(List.of(1, 2, 3, 4, 6, 8), many);
-        EntityCapture.cut(many, 2, i -> false);
-        assertEquals(List.of(1, 2), many);
+        EntityCapture.cut(many, 2, i -> i % 2 == 0);
+        assertEquals(List.of(1, 2, 4, 6, 8), many);
+        EntityCapture.cut(many, 1, i -> false);
+        assertEquals(List.of(1), many);
+    }
+
+    /** Which ones in a beam (the even ones) are left doesn't change with how many others the views' faces show this frame. */
+    @Test
+    void theSameOnesInABeamAreLeftWhateverElseIsSeen() {
+        for (int others = 0; others < 12; others++) {
+            List<Integer> seen = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                if (i < others) {
+                    seen.add(2 * i + 1);
+                }
+                seen.add(2 * i + 2);
+            }
+            EntityCapture.cut(seen, 3, i -> i % 2 == 0);
+            assertEquals(List.of(2, 4, 6, 8, 10, 12), seen.stream().filter(i -> i % 2 == 0).toList(), others + " others");
+        }
     }
 
     /** Two settings, either of which may be the larger: how far the views show block entities, how far their shadows reach. */

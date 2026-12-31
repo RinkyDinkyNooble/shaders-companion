@@ -178,13 +178,14 @@ final class EntityCapture {
     }
 
     /**
-     * Leaves the first ones, and of the others those in a beam, as many again at most. The views' faces take turns, so who is
-     * among the first changes from frame to frame: without this the shadows of the last ones would come and go.
+     * Leaves the first ones, and those in a beam up to twice as many of them. The views' faces take turns, so who is among the
+     * first changes from frame to frame: which ones in a beam are left must not depend on it, or their shadows would come and go.
      */
     static <T> void cut(List<T> nearestFirst, int most, Predicate<T> inBeam) {
         if (nearestFirst.size() > most) {
             List<T> rest = nearestFirst.subList(most, nearestFirst.size());
-            List<T> more = rest.stream().filter(inBeam).limit(most).toList();
+            long lit = nearestFirst.subList(0, most).stream().filter(inBeam).count();
+            List<T> more = rest.stream().filter(inBeam).limit(2L * most - lit).toList();
             rest.clear();
             nearestFirst.addAll(more);
         }
@@ -402,7 +403,8 @@ final class EntityCapture {
     /**
      * Draws the block entities (chests, signs, modded machines) of the built terrain within range that a view can see
      * ({@code seen}, boxes relative to the camera) or that stand in a lamp's beam, nearest first, until the count
-     * ({@link #cut}) or the time budget runs out.
+     * ({@link #cut}) or the time budget runs out. What is drawn for its shadow alone has the budget once more, or costly ones
+     * nearby would keep it from ever being drawn.
      *
      * @param maxDistance   how far away the views show them
      * @param beamsDistance how far away they cast lamps' shadows; past {@code maxDistance} they are drawn for those alone. The
@@ -418,19 +420,24 @@ final class EntityCapture {
         BoxTest either = seen.or(beams);
         double farthest = beams == BoxTest.NONE ? maxDistance : Math.max(maxDistance, beamsDistance);
         terrain.blockEntities(origin, either, farthest * farthest,
-                blockEntities -> this.addBlockEntities(blockEntities, origin, either, beams, maxDistance, beamsDistance));
+                blockEntities -> this.addBlockEntities(blockEntities, origin, seen, beams, maxDistance, beamsDistance));
         if (this.blockCandidates.isEmpty()) {
             return;
         }
         this.blockCandidates.sort((a, b) -> Double.compare(a.getBlockPos().distToCenterSqr(origin), b.getBlockPos().distToCenterSqr(origin)));
         cut(this.blockCandidates, maxCount, blockEntity -> visible(blockEntity, origin, beams));
         long start = System.nanoTime();
+        boolean shadowsAlone = false;
         try (EntityDraw draw = EntityDraw.begin(mc, this, camera, partialTick)) {
             for (BlockEntity blockEntity : this.blockCandidates) {
                 double x = blockEntity.getBlockPos().getX() - origin.x;
                 double y = blockEntity.getBlockPos().getY() - origin.y;
                 double z = blockEntity.getBlockPos().getZ() - origin.z;
                 int use = blockEntityUse(middleDistanceSq(x, y, z), maxDistance, beamsDistance);
+                if (use == EntityVertices.SHADOWS && !shadowsAlone) {
+                    shadowsAlone = true;
+                    start = System.nanoTime();
+                }
                 int[] before = use == EntityVertices.ALL ? null : this.vertexCounts();
                 int left = this.reuseOrSkip(blockEntity, x, y, z, System.nanoTime() - start < budgetNanos);
                 if (left != DRAW) {
@@ -464,7 +471,7 @@ final class EntityCapture {
         return (x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5) + (z + 0.5) * (z + 0.5);
     }
 
-    private void addBlockEntities(BlockEntity[] blockEntities, Vec3 origin, BoxTest either, BoxTest beams, double maxDistance, double beamsDistance) {
+    private void addBlockEntities(BlockEntity[] blockEntities, Vec3 origin, BoxTest seen, BoxTest beams, double maxDistance, double beamsDistance) {
         if (blockEntities == null) {
             return;
         }
@@ -476,8 +483,8 @@ final class EntityCapture {
             double y = blockEntity.getBlockPos().getY() - origin.y;
             double z = blockEntity.getBlockPos().getZ() - origin.z;
             double distanceSq = middleDistanceSq(x, y, z);
-            if (distanceSq <= maxDistance * maxDistance ? visible(blockEntity, origin, either)
-                    : distanceSq <= beamsDistance * beamsDistance && visible(blockEntity, origin, beams)) {
+            if (distanceSq <= maxDistance * maxDistance && visible(blockEntity, origin, seen)
+                    || distanceSq <= beamsDistance * beamsDistance && visible(blockEntity, origin, beams)) {
                 this.blockCandidates.add(blockEntity);
             }
         }

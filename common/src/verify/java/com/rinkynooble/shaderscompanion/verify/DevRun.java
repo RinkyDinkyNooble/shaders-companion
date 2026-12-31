@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.verify;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.api.ShadersCompanionLights;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import java.io.IOException;
@@ -33,7 +34,8 @@ import org.lwjgl.opengl.GL11C;
  * <li>{@code opt=NAME:VALUE,...}: pack options from this view on; {@code cmd=a_command}: a command before the view</li>
  * </ul>
  * A line "+N command" is the command N ticks after the first shot of the view above it; "shoot" pulls the trigger of the TaCZ
- * gun in the hand. # starts a comment. The shots are
+ * gun in the hand; "lamp x y z dirX dirY dirZ angle reach" puts up a light, as another mod hands it over, in place
+ * of the one before, and "lamp off" takes it away. # starts a comment. The shots are
  * "shaderscompanion-&lt;-PdevTag&gt;-&lt;view&gt;-&lt;sNN still, mNNN moving, zNN after&gt;.png". {@code -PdevProfile} logs the
  * passes' times at each first shot. GL errors are counted in every run.
  * <p>
@@ -81,6 +83,7 @@ public final class DevRun {
     }
 
     private static final List<View> views = new ArrayList<>();
+    private static final List<ShadersCompanionLights.Light> lamps = new ArrayList<>();
     private static boolean opened;
     private static boolean running;
     private static boolean done;
@@ -309,9 +312,23 @@ public final class DevRun {
             shoot(mc);
             return;
         }
+        if (text.startsWith("lamp ")) {
+            lamp(text.substring(5));
+            return;
+        }
         if (!text.startsWith("shaderscompanion ") || !clientCommand.test(text)) {
             mc.player.connection.sendCommand(text);
         }
+    }
+
+    /** A light of the run's own, through the way other mods have ({@link ShadersCompanionLights}); its bright middle is half as wide. */
+    private static void lamp(String text) {
+        lamps.clear();
+        if (!text.equals("off")) {
+            double[] n = numbers(text.replace(' ', ','), 8);
+            lamps.add(ShadersCompanionLights.cone("dev:lamp", n[0], n[1], n[2], n[3], n[4], n[5], (float) n[6], (float) n[6] / 2, (float) n[7], 0xFFF2BF, 1));
+        }
+        ShadersCompanionLights.register("dev:lamps", partialTick -> List.copyOf(lamps));
     }
 
     /** As TaCZ does it for the mouse; by name, as only one version's runs have TaCZ. */
