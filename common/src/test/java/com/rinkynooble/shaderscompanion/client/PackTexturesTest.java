@@ -12,7 +12,8 @@ class PackTexturesTest {
             mirror_albedo mirror_data mirror_distance mirror_info mirror_info_2 mirror_info_3 mirror_info_4
             mirror_behind_albedo mirror_behind_data mirror_behind_distance
             far_albedo far_data far_depth far_translucent_albedo far_translucent_data far_info far_info_still far_shadow
-            rain_cover lattice_info material_table mirror_blocks fluid_table clouds_info clouds_map clouds_noise fog_info""";
+            rain_cover lattice_info material_table mirror_blocks fluid_table clouds_info clouds_map clouds_noise fog_info
+            lamps_info lamps_shadow lamps_solid lamps_through""";
     private static final String VOLUMES = """
             lattice_cells lattice_shape lattice_detail lattice_detail_distance lattice_open_a lattice_open_b
             clouds_shape clouds_detail clouds_disturb fog_map fog_near fog_flow""";

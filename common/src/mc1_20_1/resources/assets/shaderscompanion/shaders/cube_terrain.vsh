@@ -36,4 +36,9 @@ void main() {
     v_Material = a_PosId.w & 0xFFu;
 
     gl_Position = u_ViewProjection * vec4(position, 1.0);
+#ifdef LAMP_PLANTS
+    if (leftOut(int(a_BlockId.x), a_Normal)) {
+        gl_Position = vec4(2.0, 0.0, 0.0, 1.0); // all four corners of the quad in one place outside the view
+    }
+#endif
 }

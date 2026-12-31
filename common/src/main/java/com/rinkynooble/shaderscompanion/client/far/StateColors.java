@@ -1,6 +1,7 @@
 package com.rinkynooble.shaderscompanion.client.far;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
+import com.rinkynooble.shaderscompanion.client.pack.BlockIds;
 import com.rinkynooble.shaderscompanion.compat.LevelCalls;
 import com.rinkynooble.shaderscompanion.platform.ClientPlatform;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -116,7 +117,7 @@ public final class StateColors {
 
         @Override
         public int propertyId(BlockState state) {
-            int id = propertyIds == null ? -1 : propertyIds.getInt(state);
+            int id = propertyIds == null ? -1 : BlockIds.of(propertyIds, state);
             return id < 0 ? 0 : (id + 1) & 0xFFFF;
         }
 

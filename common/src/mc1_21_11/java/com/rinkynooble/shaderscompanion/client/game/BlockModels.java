@@ -86,6 +86,16 @@ public final class BlockModels {
         return parts(state, random, null, null).stream().anyMatch(part -> ClientPlatform.INSTANCE.layer(part, state) == ChunkSectionLayer.TRANSLUCENT);
     }
 
+    /** Whether a block state's model is drawn cut out, with holes and without shades between (grass, rails); so is one with no parts at all. */
+    public static boolean cutOut(BlockState state, RandomSource random) {
+        List<BlockModelPart> parts = parts(state, random, null, null);
+        return parts.isEmpty() || parts.stream().anyMatch(part -> cutOut(ClientPlatform.INSTANCE.layer(part, state)));
+    }
+
+    private static boolean cutOut(ChunkSectionLayer layer) {
+        return layer != ChunkSectionLayer.SOLID && layer != ChunkSectionLayer.TRANSLUCENT;
+    }
+
     /** The sprite of a block state's break particles. */
     public static TextureAtlasSprite particle(BlockState state) {
         return model(state).particleIcon();

@@ -259,8 +259,9 @@ final class ViewRenderer {
      *
      * @param viewProjection the lamp's matrix for positions relative to it
      * @param seen           what lies in its beam (boxes relative to the camera)
+     * @param beforePlants   run once all but the plants ({@link LampPlants}) is drawn, which then come on top (null: all in one go)
      */
-    static void drawShadow(Matrix4f viewProjection, BoxTest seen, Vec3 camera, Vec3 lamp, SodiumTerrain terrain, float reach) {
+    static void drawShadow(Matrix4f viewProjection, BoxTest seen, Vec3 camera, Vec3 lamp, SodiumTerrain terrain, float reach, Runnable beforePlants) {
         int sections = sectionsDrawn;
         int draws = drawCalls;
         long quads = quadsDrawn;
@@ -268,8 +269,11 @@ final class ViewRenderer {
         viewProjection.get(matrixBuffer);
         logDepth = 1.0F / reach;
         viewCamera = new float[]{(float) (camera.x - lamp.x), (float) (camera.y - lamp.y), (float) (camera.z - lamp.z)};
+        if (beforePlants != null) {
+            LampPlants.bind();
+        }
         try {
-            terrain.drawShadow(seen, camera, lamp);
+            terrain.drawShadow(seen, camera, lamp, beforePlants == null ? LampPlants.ALL : LampPlants.WITHOUT);
             if (!entityBatches.isEmpty()) {
                 entityShadowProgram.use(matrixBuffer, logDepth, LAMP_ENTITY_NEAR, NO_CLIP, viewCamera);
                 entityShadowProgram.setCamera(viewCamera[0] + entityOffset[0], viewCamera[1] + entityOffset[1], viewCamera[2] + entityOffset[2]);
@@ -279,7 +283,14 @@ final class ViewRenderer {
                     drawEntityBatches(entityBatches, translucent != 0, true);
                 }
             }
+            if (beforePlants != null) {
+                beforePlants.run();
+                terrain.drawShadow(seen, camera, lamp, LampPlants.ALONE);
+            }
         } finally {
+            if (beforePlants != null) {
+                LampPlants.unbind();
+            }
             viewCamera = NO_OFFSET;
             logDepth = viewsDepth;
             sectionsDrawn = sections;

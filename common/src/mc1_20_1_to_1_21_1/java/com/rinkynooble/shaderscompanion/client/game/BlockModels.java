@@ -82,6 +82,13 @@ public final class BlockModels {
         return ClientPlatform.INSTANCE.blockRenderTypes(model(state), state, random, null).contains(RenderType.translucent());
     }
 
+    /** Whether a block state's model is drawn cut out, with holes and without shades between (grass, rails); so is one with no layer at all. */
+    public static boolean cutOut(BlockState state, RandomSource random) {
+        random.setSeed(SEED);
+        List<RenderType> layers = ClientPlatform.INSTANCE.blockRenderTypes(model(state), state, random, null);
+        return layers.isEmpty() || layers.contains(RenderType.cutout()) || layers.contains(RenderType.cutoutMipped());
+    }
+
     /** The sprite of a block state's break particles. */
     public static TextureAtlasSprite particle(BlockState state) {
         return ClientPlatform.INSTANCE.particleIcon(model(state));

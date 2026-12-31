@@ -45,18 +45,21 @@ public final class SodiumTerrain {
     private static final int MAX_DRAWS = 256 * ModelQuadFacing.COUNT;
 
     /** One of the programs the terrain is drawn with, and where its uniforms are. */
-    private record Drawer(ViewProgram program, int regionOffset, int translucent) {
-        static Drawer make(String fragmentDefines) {
-            ViewProgram program = new ViewProgram("cube_terrain", "", fragmentDefines, ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
+    private record Drawer(ViewProgram program, int regionOffset, int translucent, int plants) {
+        static Drawer make(String defines, String fragmentDefines) {
+            ViewProgram program = new ViewProgram("cube_terrain", defines, fragmentDefines, ATTRIBUTE_NAMES, ATTRIBUTE_LOCATIONS);
             Gl.useProgram(program.id);
             GL20C.glUniform1i(program.uniform("u_BlockAtlas"), 0);
-            return new Drawer(program, program.uniform("u_RegionOffset"), program.uniform("u_Translucent"));
+            GL20C.glUniform1i(program.uniform("u_PlantIds"), LampPlants.UNIT);
+            return new Drawer(program, program.uniform("u_RegionOffset"), program.uniform("u_Translucent"), program.uniform("u_Plants"));
         }
     }
 
     // GL objects, created on first use.
     private static Drawer views;
     private static Drawer shadows;
+    /** The shadows with the plants apart ({@link LampPlants}), made once a shader pack wants them so. */
+    private static Drawer plantShadows;
     private static int vertexArray;
     private static IntBuffer drawCounts;
     private static IntBuffer drawBaseVertices;
@@ -125,8 +128,8 @@ public final class SodiumTerrain {
 
     /** Creates the programs, the vertex array and the draw lists (once). */
     static void createResources() {
-        views = Drawer.make("");
-        shadows = Drawer.make(ViewProgram.SHADOW);
+        views = Drawer.make("", "");
+        shadows = Drawer.make("", ViewProgram.SHADOW);
         vertexArray = GL30C.glGenVertexArrays();
         Gl.bindVertexArray(vertexArray);
         for (int location : ATTRIBUTE_LOCATIONS) {
@@ -180,18 +183,21 @@ public final class SodiumTerrain {
      * view's origin: the camera for the cube, the mirrored camera for the mirror view.
      */
     void draw(BoxTest seen, Vec3 camera, Vec3 origin, boolean translucent) {
-        this.draw(views, seen, camera, origin, translucent);
+        this.draw(views, seen, camera, origin, translucent, LampPlants.ALL);
     }
 
     /**
      * Draws the depth of the opaque chunk meshes in a lamp's beam ({@code seen}, boxes relative to the camera), positioned
-     * relative to the lamp.
+     * relative to the lamp: of them all, or all but plants, or plants alone ({@link LampPlants}, whose table is bound for those two).
      */
-    void drawShadow(BoxTest seen, Vec3 camera, Vec3 lamp) {
-        this.draw(shadows, seen, camera, lamp, false);
+    void drawShadow(BoxTest seen, Vec3 camera, Vec3 lamp, int plants) {
+        if (plants != LampPlants.ALL && plantShadows == null) {
+            plantShadows = Drawer.make(LampPlants.defines(), ViewProgram.SHADOW);
+        }
+        this.draw(plants == LampPlants.ALL ? shadows : plantShadows, seen, camera, lamp, false, plants);
     }
 
-    private void draw(Drawer drawer, BoxTest seen, Vec3 camera, Vec3 origin, boolean translucent) {
+    private void draw(Drawer drawer, BoxTest seen, Vec3 camera, Vec3 origin, boolean translucent, int plants) {
         ViewRenderer.use(drawer.program);
         Gl.depthFunc(GL11C.GL_LESS);
         Gl.activeTexture(GL13C.GL_TEXTURE0);
@@ -204,12 +210,17 @@ public final class SodiumTerrain {
         // with their own indices in the region's index buffer, and the other passes share a quad index pattern.
         TerrainRenderPass[] passes = translucent
                 ? new TerrainRenderPass[]{DefaultTerrainRenderPasses.TRANSLUCENT}
+                : plants == LampPlants.ALONE ? new TerrainRenderPass[]{DefaultTerrainRenderPasses.CUTOUT}
                 : new TerrainRenderPass[]{DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT};
         int boundBuffer = -1;
         int boundElements = QuadIndices.buffer();
         for (TerrainRenderPass pass : passes) {
             boolean sorted = pass.isSorted();
             GL20C.glUniform1i(drawer.translucent, pass == DefaultTerrainRenderPasses.TRANSLUCENT ? 1 : 0);
+            if (plants != LampPlants.ALL) {
+                // Plants are cut out: what the solid pass has goes in whole, or neither draw would have it
+                GL20C.glUniform1i(drawer.plants, pass == DefaultTerrainRenderPasses.SOLID ? LampPlants.ALL : plants);
+            }
             for (RenderRegion region : this.regions.getLoadedRegions()) {
                 SectionRenderDataStorage storage = region.getStorage(pass);
                 RenderRegion.DeviceResources resources = region.getResources();

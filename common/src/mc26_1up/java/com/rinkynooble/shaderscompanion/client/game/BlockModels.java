@@ -97,6 +97,19 @@ public final class BlockModels {
         return quads.stream().anyMatch(quad -> quad.materialInfo().layer() == ChunkSectionLayer.TRANSLUCENT);
     }
 
+    /** Whether a block state's model is drawn cut out, with holes and without shades between (grass, rails); so is one with no quads at all. */
+    public static boolean cutOut(BlockState state, RandomSource random) {
+        List<BakedQuad> quads = new ArrayList<>();
+        for (BlockStateModelPart part : parts(state, random, null, null)) {
+            quads.addAll(part.getQuads(null));
+            for (Direction side : DIRECTIONS) {
+                quads.addAll(part.getQuads(side));
+            }
+        }
+        return quads.isEmpty() || quads.stream().map(quad -> quad.materialInfo().layer())
+                .anyMatch(layer -> layer != ChunkSectionLayer.SOLID && layer != ChunkSectionLayer.TRANSLUCENT);
+    }
+
     /** The sprite of a block state's break particles. */
     public static TextureAtlasSprite particle(BlockState state) {
         return model(state).particleMaterial().sprite();

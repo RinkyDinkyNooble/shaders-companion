@@ -156,6 +156,8 @@ public final class Materials {
             "wool", "carpet", "dirt", "sand", "gravel", "clay", "terracotta", "mud", "moss");
 
     public static String status = "no shader pack has asked for it";
+    /** The blocks that have their class from a table or a rule. */
+    private static final Set<Block> named = Collections.newSetFromMap(new IdentityHashMap<>());
     /** The problems in the tables and rules the log has (null: none were looked for yet). */
     private static List<String> reported;
 
@@ -227,6 +229,11 @@ public final class Materials {
         };
     }
 
+    /** Whether a table or a rule gave this block its class in the pipeline's ids, not the mod's own inference. */
+    static boolean named(Block block) {
+        return named.contains(block);
+    }
+
     static int classNumber(String name) {
         for (int i = 0; i < CLASSES.length; i++) {
             if (CLASSES[i][0].equals(name)) {
@@ -270,6 +277,7 @@ public final class Materials {
 
     /** No classes for the pipeline in use, and why. */
     static void none(String why) {
+        named.clear();
         ItemMaterials.clear();
         EntityMaterials.clear();
         status = why;
@@ -387,6 +395,7 @@ public final class Materials {
             given.states += states;
             given.mirrors += material == MIRROR ? 1 : 0;
             if (isFixed) {
+                named.add(block);
                 given.fixed++;
             } else {
                 given.inferred++;
@@ -605,7 +614,7 @@ public final class Materials {
     }
 
     /** Plants by sound or name (some have collision, and the pack's plant detection needs them unlisted). */
-    private static boolean plantLike(Block block, String key) {
+    static boolean plantLike(Block block, String key) {
         SoundType sound = block.defaultBlockState().getSoundType();
         if (sound == SoundType.GRASS || sound == SoundType.CROP || sound == SoundType.SWEET_BERRY_BUSH || sound == SoundType.VINE
                 || sound == SoundType.CAVE_VINES || sound == SoundType.HANGING_ROOTS || sound == SoundType.ROOTS || sound == SoundType.NETHER_SPROUTS

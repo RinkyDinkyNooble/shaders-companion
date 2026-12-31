@@ -79,7 +79,7 @@ Directions are world axes (the same as Oculus's player space). For a direction `
 
 | Range | Texel shows | Id |
 |---|---|---|
-| 0 | a block not listed in `block.properties` | |
+| 0 | a block not listed in `block.properties` | (8212, as id 8211, for foliage while the pack names [`lamps_solid`](#lamps)) |
 | 1 to 32767 | a block from the chunk meshes or the mod's far terrain | `v - 1` is its `block.properties` id |
 | 32768 to 49151 (`0x8000` bit) | an entity or block entity | `(v & 0x3FFF) - 1` is its `entity.properties` id, -1 when not listed (block entities are always -1) |
 | 49152 and up (`0xC000` bits) | reserved, not written (`SC_LOD` in the reference functions) | |
@@ -289,7 +289,7 @@ A pack that binds this texture asks the mod to give blocks material classes. Whe
 - a block the pack doesn't list gets `16384 | class`;
 - a block the pack lists with an id of 16384 or more whose bits 0-8 are 0 gets `id | class`;
 - any other listed block keeps its id (no class). Unlisted blocks without collision (plants) get none.
-- every other block state the pack doesn't list gets `16384` (class 0, no flags) when it gives no light, has collision and isn't a plant by its sound or name. Packs that make unlisted blocks glow at full block light (Sundial's modded light detection) then glow only real light sources: a face pointing at a light-15 block samples that block's cell and has full light too (glass beside a lamp, its far face seen through it). Unlisted light sources and plants stay unlisted (-1).
+- every other block state the pack doesn't list gets `16384` (class 0, no flags) when it gives no light, has collision and isn't a plant by its sound or name. Packs that make unlisted blocks glow at full block light (Sundial's modded light detection) then glow only real light sources: a face pointing at a light-15 block samples that block's cell and has full light too (glass beside a lamp, its far face seen through it). Unlisted light sources and plants stay unlisted (-1; plants get 8211 while the pack names [`lamps_solid`](#lamps)).
 
 So `mc_Entity.x` (and `blockEntityId`, for block entities), the cube and mirror views' ids (`cube_data.b - 1`) carry the class: `id >= 16384 ? id & 0x1FF : 0`; the lattice holds the class itself (`lattice_cells` bits 16-27). Entities and block entities in the mod's views carry no class (their `cube_data.b` is in the entity range). The mod's far terrain carries its blocks' classes in `far_data` and in the views, as chunk blocks do.
 
@@ -595,7 +595,7 @@ Up to four lights, each with a place, a direction and a shadow map, for a pack t
 **`lamps_info`** (`RGBA32F`, 5 x 5, `texelFetch`). Row 0:
 
 - texel 0: `(4248, protocol 1, lamps, N)`: how many lamps shine, 0 to 4, and the pixels along a side of a shadow map (1024). Magic 0 while the lamps aren't kept; without the mod the texture has another size: check it first.
-- texel 1: `x` how many shadow maps lie side by side in `lamps_shadow`, 1 or 2; `y` 1 while the beams' maps come from the shadow pass (`lamps_through`, below), else 0.
+- texel 1: `x` how many shadow maps lie side by side in `lamps_shadow`, 1 or 2; `y` 1 while the beams' maps come from the shadow pass (`lamps_through`, below), else 0; `z` 1 while `lamps_solid` (below) is there, else 0.
 
 Row 1 to 4, a lamp each; the player's own come first:
 
@@ -631,14 +631,22 @@ bool lit = along / reach <= texelFetch(scLampsShadow, tile + face + ivec2(coord 
 
 Blocks, mobs, other players and block entities (those within `lightsBlockEntityDistance` of the camera, 64 blocks) are in it, but no water or glass, whose light passes. A mob too far away for the game to draw (its size and the video settings' Entity Distance say when) isn't. Mobs are a frame old and count from 0.8 blocks before the lamp, so that its holder and the gun beside it cast no shadow. What faces the lamp on a mob is put 0.3 blocks behind itself: a walking mob would shade its own front otherwise. Lift the point off its surface by about two texels (`2.0 * along * tangent / N` blocks each).
 
+**`lamps_solid`** (format, size, tiles and values as `lamps_shadow`): the same maps without plants, since 4.6.0. In `lamps_shadow` plants find each other, so each bears the outlines of those before it. A pack that asks `lamps_solid` for the light on plants, and `lamps_shadow` for the light on all else, has the shadow of grass on the ground, on walls and on mobs, and none on other plants. The mod makes it only while a pack names it, for lamps that shine one way; the tile of one that shines all round holds nothing.
+
+- The mod finds plants by itself, those of any mod, without a list: what is drawn cut out and has no collision, and what Minecraft's classes and tags say is a plant. What has collision and only sounds or is named like one counts if it is drawn cut out. That takes torches and rails too: thin things, which then neither shade grass nor are shaded by it.
+- Leaves, azaleas, mangrove roots and blocks whose collision fills a whole side (cubes, slabs, layers) are no plants: they are in both maps.
+- While a pack names `lamps_solid`, plants that its `block.properties` doesn't list come with the id **8211** in place of -1: in `mc_Entity.x`, `blockEntityId`, `currentRenderedItemId` (there in place of 0), and as 8212 in `cube_data.b` and `mirror_data.b`. It means "not listed, but a plant": treat it as -1 in all but the lamps' shadows, and list no block under it. The far terrain and the lattice have these blocks as not listed.
+- Plants the pack lists keep their ids, and so do those a table or a rule gives a material class. A class that the mod worked out itself, and the id 16384 of blocks that give no light, give way to 8211.
+- Where the mod draws the maps itself, whatever shares a listed id with a plant is left out too, unless a full cube has that id as well.
+
 **`lamps_through`** (`RGBA16UI`, as large as `lamps_shadow`), for packs that want beams to behave like the sun. While a pack names it, the maps of lamps that shine one way are drawn on 1.20.1 in Oculus's shadow pass, by the pack's own shadow program, right before the sun's: plants sway in them, and glass, water and other mods' blocks are what they are in the sun's shadow map. Lamps that shine all round are drawn as before. The pack has to take part:
 
 - `shadow.enabled = true` in shaders.properties, or there is no shadow pass in worlds where no program reads the shadow map. In a world without a sky the pass is left out while no beam shines, unless the shadow program writes images.
 - The shadow program runs once for each beam and then for the sun. It knows a beam by its projection, which has a perspective: `gl_ProjectionMatrix[2][3]` is -1, and 0 for the sun. Every uniform holds the sun's throughout, `shadowModelView` too. `gl_ModelViewMatrix` and `gl_ProjectionMatrix` are the beam's, but the projection's last column has the camera's place as the lamp sees it in its `x`, `y` and `w`, so leave those out: `clip = vec4(P[0][0] * v.x, P[1][1] * v.y, P[2][2] * v.z + P[3][2], -v.z)`. Blocks come relative to the camera, as for the sun.
-- It draws into the corner of the shadow map that is `min(resolution, 2048)` pixels wide, in this layout: what is solid in the upper right quarter, glass in the upper left, water in the lower right. In colour 0 it writes black for the player's own model and white for all else that is solid, the root of the light that comes through glass, and in red the root of the light that water's waves gather.
+- It draws into the corner of the shadow map that is `min(resolution, 2048)` pixels wide, in this layout: what is solid in the upper right quarter, glass in the upper left, water in the lower right, and in the lower left plants, if it wants them left out of `lamps_solid`. In colour 0 it writes black for the player's own model and white for all else that is solid and for plants, the root of the light that comes through glass, and in red the root of the light that water's waves gather.
 - For everything but blocks clip distance 0 is on: `gl_ClipDistance[0] = clip.w - 0.8` leaves out the holder's hand and the gun beside the lamp.
 
-Then `lamps_shadow` has 0 in a beam's lowest bit where the player's own model stands, 1 elsewhere, and a texel of `lamps_through` is `x` the distance of the glass before it, as `lamps_shadow` has it (65535: none), `y` its red and green in 8 bits each, `z` the distance of the water, `w` the glass' blue and the water's red. Whom the camera looks through casts no shadow in the light they hold; in others' beams they do. If the pass doesn't run (shadow distance 0) or fails, the beams are drawn as without this texture, and texel 1 `y` of the head is 0: `lamps_through` holds nothing then.
+Then `lamps_solid` is the upper right quarter and `lamps_shadow` the nearer of that and the lower left one. Which blocks are plants is up to the pack here. Both have 0 in a beam's lowest bit where the player's own model stands, 1 elsewhere, and a texel of `lamps_through` is `x` the distance of the glass before it, as `lamps_shadow` has it (65535: none), `y` its red and green in 8 bits each, `z` the distance of the water, `w` the glass' blue and the water's red. Whom the camera looks through casts no shadow in the light they hold; in others' beams they do. If the pass doesn't run (shadow distance 0) or fails, the beams are drawn as without this texture, and texel 1 `y` of the head is 0: `lamps_through` holds nothing then.
 
 Config `lights` turns the lamps off.
 
@@ -690,7 +698,7 @@ The protocols and textures are the same on every Minecraft version the mod runs 
 
 | Version | Change |
 |---|---|
-| 4.6.0 (1.20.1) | New: `lamps_through`, with the beams' maps from the shadow pass |
+| 4.6.0 (1.20.1) | New: `lamps_through`, with the beams' maps from the shadow pass; `lamps_solid`, the beams' maps without plants, and with it the id 8211 for plants the pack doesn't list |
 | 4.5.0 (1.20.1) | New: `lamps_*` |
 | 4.3.0 (1.20.1) | New: `mirror_blocks`, material class 22 (`mirror`). The light in `far_data`, and that of the far terrain in the cube and mirror views, is the light the block's model is drawn with where that is more than the light in front of the face |
 | 4.2.0 (1.20.1) | New: `heat_*` |

@@ -51,4 +51,10 @@ void main() {
     v_Emission = clamp(a_MidBlock.w / 15.0, 0.0, 1.0);
 
     gl_Position = u_ViewProjection * vec4(position, 1.0);
+#ifdef LAMP_PLANTS
+    // (without normals in the vertices a block without an id is no plant)
+    if (leftOut(int(a_BlockId >> 1u) - 1, v_Normal)) {
+        gl_Position = vec4(2.0, 0.0, 0.0, 1.0); // all four corners of the quad in one place outside the view
+    }
+#endif
 }
