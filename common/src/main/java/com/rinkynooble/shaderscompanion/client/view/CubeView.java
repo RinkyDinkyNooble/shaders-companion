@@ -388,8 +388,8 @@ public final class CubeView {
             entities.collect(mc, camera, partialTick, seen, Config.ENTITY_DISTANCE.get(), beams, Config.MAX_ENTITIES.get(), ENTITY_BUDGET_NANOS);
         }
         if (Config.BLOCK_ENTITIES.get()) {
-            entities.collectBlockEntities(mc, camera, partialTick, seen, beams, terrain,
-                    Config.BLOCK_ENTITY_DISTANCE.get(), Config.MAX_BLOCK_ENTITIES.get(), BLOCK_ENTITY_BUDGET_NANOS);
+            entities.collectBlockEntities(mc, camera, partialTick, seen, beams, terrain, Config.BLOCK_ENTITY_DISTANCE.get(),
+                    Config.LIGHTS_BLOCK_ENTITY_DISTANCE.get(), Config.MAX_BLOCK_ENTITIES.get(), BLOCK_ENTITY_BUDGET_NANOS);
         }
         entitiesDrawn = entities.entitiesDrawn;
         blockEntitiesDrawn = entities.blockEntitiesDrawn;

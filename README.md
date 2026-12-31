@@ -248,10 +248,11 @@ A TOML file with a mistake in it is left alone and changes nothing: the settings
 |---|---|
 | All drawing | `enabled` (on) |
 | The cube | `faceSize` (pixels per face, 512), `facesPerFrame` (2), `maxDistance` (blocks; 0 = render distance) |
-| What is drawn into the views, and casts lamps' shadows | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32; of both, those in a lamp's beam come on top, as many again at most), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
+| What is drawn into the views | `entities` (on), `entityDistance` (48), `maxEntities` (48), `entityLod` (on: far mobs and block entities redrawn every 2nd to 4th frame, moved with them in between), `blockEntities` (on), `blockEntityDistance` (24), `maxBlockEntities` (32; of both, those in a lamp's beam come on top, as many again at most), `farTerrainInViews` (on), `emissiveTextures` (on; 1.20.1, with Flerovium and Entity Texture Features: the glowing parts a resource pack gives mobs) |
 | The mirror view | `mirror` (on), `mirrorScale` (percent of the screen's resolution, 100), `mirrorShadows` (on), `mirrorLod` (on: lower resolution for water or glass that covers little of the screen) |
 | The lattice and light | `lattice` (on), `latticeSize` (64, 128 or 256 blocks; 128), `latticeBudget` (microseconds a frame, 1000), `lightLeakFix` (on) |
-| Materials, liquids, fog, hot air, lamps, clouds | `materials`, `fluids`, `fog`, `heat`, `lights`, `clouds` (all on) |
+| Materials, liquids, fog, hot air, clouds | `materials`, `fluids`, `fog`, `heat`, `clouds` (all on) |
+| Lamps | `lights` (on), `lightsBlockEntityDistance` (blocks, 64: how far from you chests, signs, machines and other block entities cast shadows in a lamp's light; Minecraft draws most of them to 64). `entities` and `blockEntities` turn the shadows of each off with the rest |
 | Far terrain: what is drawn | `farTerrain` (`auto`), `farRange` (1,024 blocks), `farPixelsPerVoxel` (2), `farEdgeFade` (on), `farShadowSize` (2,048), `farHiddenBlocks` (command, structure and jigsaw blocks), `farTerrainDebug` (off) |
 | Far terrain: the store | `farStore` (on), `farAutoImport` (on), `farStoreBudget` (microseconds a frame, 150), `farStoreCacheMb` (64), `farStoreDiskMb` (4,096), `farGpuMb` (256) |
 | Far terrain from servers | `farServerTerrain` (on), `farServerDiskMb` (2,048), `farServerKbps` (1,024) |
