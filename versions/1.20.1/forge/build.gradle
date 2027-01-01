@@ -12,8 +12,8 @@ legacyForge {
     runs {
         client {
             client()
-            // The repo's run/ folder: the dev checks' worlds, configs and shader packs
-            gameDirectory = rootProject.file('run')
+            // The repo's run/ folder: the dev checks' worlds, configs and shader packs; -PdevGameDir=<folder> another one
+            gameDirectory = rootProject.file(project.findProperty('devGameDir') ?: 'run')
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             systemProperty 'forge.logging.console.level', 'info'
             // Every -PdevX flag (root build.gradle), then the flags that do more

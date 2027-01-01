@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.irisshaders.iris.Iris;
 import net.minecraft.client.CameraType;
@@ -40,7 +41,8 @@ import org.lwjgl.opengl.GL11C;
  * </ul>
  * A line "+N command" is the command N ticks after the first shot of the view above it; "shoot" pulls the trigger of the TaCZ
  * gun in the hand; "lamp x y z dirX dirY dirZ angle reach" puts up a light, as another mod hands it over, in place
- * of the one before, "lamp own" one that follows the player where the lamp of the last view through their own eyes was, and "lamp off" takes it away. # starts a comment. The shots are
+ * of the one before, "lamp own" one that follows the player where the lamp of the last view through their own eyes was, and "lamp off" takes it away;
+ * "player name x y z yaw pitch" puts another player on the server or moves them, "player name off" lets them leave (Forge 1.20.1). # starts a comment. The shots are
  * "shaderscompanion-&lt;-PdevTag&gt;-&lt;view&gt;-&lt;sNN still, mNNN moving, zNN after&gt;.png". {@code -PdevProfile} logs the
  * passes' times at each first shot. GL errors are counted in every run.
  * {@code -PdevStay}: after the last view the game stays open, and whoever sits there walks around in it.
@@ -59,6 +61,8 @@ public final class DevRun {
     private static final int IDLE_TICKS = 600;
     /** Runs one of the mod's own commands; false when the loader leaves that to {@code sendCommand} (set by the loader's dev events). */
     public static Predicate<String> clientCommand = text -> false;
+    /** Puts other players on the server, by the words after "player" (set by the loader's dev events). */
+    public static Consumer<String[]> otherPlayer = words -> ShadersCompanion.LOGGER.error("Shaders Companion dev run: no other players here");
 
     private static final class View {
         String name;
@@ -333,6 +337,10 @@ public final class DevRun {
     private static void command(Minecraft mc, String text) {
         if (text.equals("shoot")) {
             shoot(mc);
+            return;
+        }
+        if (text.startsWith("player ")) {
+            otherPlayer.accept(text.substring(7).split(" "));
             return;
         }
         if (text.startsWith("lamp ")) {
