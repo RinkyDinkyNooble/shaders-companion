@@ -2,6 +2,7 @@ package com.rinkynooble.shaderscompanion.mixin;
 
 import com.rinkynooble.shaderscompanion.client.view.SunBeams;
 import net.irisshaders.batchedentityrendering.impl.RenderBuffersExt;
+import net.irisshaders.iris.gui.option.IrisVideoSettings;
 import net.irisshaders.iris.mixin.LevelRendererAccessor;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.shadows.ShadowRenderer;
@@ -35,10 +36,14 @@ public abstract class ShadowRendererMixin {
     @Shadow
     private boolean packHasVoxelization;
 
-    /** Where there is no sky the pack has the step for the beams alone, or for what its shadow program records of the world. */
+    /**
+     * Where there is no sky the pack has the step for the beams alone, or for what its shadow program records of the world. With a
+     * distance of 0 chunks the step does nothing by itself: nobody may take that for a step that could draw beams.
+     */
     @Inject(method = "renderShadows", at = @At("HEAD"), cancellable = true)
     private void shaderscompanion$notForNothing(LevelRendererAccessor levelRenderer, Camera playerCamera, CallbackInfo ci) {
-        if (!this.packHasVoxelization && !levelRenderer.getLevel().dimensionType().hasSkyLight() && SunBeams.none()) {
+        if (IrisVideoSettings.getOverriddenShadowDistance(IrisVideoSettings.shadowDistance) != 0 && !this.packHasVoxelization
+                && !levelRenderer.getLevel().dimensionType().hasSkyLight() && !SunBeams.packRecords() && SunBeams.none()) {
             ci.cancel();
         }
     }

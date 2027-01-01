@@ -7,8 +7,12 @@ import com.rinkynooble.shaderscompanion.client.settings.Config;
 import java.util.List;
 import net.irisshaders.batchedentityrendering.impl.FullyBufferedMultiBufferSource;
 import net.irisshaders.batchedentityrendering.impl.RenderBuffersExt;
+import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.mixin.LevelRendererAccessor;
+import net.irisshaders.iris.pipeline.ShaderRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ExtendedShader;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shadows.ShadowRenderTargets;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.uniforms.CapturedRenderingState;
@@ -55,6 +59,20 @@ public final class SunBeams {
     /** Whether the pack takes the beams from the step, and none shines now. */
     public static boolean none() {
         return LampView.sunStepIdle();
+    }
+
+    /**
+     * Whether the pack's shadow program writes images, and with them what it meets in the world (ABZA's "World-space reflections"
+     * find the player that way). Oculus works it out for its own {@code packHasVoxelization} and then never sets that. If it can't
+     * be told, it does.
+     */
+    public static boolean packRecords() {
+        return !(Iris.getPipelineManager().getPipelineNullable() instanceof ShaderRenderingPipeline pipeline)
+                || writesImages(pipeline, ShaderKey.SHADOW_ENTITIES_CUTOUT) || writesImages(pipeline, ShaderKey.SHADOW_TERRAIN_CUTOUT);
+    }
+
+    private static boolean writesImages(ShaderRenderingPipeline pipeline, ShaderKey program) {
+        return !(pipeline.getShaderMap().getShader(program) instanceof ExtendedShader shader) || shader.hasActiveImages();
     }
 
     private static void drawAll(LevelRendererAccessor level, Camera camera, ShadowRenderTargets targets, RenderBuffers buffers, RenderBuffersExt batching,
