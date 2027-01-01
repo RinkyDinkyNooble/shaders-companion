@@ -38,6 +38,7 @@ import org.lwjgl.opengl.GL11C;
  * of the one before, and "lamp off" takes it away. # starts a comment. The shots are
  * "shaderscompanion-&lt;-PdevTag&gt;-&lt;view&gt;-&lt;sNN still, mNNN moving, zNN after&gt;.png". {@code -PdevProfile} logs the
  * passes' times at each first shot. GL errors are counted in every run.
+ * {@code -PdevStay}: after the last view the game stays open, and whoever sits there walks around in it.
  * <p>
  * The same for every Minecraft version and loader: what differs between versions is in {@link DevCalls}, and each
  * loader's dev events call {@link #clientTick} and {@link #frame}.
@@ -47,6 +48,7 @@ public final class DevRun {
     private static final String WORLD = System.getProperty("shaderscompanion.devWorld", "");
     private static final String TAG = System.getProperty("shaderscompanion.devTag", "run");
     private static final int FOV = Integer.getInteger("shaderscompanion.devFov", 0);
+    private static final boolean STAY = Boolean.getBoolean("shaderscompanion.devStay");
     /** Frames the mod has drawn before the first view, and ticks in the world after which a run in which it never draws ends. */
     private static final int START_FRAME = 60;
     private static final int IDLE_TICKS = 600;
@@ -348,6 +350,13 @@ public final class DevRun {
 
     private static void finish(Minecraft mc) {
         done = true;
+        if (STAY && mc.player != null) {
+            ShadersCompanion.LOGGER.info("Shaders Companion dev run: {} views, {} GL errors; the game stays open", views.size(), glErrors);
+            DevCalls.hideGui(false);
+            mc.player.getAbilities().flying = false;
+            mc.player.onUpdateAbilities();
+            return;
+        }
         if (fovBefore >= 0) {
             mc.options.fov().set(fovBefore);
         }
