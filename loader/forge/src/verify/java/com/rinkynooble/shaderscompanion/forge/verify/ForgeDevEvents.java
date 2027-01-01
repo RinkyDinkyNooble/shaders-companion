@@ -4,6 +4,9 @@ import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.client.view.SunBeams;
 import com.rinkynooble.shaderscompanion.verify.DevRun;
 import java.lang.reflect.Method;
+import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.pipeline.ShaderRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
@@ -67,7 +70,9 @@ public final class ForgeDevEvents {
     /** Whether the pack's shadow program counts as one that records the world ({@link SunBeams#packRecords}), each time that changes. */
     private static void logRecording() {
         if (Minecraft.getInstance().level != null) {
-            String now = Minecraft.getInstance().level.dimension().location() + ", the shadow program writes images: " + SunBeams.packRecords();
+            Object mobs = Iris.getPipelineManager().getPipelineNullable() instanceof ShaderRenderingPipeline pipeline ? pipeline.getShaderMap().getShader(ShaderKey.SHADOW_ENTITIES_CUTOUT) : "no pipeline";
+            String now = Minecraft.getInstance().level.dimension().location() + ", the shadow program writes images: " + SunBeams.packRecords() + ", for mobs there is "
+                    + (mobs == null ? "none" : mobs.getClass().getSimpleName());
             if (!now.equals(recording)) {
                 recording = now;
                 ShadersCompanion.LOGGER.info("Shaders Companion dev run: {}", now);

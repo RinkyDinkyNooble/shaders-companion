@@ -31,6 +31,7 @@
     "LivingEntityPoseAccessor",
     "MaterialIdsMixin",
     "MaterialMappingMixin",
+    "PipelineShadowMixin",
     "RenderStateShardAccessor",
     "ShadowCullingMixin",
     "ShadowRendererMixin",
