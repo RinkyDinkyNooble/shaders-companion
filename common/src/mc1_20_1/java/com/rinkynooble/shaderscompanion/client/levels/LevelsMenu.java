@@ -40,6 +40,14 @@ public final class LevelsMenu {
         return true;
     }
 
+    /** A screen is about to be set up: the main menu, in which the shader loader compiles its pack. */
+    public static void screenOpening(Screen screen) {
+        LevelManager manager = Levels.manager();
+        if (manager != null && screen instanceof TitleScreen) {
+            manager.menuOpens();
+        }
+    }
+
     /** A screen has been set up, also again after the window changed its size. */
     public static void screenOpened(Screen screen, Consumer<Button> add) {
         if (!(screen instanceof TitleScreen)) {

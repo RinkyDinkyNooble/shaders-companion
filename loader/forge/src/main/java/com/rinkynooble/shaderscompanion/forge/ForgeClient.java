@@ -52,6 +52,7 @@ final class ForgeClient {
         MinecraftForge.EVENT_BUS.addListener(ForgeClient::onRenderFog);
         MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ForgeClient::onOverlay);
         if (LevelsLaunch.on()) {
+            MinecraftForge.EVENT_BUS.addListener(ForgeClient::beforeScreen);
             MinecraftForge.EVENT_BUS.addListener(ForgeClient::onScreen);
             MinecraftForge.EVENT_BUS.addListener(ForgeClient::onClosing);
         }
@@ -133,6 +134,10 @@ final class ForgeClient {
             StandIns.tick(Minecraft.getInstance());
             LevelsMenu.tick();
         }
+    }
+
+    private static void beforeScreen(ScreenEvent.Init.Pre event) {
+        LevelsMenu.screenOpening(event.getScreen());
     }
 
     private static void onScreen(ScreenEvent.Init.Post event) {

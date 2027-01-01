@@ -18,6 +18,8 @@ final class LevelsReader {
     static final int MOST_LEVELS = 10;
     private static final float MOST = 1_000_000.0F;
     private static final Pattern ID = Pattern.compile("[a-z0-9_-]+");
+    /** What no file's name has on every system, and names of dots alone. */
+    private static final Pattern NO_FILE_NAME = Pattern.compile(".*[\\\\/:*?\"<>|\\p{Cntrl}].*|\\.*", Pattern.DOTALL);
 
     /** @param file null when there are errors */
     record Result(LevelsFile file, List<String> errors, List<String> warnings) {
@@ -98,7 +100,7 @@ final class LevelsReader {
         Map<String, String> options = options(entry);
         if (shaders && !entry.has("pack")) {
             entry.problem("it needs a \"pack\", or \"shaders\": false");
-        } else if (pack != null && (pack.isEmpty() || pack.contains("/") || pack.contains("\\") || pack.equals(".."))) {
+        } else if (pack != null && NO_FILE_NAME.matcher(pack).matches()) {
             entry.problem("\"pack\" is the file's name in the shaderpacks folder, without a path");
         } else if (!shaders && (pack != null || profile != null || !options.isEmpty())) {
             this.warnings.add("level \"" + id + "\" turns shaders off, so its pack, profile and options do nothing");

@@ -189,11 +189,12 @@ A level is a shader pack with one of its presets and single options, or no shade
 **Whose choice wins:**
 
 - The score chooses only at the very first start. If `options.txt`, `config/oculus.properties`, `config/iris.properties` or a `.txt` in `shaderpacks` is there already, the player has settings: nothing changes and a level is only recommended. An `oculus.properties` that Oculus has just made itself, without a pack or another choice in it, doesn't count. So a modpack must not ship those files, nor the folder `config/shaderscompanion/levels`.
-- A level the player picks stays. "My settings" brings back the player's own, as they were before a level took their place, however many switches ago. Before each switch the settings are copied too, also those of a level the player has changed; the last 20 copies are in `config/shaderscompanion/levels/copies`, for bringing something back by hand.
+- A level the player picks stays. "My settings" brings back the player's own, as they were before a level took their place, however many switches ago. Options of a pack that no level uses are left as they are. Before each switch the settings are copied too, also those of a level the player has changed; the last 20 copies are in `config/shaderscompanion/levels/copies`, for bringing something back by hand.
 - When an update changes a level, one the mod picked follows, unless the player has changed it or has set an option that is new in it. Otherwise the screen offers the new settings.
 - When an update takes a level away, its settings stay as they are. The button then says "Other settings".
-- A new graphics card or another resolution only changes the recommendation. After a crash in the first start the lowest level is set.
+- A new graphics card or another resolution only changes the recommendation. If the game ends at the main menu or soon after, in the first start with a level, the lowest level is set.
 - With Sodium Config Presets or Distant Horizons installed, the first start picks nothing.
+- Levels of one pack should all name the same options: one that a level doesn't name keeps the value of the level before.
 
 ## Requirements
 

@@ -120,10 +120,10 @@ class CardTest {
 
     @Test
     void aCardTheTableDoesNotHave() {
-        // The driver's cores, at the reference clock
+        // The driver's cores, at the clock of cards the table doesn't have
         Card cores = Card.of(driver("NVIDIA GeForce RTX 6060/PCIe/SSE2", 5120, 12282, true), TABLE, Map.of());
         assertEquals(Basis.CORES, cores.basis());
-        assertEquals(200, cores.points(), 0.001);
+        assertEquals(200.0 * 1500 / 2572, cores.points(), 0.001);
         // The memory alone
         Card memory = Card.of(driver("AMD Radeon RX 10070 XT", 0, 16000, false), TABLE, Map.of());
         assertEquals(Basis.MEMORY, memory.basis());

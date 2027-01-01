@@ -121,7 +121,7 @@ final class LevelManager {
         State now = this.state;
         if (this.state.trial()) {
             // Changed by the player since: no longer the mod's to judge. Otherwise the trial goes on.
-            now = now.withTrial(untouched, untouched);
+            now = now.withTrial(untouched, false);
         }
         if (untouched && this.state.applied() != null && this.state.applied().shaders()) {
             // An update of the pack may have moved its defaults, and with them what is in its options file
@@ -159,6 +159,16 @@ final class LevelManager {
         ShadersCompanion.LOGGER.warn("Shaders Companion: the game didn't close properly after its first start with the level {}, so the lowest one, {}, is set",
                 this.state.level(), lowest.id());
         this.fellBack = this.apply(lowest, State.By.CRASH, this.card.name(), false, false) == Result.DONE;
+    }
+
+    /**
+     * The main menu opens, and with it the shader loader compiles the pack: only from here on a level can be what ends the game.
+     * While the game loads, another mod's error or a closed window does, and no event tells of it.
+     */
+    void menuOpens() {
+        if (this.state != null && this.state.trial() && !this.state.running()) {
+            this.remember(this.state.withTrial(true, true));
+        }
     }
 
     /** The first start has gone well: the player has been in a world for a while. */
@@ -207,10 +217,20 @@ final class LevelManager {
 
     /**
      * Whether the player's own settings are in use: only those may become "My settings". Without its memory the mod can't
-     * tell, but while there is no "My settings" nobody has ever switched away from them.
+     * tell, but while there is no "My settings" nobody has ever switched away from them. A pack that no level uses is the
+     * player's own as well: they went back to it in the shader loader's screen.
      */
     private boolean ownInUse() {
-        return this.stateUnreadable ? !this.copies.hasMine() : this.state == null || this.state.level() == null;
+        if (this.stateUnreadable) {
+            return !this.copies.hasMine();
+        }
+        return this.state == null || this.state.level() == null || this.loader.shadersOn() && this.loader.pack() != null && !this.ofLevels(this.loader.pack());
+    }
+
+    /** Whether a level may have set options of this pack. In the options file of any other there is only what the player has set. */
+    private boolean ofLevels(String pack) {
+        State.Applied applied = this.state == null ? null : this.state.applied();
+        return applied == null || pack.equals(applied.pack()) || this.file.levels().stream().anyMatch(level -> pack.equals(level.pack()));
     }
 
     /** Whether the player's own settings can be brought back. */
@@ -266,7 +286,9 @@ final class LevelManager {
                 // Before the copy: each try would push an older one out
                 return Result.PACK_MISSING;
             }
-            before = this.copyNow();
+            // What the player has set since in packs of their own is newer than the copy
+            mine.packs().keySet().removeIf(pack -> !this.ofLevels(pack));
+            before = this.copyNow(mine.packs().keySet());
             this.copies.keep(before);
             this.setAsideUnreadable();
         } catch (IOException e) {
@@ -293,11 +315,11 @@ final class LevelManager {
     private Result apply(Level level, State.By by, String card, boolean trial, boolean firstStart) {
         SettingsCopy before;
         try {
-            before = this.copyNow();
+            before = this.copyNow(Set.of());
             // On the first start there is only what the shader loader begins with
             if (!firstStart) {
                 if (this.ownInUse()) {
-                    this.copies.writeMine(before);
+                    this.copies.writeMine(this.own(before));
                 }
                 this.copies.keep(before);
             }
@@ -312,7 +334,7 @@ final class LevelManager {
         try {
             // Noted first: if the game ends on the way, the next start must not take what is set by then for the player's own
             this.save(next);
-            this.save(next.withApplied(this.set(level)));
+            this.save(next.withApplied(this.set(level)).withTrial(trial, false));
             return Result.DONE;
         } catch (IOException | RuntimeException | LinkageError e) {
             ShadersCompanion.LOGGER.error("Shaders Companion: the level {} couldn't be set, the settings from before stay", level.id(), e);
@@ -454,8 +476,9 @@ final class LevelManager {
 
     // Copies
 
-    private SettingsCopy copyNow() throws IOException {
-        Set<String> names = new TreeSet<>();
+    /** @param also packs to copy besides the levels' and the one in use: everything a switch writes has to be in the copy */
+    private SettingsCopy copyNow(Set<String> also) throws IOException {
+        Set<String> names = new TreeSet<>(also);
         this.file.levels().stream().filter(Level::shaders).forEach(level -> names.add(level.pack()));
         if (this.loader.pack() != null) {
             names.add(this.loader.pack());
@@ -465,6 +488,27 @@ final class LevelManager {
             options.put(name, this.packs.read(name));
         }
         return new SettingsCopy(this.loader.shadersOn(), this.loader.pack(), options);
+    }
+
+    /**
+     * The player's own settings, which are in use now. If they went back to a pack of their own while a level was set, the
+     * levels' packs still have that level's options: theirs are in the "My settings" from before.
+     */
+    private SettingsCopy own(SettingsCopy now) {
+        if (this.state == null || this.state.level() == null || !this.copies.hasMine()) {
+            return now;
+        }
+        Map<String, Map<String, String>> packs = new LinkedHashMap<>(now.packs());
+        try {
+            this.copies.readMine().packs().forEach((pack, options) -> {
+                if (this.ofLevels(pack)) {
+                    packs.put(pack, options);
+                }
+            });
+        } catch (IOException e) {
+            ShadersCompanion.LOGGER.warn("Shaders Companion: the earlier copy of the player's own settings can't be read", e);
+        }
+        return new SettingsCopy(now.shaders(), now.pack(), packs);
     }
 
     private void put(SettingsCopy copy) throws IOException {

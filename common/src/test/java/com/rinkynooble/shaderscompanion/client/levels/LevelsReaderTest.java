@@ -54,6 +54,10 @@ class LevelsReaderTest {
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': -1, 'pack': 'A.zip' } ] }  | is outside 0.0
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1 } ] }              | it needs a "pack"
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': '../A.zip' } ] } | without a path
+            { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': 'D:A.zip' } ] } | without a path
+            { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': 'A?.zip' } ] } | without a path
+            { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': '..' } ] } | without a path
+            { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': '' } ] } | without a path
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': 5 } ] }   | pack must be a text
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'shaders': 'no' } ] } | true or false
             { 'levels': [ { 'id': 'a', 'name': 'A', 'minScore': 1, 'pack': 'A.zip', 'options': { 'X': [1, 2] } } ] } | X needs one value

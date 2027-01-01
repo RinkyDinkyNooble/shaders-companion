@@ -31,6 +31,8 @@ record Card(String name, double points, Basis basis, int memoryMb) {
     // Nothing else counts: not the maker, not the generation, nothing measured.
     private static final int CORES = 2560;
     private static final int CLOCK = 2572;
+    /** For a card the table doesn't have: workstation and older cards run at about this, newer ones faster. */
+    private static final int UNLISTED_CLOCK = 1500;
     private static final int ENOUGH_MB = 4096;
     private static final int SHARED_MB = 2048;
     /** Where only the memory is known: every card of the table with 6 GB or more has at least as many. */
@@ -59,7 +61,7 @@ record Card(String name, double points, Basis basis, int memoryMb) {
             return new Card(hardware.card(), points(specs.cores(), specs.clockMhz(), specs.builtIn() ? SHARED_MB : memory), Basis.SPECS, memory);
         }
         if (hardware.cores() > 0) {
-            return new Card(hardware.card(), points(hardware.cores(), CLOCK, memory > 0 ? memory : ENOUGH_MB), Basis.CORES, memory);
+            return new Card(hardware.card(), points(hardware.cores(), UNLISTED_CLOCK, memory > 0 ? memory : ENOUGH_MB), Basis.CORES, memory);
         }
         if (memory > 0) {
             return new Card(hardware.card(), POINTS_PER_GB * memory / 1024 * Math.min(1, memory / (double) ENOUGH_MB), Basis.MEMORY, memory);

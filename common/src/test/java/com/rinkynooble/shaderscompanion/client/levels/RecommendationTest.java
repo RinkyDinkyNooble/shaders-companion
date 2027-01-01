@@ -76,11 +76,11 @@ class RecommendationTest {
     }
 
     @Test
-    void anUnknownCardGetsTheLowestWithShaders() {
-        assertEquals("low", level(example, "Some Future Card 9000", 0, FULL_HD, level -> true));
+    void anUnknownCardGetsTheFilesLevelOrTheLowestWithShaders() {
+        assertEquals("off", level(example, "Some Future Card 9000", 0, FULL_HD, level -> true));
         LevelsFile without = new LevelsFile(true, null, example.cards(), example.levels());
         assertEquals("low", level(without, "NV136", 0, FULL_HD, level -> true));
-        assertEquals("off", level(example, "Some Future Card 9000", 0, FULL_HD, level -> !level.shaders()));
+        assertEquals("off", level(without, "Some Future Card 9000", 0, FULL_HD, level -> !level.shaders()));
     }
 
     @Test

@@ -10,7 +10,8 @@ import java.util.Map;
  * @param card    the graphics card at the time of that choice
  * @param applied what was set for the level, null if the game closed before that was finished
  * @param trial   whether the level chosen on the first start hasn't proved itself yet
- * @param running whether a start with such a level is under way: still set at the next start, the game has crashed
+ * @param running whether such a level is being set, or the main menu was reached with it: still set at the next start, the game
+ *                has crashed
  */
 record State(String level, By by, String card, Applied applied, boolean trial, boolean running) {
     enum By {

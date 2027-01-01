@@ -71,7 +71,14 @@ class LevelManagerTest {
         start("options.txt", null);
     }
 
+    /** The game ends in the main menu, where Oculus compiles the pack, and is started again. */
+    private void crashInTheMenu() throws IOException {
+        manager.menuOpens();
+        nextStart();
+    }
+
     private void playAndClose() {
+        manager.menuOpens();
         manager.provedItself();
         manager.closing(true);
     }
@@ -227,7 +234,7 @@ class LevelManagerTest {
     void aPickedLevelSurvivesACrash() throws IOException {
         firstStart();
         choose("max");
-        nextStart();
+        crashInTheMenu();
         assertInUse(Kind.LEVEL, "max");
         assertFalse(manager.fellBack());
     }
@@ -273,15 +280,70 @@ class LevelManagerTest {
     }
 
     @Test
-    void anotherPackOrNoShadersIsAChangeToo() throws IOException {
+    void noShadersIsAChangeAndAPackNoLevelUsesIsThePlayersOwn() throws IOException {
         firstStart();
         oculus.playerPicks(OTHER);
-        assertInUse(Kind.CHANGED, "high");
+        assertInUse(Kind.OWN, null);
         oculus.playerPicks(ABZA);
         assertInUse(Kind.LEVEL, "high");
         oculus.on = false;
         oculus.restart();
         assertInUse(Kind.CHANGED, "high");
+    }
+
+    @Test
+    void goingBackInTheShaderMenuCountsAsTheWayBack() throws IOException {
+        ownSettings();
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thick");
+        start("options.txt", null);
+        choose("high");
+        // Back to their own pack in Oculus's screen, and more changes there
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thicker");
+        assertInUse(Kind.OWN, null);
+        nextStart();
+        assertInUse(Kind.OWN, null);
+        choose("good");
+        assertInUse(Kind.LEVEL, "good");
+        assertEquals(Result.DONE, manager.chooseMySettings());
+        assertEquals(OTHER, oculus.chosen);
+        assertEquals("thicker", option("FOG"));
+        // And their own options of the pack the levels use, not those of the level
+        oculus.playerPicks(ABZA);
+        assertEquals(Map.of("SHADOWS", "medium", "BLOOM", "false", "MODPACK", "false", "EXPOSURE", "1.5"), oculus.packOptions());
+    }
+
+    @Test
+    void mySettingsReplaceNothingNewerInAPackOfThePlayersOwn() throws IOException {
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thick");
+        start("options.txt", null);
+        choose("high");
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thicker");
+        oculus.playerPicks(ABZA);
+        assertInUse(Kind.LEVEL, "high");
+        assertEquals(Result.DONE, manager.chooseMySettings());
+        assertEquals(OTHER, oculus.chosen);
+        assertEquals("thicker", option("FOG"));
+    }
+
+    @Test
+    void whatTheWayBackReplacesIsInACopy() throws IOException {
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thick");
+        start("options.txt", null);
+        choose("high");
+        oculus.playerPicks(OTHER);
+        oculus.playerSets("FOG", "thicker");
+        oculus.playerPicks(ABZA);
+        // Without its memory the mod can't tell whose options these are, and brings all of the copy back
+        Files.writeString(stateFile(), "");
+        nextStart();
+        assertEquals(Result.DONE, manager.chooseMySettings());
+        assertEquals("thick", option("FOG"));
+        assertEquals(1, copiesWith("thicker"));
     }
 
     @Test
@@ -537,12 +599,25 @@ class LevelManagerTest {
     @Test
     void aCrashAtTheFirstStartTakesTheLowestLevel() throws IOException {
         firstStart();
-        nextStart();
+        crashInTheMenu();
         assertInUse(Kind.LEVEL, "off");
         assertTrue(manager.fellBack());
         nextStart();
         assertInUse(Kind.LEVEL, "off");
         assertFalse(manager.fellBack());
+    }
+
+    @Test
+    void aStartThatEndsWhileTheGameLoadsIsNoCrashOfTheLevel() throws IOException {
+        firstStart();
+        for (int i = 0; i < 3; i++) {
+            nextStart();
+            assertInUse(Kind.LEVEL, "high");
+            assertFalse(manager.fellBack());
+        }
+        crashInTheMenu();
+        assertInUse(Kind.LEVEL, "off");
+        assertTrue(manager.fellBack());
     }
 
     @Test
@@ -574,7 +649,7 @@ class LevelManagerTest {
         firstStart();
         oculus.endsAt = oculus.loads + 2;
         levels = LEVELS.replace("{ \"id\": \"off\",  \"name\": \"No Shaders\", \"minScore\": 0,  \"shaders\": false },", "");
-        assertThrows(FakeOculus.GameEnded.class, this::nextStart);
+        assertThrows(FakeOculus.GameEnded.class, this::crashInTheMenu);
         int loads = oculus.loads;
         nextStart();
         assertInUse(Kind.CHANGED, "good");
@@ -585,7 +660,7 @@ class LevelManagerTest {
     void aCrashAfterThePlayerChangedSomethingLeavesIt() throws IOException {
         firstStart();
         oculus.playerSets("SHADOWS", "medium");
-        nextStart();
+        crashInTheMenu();
         assertInUse(Kind.CHANGED, "high");
         assertFalse(manager.fellBack());
     }
@@ -597,7 +672,7 @@ class LevelManagerTest {
         nextStart();
         assertInUse(Kind.LEVEL, "high");
         // This time it crashes
-        nextStart();
+        crashInTheMenu();
         assertInUse(Kind.LEVEL, "off");
         assertTrue(manager.fellBack());
     }
@@ -605,10 +680,11 @@ class LevelManagerTest {
     @Test
     void aLaterCrashMeansNothing() throws IOException {
         firstStart();
+        manager.menuOpens();
         manager.provedItself();
         nextStart();
         assertInUse(Kind.LEVEL, "high");
-        nextStart();
+        crashInTheMenu();
         assertInUse(Kind.LEVEL, "high");
     }
 

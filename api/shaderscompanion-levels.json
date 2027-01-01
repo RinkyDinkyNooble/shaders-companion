@@ -2,7 +2,7 @@
 // ABZA_MODPACK is an option for the ABZA modpack: leave it out in others.
 {
   "mainMenuButton": true,
-  "unknownCard": "low",
+  "unknownCard": "off",
   "levels": [
     { "id": "off", "name": "No Shaders", "minScore": 0, "shaders": false },
     { "id": "low", "name": "Low", "minScore": 20, "needsGl43": true, "pack": "ABZA Shader.zip", "profile": "LOW", "options": { "ABZA_MODPACK": "true" } },
