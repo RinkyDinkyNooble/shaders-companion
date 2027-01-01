@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.6.0-beta (2027-01-01)
+
+For Minecraft 1.20.1 (Forge) only; the other versions stay at 4.1.0-beta for now. Your settings carry over. There was no 4.4.0 or 4.5.0.
+
+- **Shadow-Casting Flashlights**: flashlights and gun lights shine a real beam, with shadows from blocks, mobs and plants, on water and metal and in reflections. Other players' lights too. The mod names no items itself: config/shaderscompanion-lights.json says which items, and which laser attachments of TaCZ's guns, shine while you hold them, and how wide, far and bright. config/shaderscompanion/lights-defaults.json shows how to write it.
+- **Sun-Style Flashlights**: in the High, Ultra and Max presets the beams are lit like sunlight, with soft shadows, coloured light through stained glass, and light in fog, rain and snow. It costs some FPS while a light shines. **If you play on Low or Medium, choose your preset once more after the update**, or it stays on there too.
+- **Muzzle Flash Lighting**: every shot of a TaCZ gun that shows a flash lights up what is around it for a moment, with shadows. Silenced shots don't. It needs no setup.
+- **Shader levels for modpacks**: a modpack can ship a list of shader settings, and a new player's first start picks one by their graphics card and screen. Players who already have settings keep them. Nothing happens without that list. The README on GitHub says how.
+- Other mods and KubeJS scripts can add lights of their own; API.md on GitHub says how.
+- Comes with ABZA Shader 4.6.0-beta, whose new anti-aliasing is calmer on thin lights and far reflections.
+
+Fixed:
+- Name tags no longer show in mirrors and reflections.
+
+Known in this beta:
+- In your own hand the light shines along your line of sight, so a shadow stands right behind what casts it and can look like a dark copy of it, most of all in grass.
+- Muzzle flashes don't show in fog, and neither do beams with Sun-Style Flashlights off.
+- In the first moment of a shot, mobs may cast no shadow.
+
+Tell us what you think of the flashlights' shadows in grass. Ground-Cast Plant Shadows, an option in the shader's Shaders Companion menu that is off by default, keeps the shadows of plants off the plants behind them. Does it look better to you on or off?
+
 ## 4.3.0-beta (2026-12-28)
 
 For Minecraft 1.20.1 (Forge) only; the other versions stay at 4.1.0-beta for now. Your settings carry over.

@@ -2,7 +2,7 @@
 
 A mod for Minecraft 1.20.1 (Forge) and 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and Fabric) that gives shader packs a second view and far terrain. Screen-space reflections can only show what is on screen; with this mod a shader pack can also reflect what is behind or beside the player, and draw the land past the render distance.
 
-The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the others. "4.1.0", "4.2.0" and "4.3.0" below mark what is new in those betas.
+The newest version is 4.6.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the others. "4.1.0", "4.2.0", "4.3.0" and "4.6.0" below mark what is new in those betas.
 
 | A shader pack gets | How it works | For pack authors |
 |---|---|---|
@@ -12,7 +12,7 @@ The newest version is 4.3.0-beta for Minecraft 1.20.1 and 4.1.0-beta for the oth
 | Far terrain out to 1,024 blocks by default, which a server with the mod can share with its players | [Far terrain](#far-terrain), [Servers](#servers) | [Far terrain](API.md#far-terrain) |
 | Every liquid's look, and drops on the screen | [Liquids](#liquids) | [Fluid table](API.md#fluid-table) |
 | Hot air (4.2.0) | [Hot air](#hot-air) | [Heat](API.md#heat) |
-| Flashlights, gun lights and muzzle flashes, and other mods' lights (4.5.0) | [Lamps](#lamps) | [Lamps](API.md#lamps) |
+| Flashlights, gun lights and muzzle flashes, and other mods' lights (4.6.0) | [Lamps](#lamps) | [Lamps](API.md#lamps) |
 | World-space fog and clouds (4.1.0) | [Fog and clouds](#fog-and-clouds) | [Fog](API.md#fog), [Clouds](API.md#clouds) |
 | Where rain falls, and a clock all players share (4.1.0) | [Rain cover](#rain-cover) | [Rain cover](API.md#rain-cover), [World clock](API.md#world-clock) |
 
@@ -30,11 +30,11 @@ ABZA Shader comes with the mod in the same version and reads all of it.
 
 ## Versions
 
-One jar per Minecraft version and loader, all with the same features but for what is marked 4.2.0 or 4.3.0, which only 1.20.1 has so far. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
+One jar per Minecraft version and loader, all with the same features but for what is marked 4.2.0, 4.3.0 or 4.6.0, which only 1.20.1 has so far. On Fabric, which gives a liquid no fog colour or sight of its own, the mod works them out from the liquid's colour; `fluids.txt` can set them (see [Liquids](#liquids)).
 
 | Jar | Minecraft | Loader | Shader loader |
 |---|---|---|---|
-| `shaderscompanion-4.3.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
+| `shaderscompanion-4.6.0-beta+mc1.20.1-forge.jar` | 1.20.1 | Forge 47 | Oculus 1.8.0, Embeddium 0.3.31 (exactly) |
 | `shaderscompanion-4.1.0-beta+mc1.21.1-neoforge.jar`, `-fabric.jar` | 1.21, 1.21.1 (NeoForge: 1.21.1) | NeoForge 21.1; Fabric or Quilt with Fabric API | Iris 1.8.14-beta.1 or later, Sodium 0.8.13 or later |
 | `shaderscompanion-4.1.0-beta+mc1.21.11-neoforge.jar`, `-fabric.jar` | 1.21.11 | NeoForge 21.11.42 or later; Fabric or Quilt with Fabric API | Iris 1.10.8 or later, Sodium 0.8.14 or later |
 | `shaderscompanion-4.1.0-beta+mc26.1-neoforge.jar`, `-fabric.jar` | 26.1 to 26.1.2 | NeoForge; Fabric or Quilt with Fabric API | Iris 1.11.4 or later, Sodium 0.9.2 (Sodium 0.9.4 refuses Iris 1.11.4) |
@@ -101,7 +101,7 @@ The class `mirror` (4.3.0) is for blocks with a mirror on them: `mirror somemod:
 
 ### Lamps
 
-4.5.0, on Minecraft 1.20.1. `lights`, on. Lights with shadows from walls and mobs, for a pack that draws them: beams, and lights that shine all round. They come from what players hold, from the shots of TaCZ's guns and from other mods; while none shines nothing is drawn.
+4.6.0, on Minecraft 1.20.1. `lights`, on. Lights with shadows from walls and mobs, for a pack that draws them: beams, and lights that shine all round. They come from what players hold, from the shots of TaCZ's guns and from other mods; while none shines nothing is drawn.
 
 - `config/shaderscompanion-lights.json` names the items, and the attachments in the laser slot of TaCZ's guns, that shine while held, and each light's angle, reach, colour and strength. The mod names none itself. It is read again when it is saved; `config/shaderscompanion/lights-defaults.json` explains the settings.
 - Every shot of a TaCZ gun that shows a muzzle flash lights up what is around for 0.08 seconds; a silenced one doesn't. `taczMuzzleFlashes` in the same file gives a gun another light or none.
@@ -167,7 +167,7 @@ ABZA Shader is GPL-3.0 (a fork of Sundial Lite by GeForceLegend). It ships uncha
 
 ## Shader levels
 
-On Minecraft 1.20.1, for modpacks. With `config/shaderscompanion-levels.json` in the pack, the first start picks a shader pack and its settings by the graphics card, and the main menu shows the level in use with a small screen to change it. Without that file nothing happens. `levels = false` in `shaderscompanion-client.toml` turns it off too.
+4.6.0, on Minecraft 1.20.1, for modpacks. With `config/shaderscompanion-levels.json` in the pack, the first start picks a shader pack and its settings by the graphics card, and the main menu shows the level in use with a small screen to change it. Without that file nothing happens. `levels = false` in `shaderscompanion-client.toml` turns it off too.
 
 A level is a shader pack with one of its presets and single options, or no shaders. [`api/shaderscompanion-levels.json`](api/shaderscompanion-levels.json) is a complete file for ABZA Shader. The mod only reads the file, so an update of the modpack may replace it. The log lists every mistake in it, and with a mistake it isn't used.
 
@@ -215,7 +215,7 @@ Client commands, all under `/shaderscompanion`:
 | `dump` | Saves the faces to `screenshots/shaderscompanion-<time>-preview.png`, `-albedo.png` and `-distance.png`, and the mirror view to `-mirror.png` |
 | `off`, `on` | Stops all of the mod's drawing at once, without a restart or a shader reload (reflections fall back to the pack's own), and starts it again, with it anything that stopped after an error. Both set `enabled` in the config |
 | `fog status`, `clouds status` | What the fog and the clouds have where you stand: whether rain or snow falls there, how much outside air gets in, how the air moves (4.1.0, as the next four) |
-| `lights status`, `lights reload` | The lamps that shine now and what is wrong with the lights file; reads it again (4.5.0) |
+| `lights status`, `lights reload` | The lamps that shine now and what is wrong with the lights file; reads it again (4.6.0) |
 | `heat status`, `heat reload` | How hot the place and the air where you stand are; reads `heat.txt` again (4.2.0) |
 | `fog reload`, `clouds reload` | Reads the settings file again |
 | `fog dump`, `clouds dump` | Saves their maps as pictures (the clouds' noise and wakes too) |

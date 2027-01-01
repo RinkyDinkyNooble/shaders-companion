@@ -14,7 +14,7 @@ Shaders Companion hands the active shader pack textures, which the pack binds by
 | [World clock](#world-clock) | uniform `scWorldClock` | a time all players share | 4.1.0 |
 | [Fog](#fog) | `fog_*`, uniform `scRainHere` | where fog lies and rain falls, the air around the camera | 4.1.0 |
 | [Heat](#heat) | `heat_*` | the hot air around hot blocks, and how hot the place is | 4.2.0 (1.20.1) |
-| [Lamps](#lamps) | `lamps_*` | beams of light from what players hold, muzzle flashes and other mods' lights, with their shadow maps | 4.5.0 (1.20.1) |
+| [Lamps](#lamps) | `lamps_*` | beams of light from what players hold, muzzle flashes and other mods' lights, with their shadow maps | 4.6.0 (1.20.1) |
 | [Clouds](#clouds) | `clouds_*` | where clouds are, how they move, their noise | 4.1.0 |
 
 What changed in which version is under [Versions](#versions). Start with [Binding the textures](#binding-the-textures) and [Checking the link](#checking-the-link): both hold for every interface.
@@ -578,7 +578,7 @@ Config `heat` turns it off.
 
 ## Lamps
 
-Since 4.5.0, on Minecraft 1.20.1.
+Since 4.6.0, on Minecraft 1.20.1.
 
 ```properties
 customTexture.scLampsInfo = shaderscompanion:lamps_info
@@ -698,8 +698,7 @@ The protocols and textures are the same on every Minecraft version the mod runs 
 
 | Version | Change |
 |---|---|
-| 4.6.0 (1.20.1) | New: `lamps_through`, with the beams' maps from the shadow pass; `lamps_solid`, the beams' maps without plants, and with it the id 8211 for plants the pack doesn't list |
-| 4.5.0 (1.20.1) | New: `lamps_*` |
+| 4.6.0 (1.20.1) | New: `lamps_*`, among them `lamps_through`, with the beams' maps from the shadow pass, and `lamps_solid`, the beams' maps without plants, and with it the id 8211 for plants the pack doesn't list |
 | 4.3.0 (1.20.1) | New: `mirror_blocks`, material class 22 (`mirror`). The light in `far_data`, and that of the far terrain in the cube and mirror views, is the light the block's model is drawn with where that is more than the light in front of the face |
 | 4.2.0 (1.20.1) | New: `heat_*` |
 | 4.1.0 | New: `fog_*` (protocol 3; 1 and 2 were in test builds only), `clouds_*`, `scWorldClock`, `scRainHere`. `lattice_cells` has a second channel, the block colours, which `lattice_info` texel 5 names; the first channel and the protocol are as before. The mirror textures hold a tile for each plane mirrored now, not for each the pack asks for, so their size changes while the game runs; a plane's tile is where its info row says, as before. `rain_cover` is 1 x 1 while it isn't written. Hurt mobs' red and the white flash, and the patterns of banners and shields, are in the views' albedo |
