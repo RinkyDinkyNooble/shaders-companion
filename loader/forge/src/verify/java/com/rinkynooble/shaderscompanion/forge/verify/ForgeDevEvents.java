@@ -2,8 +2,11 @@ package com.rinkynooble.shaderscompanion.forge.verify;
 
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.verify.DevRun;
+import java.lang.reflect.Method;
+import net.minecraft.client.Camera;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.ClientCommandHandler;
+import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -21,6 +24,23 @@ public final class ForgeDevEvents {
     @SubscribeEvent
     public static void onFrame(TickEvent.RenderTickEvent event) {
         DevRun.frame(event.phase == TickEvent.Phase.START);
+    }
+
+    /** Puts the camera where the view wants it, outside the player. */
+    @SubscribeEvent
+    public static void onCamera(ViewportEvent.ComputeCameraAngles event) throws ReflectiveOperationException {
+        double[] at = DevRun.outside();
+        if (at == null) {
+            return;
+        }
+        Method place = Camera.class.getDeclaredMethod("setPosition", double.class, double.class, double.class);
+        Method turn = Camera.class.getDeclaredMethod("setRotation", float.class, float.class);
+        place.setAccessible(true);
+        turn.setAccessible(true);
+        turn.invoke(event.getCamera(), (float) at[3], (float) at[4]);
+        place.invoke(event.getCamera(), at[0], at[1], at[2]);
+        event.setYaw((float) at[3]);
+        event.setPitch((float) at[4]);
     }
 
     @SubscribeEvent

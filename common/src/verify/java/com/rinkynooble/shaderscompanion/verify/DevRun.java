@@ -3,8 +3,11 @@ package com.rinkynooble.shaderscompanion.verify;
 import com.rinkynooble.shaderscompanion.ShadersCompanion;
 import com.rinkynooble.shaderscompanion.api.ShadersCompanionLights;
 import com.rinkynooble.shaderscompanion.client.DebugOverlay;
+import com.rinkynooble.shaderscompanion.client.lamps.Lamp;
+import com.rinkynooble.shaderscompanion.client.lamps.Lamps;
 import com.rinkynooble.shaderscompanion.client.view.CubeView;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -17,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.opengl.GL11C;
 
 /**
@@ -30,12 +34,13 @@ import org.lwjgl.opengl.GL11C;
  * <li>{@code to=x,y,z,ticks}: then the camera goes there at an even speed; {@code turn=yaw,pitch,ticks}: and turns there,
  * every frame a little; {@code film=N}: a shot every N ticks meanwhile (3). Both at once make a flight with a turn.
  * {@code after=N}: N more shots on the ticks after the movement, where trails and late light show</li>
- * <li>{@code hand=true}: with the hand and the HUD, which are hidden otherwise; {@code camera=back}: from behind the player</li>
+ * <li>{@code hand=true}: with the hand and the HUD, which are hidden otherwise; {@code camera=back}: from behind the player;
+ * {@code camera=x,y,z,yaw,pitch}: from a camera that stands there, outside the player (Forge)</li>
  * <li>{@code opt=NAME:VALUE,...}: pack options from this view on; {@code cmd=a_command}: a command before the view</li>
  * </ul>
  * A line "+N command" is the command N ticks after the first shot of the view above it; "shoot" pulls the trigger of the TaCZ
  * gun in the hand; "lamp x y z dirX dirY dirZ angle reach" puts up a light, as another mod hands it over, in place
- * of the one before, and "lamp off" takes it away. # starts a comment. The shots are
+ * of the one before, "lamp own" one that follows the player where the lamp of the last view through their own eyes was, and "lamp off" takes it away. # starts a comment. The shots are
  * "shaderscompanion-&lt;-PdevTag&gt;-&lt;view&gt;-&lt;sNN still, mNNN moving, zNN after&gt;.png". {@code -PdevProfile} logs the
  * passes' times at each first shot. GL errors are counted in every run.
  * {@code -PdevStay}: after the last view the game stays open, and whoever sits there walks around in it.
@@ -72,6 +77,7 @@ public final class DevRun {
         int after;
         boolean hand;
         boolean back;
+        double[] outside;
         String options;
         String command;
         final List<Later> later = new ArrayList<>();
@@ -94,6 +100,8 @@ public final class DevRun {
     private static int tick;
     private static int fovBefore = -1;
     private static int glErrors;
+    /** The lamp before the player's own eyes in the last view from there: its place and its direction, each to the right, up and ahead. */
+    private static double[] ownLamp;
 
     private DevRun() {
     }
@@ -151,7 +159,10 @@ public final class DevRun {
                 case "film" -> v.film = Integer.parseInt(value);
                 case "after" -> v.after = Integer.parseInt(value);
                 case "hand" -> v.hand = Boolean.parseBoolean(value);
-                case "camera" -> v.back = value.equals("back");
+                case "camera" -> {
+                    v.back = true;
+                    v.outside = value.equals("back") ? null : numbers(value, 5);
+                }
                 case "opt" -> v.options = value;
                 case "cmd" -> v.command = value.replace('_', ' ');
                 default -> throw new IllegalArgumentException(words[i]);
@@ -188,6 +199,11 @@ public final class DevRun {
                 }
             }
         }
+    }
+
+    /** Where the camera stands now, and its yaw and pitch, if it is outside the player; else null. */
+    public static double[] outside() {
+        return running && !done && view < views.size() ? views.get(view).outside : null;
     }
 
     /** The view's direction at this moment between two ticks. */
@@ -252,6 +268,10 @@ public final class DevRun {
             return;
         }
         int after = t - v.settle;
+        if (after <= 0 || v.to == null) {
+            // (a key pressed in the run's window would carry the player away)
+            mc.player.setPos(v.x, v.y, v.z);
+        }
         for (Later later : v.later) {
             if (later.tick == after) {
                 command(mc, later.command);
@@ -261,6 +281,7 @@ public final class DevRun {
             shot(v, "s00");
             ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}: {}", v.name, String.join(" | ", DebugOverlay.statusLines()));
             PassProfiler.log(v.name);
+            logLamps(mc, v);
         }
         int moving = v.moving();
         if (after > 0 && after <= moving) {
@@ -326,11 +347,64 @@ public final class DevRun {
     /** A light of the run's own, through the way other mods have ({@link ShadersCompanionLights}); its bright middle is half as wide. */
     private static void lamp(String text) {
         lamps.clear();
+        if (text.equals("own")) {
+            ShadersCompanionLights.register("dev:lamps", DevRun::followingLamp);
+            return;
+        }
         if (!text.equals("off")) {
             double[] n = numbers(text.replace(' ', ','), 8);
             lamps.add(ShadersCompanionLights.cone("dev:lamp", n[0], n[1], n[2], n[3], n[4], n[5], (float) n[6], (float) n[6] / 2, (float) n[7], 0xFFF2BF, 1));
         }
         ShadersCompanionLights.register("dev:lamps", partialTick -> List.copyOf(lamps));
+    }
+
+    /** Where the lamps are, from the player's eyes. */
+    private static void logLamps(Minecraft mc, View v) {
+        try {
+            Field field = Lamps.class.getDeclaredField("shining");
+            field.setAccessible(true);
+            Vec3[] axes = axes(mc.player, 1.0F);
+            Vec3 eye = mc.player.getEyePosition(1.0F);
+            for (Object one : (List<?>) field.get(null)) {
+                Lamp lamp = ((Lamps.Shining) one).lamp();
+                Vec3 place = new Vec3(lamp.x(), lamp.y(), lamp.z()).subtract(eye);
+                Vec3 way = new Vec3(lamp.dx(), lamp.dy(), lamp.dz());
+                double[] at = new double[6];
+                for (int i = 0; i < 3; i++) {
+                    at[i] = place.dot(axes[i]);
+                    at[i + 3] = way.dot(axes[i]);
+                }
+                if (lamp.held()) {
+                    ownLamp = at;
+                }
+                ShadersCompanion.LOGGER.info("Shaders Companion dev run, view {}: lamp {} from the eyes: right {} up {} ahead {}, way {} {} {}", v.name, lamp.id(), (float) at[0],
+                        (float) at[1], (float) at[2], (float) at[3], (float) at[4], (float) at[5]);
+            }
+        } catch (ReflectiveOperationException e) {
+            ShadersCompanion.LOGGER.error("Shaders Companion dev run: no lamps to log", e);
+        }
+    }
+
+    /** The player's right, up and ahead. */
+    private static Vec3[] axes(LocalPlayer player, float partialTick) {
+        Vec3 ahead = player.getViewVector(partialTick);
+        Vec3 up = player.getUpVector(partialTick);
+        return new Vec3[] {ahead.cross(up), up, ahead};
+    }
+
+    private static List<ShadersCompanionLights.Light> followingLamp(float partialTick) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || ownLamp == null) {
+            return List.of();
+        }
+        Vec3[] axes = axes(player, partialTick);
+        Vec3 at = player.getEyePosition(partialTick);
+        Vec3 way = Vec3.ZERO;
+        for (int i = 0; i < 3; i++) {
+            at = at.add(axes[i].scale(ownLamp[i]));
+            way = way.add(axes[i].scale(ownLamp[i + 3]));
+        }
+        return List.of(ShadersCompanionLights.cone("dev:own", at.x, at.y, at.z, way.x, way.y, way.z, 14.0F, 6.0F, 96.0F, 0xFFF2BF, 1));
     }
 
     /** As TaCZ does it for the mouse; by name, as only one version's runs have TaCZ. */
